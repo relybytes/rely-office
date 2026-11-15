@@ -3,6 +3,30 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## 0.13.0
+
+### Changed
+
+- The document editor keeps the page at the width of the document's page, so its lines break
+  where the file's do: an editor narrower than the page scrolls it sideways instead of narrowing
+  it, and only under 720 pixels does the text follow the screen. The panel of comments, notes and
+  headers no longer takes a fixed width beside the page: a rail of buttons at the right edge, each
+  with how many items it holds, opens it one tab at a time, beside the page when both fit at full
+  width and over the canvas otherwise (Escape or its close button closes it). A document that
+  comes with comments or notes opens the panel beside the page; adding a comment or a footnote
+  opens it on them.
+- The page's own header and footer are edited on the page, over and under the text, with a hint
+  when they are empty; the panel keeps the others (a first or even page's, an earlier section's),
+  reached also from a button under the page header. `sidePanel={false}` hides the rail and the
+  header and footer on the page as well.
+- Comments in the text and in the panel take their tint from the new `--rely-comment` custom
+  property over `--rely-surface`, so they read in a dark theme; they were a fixed light yellow.
+
+### Added
+
+- Labels `addHeader`, `addFooter`, `otherHeaders`, `headersOnPage`, `sidePanel`, `closePanel`,
+  `noComments` and `noNotes`, in English and Italian.
+
 ## 0.12.1
 
 ### Fixed
