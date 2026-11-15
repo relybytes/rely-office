@@ -80,11 +80,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Impress converts the corpus decks (.fodp) to pptx: without it LibreOffice opens them as
+      # Writer documents and refuses to store them, which LibreOffice 26 reports as a failure.
       - name: Install LibreOffice, Poppler and the metric-compatible fonts
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libreoffice-writer libreoffice-calc \
-            poppler-utils fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation2
+            libreoffice-impress poppler-utils fonts-crosextra-carlito fonts-crosextra-caladea \
+            fonts-liberation2
       # A regression floor, not the quality gate: docs/rendering.md records the measured share.
       - name: Render the corpus and compare it with LibreOffice page by page
         run: node scripts/corpus.mjs --min-pass-rate 0.4

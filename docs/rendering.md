@@ -213,6 +213,10 @@ rounded rectangles, arrows and an ellipse. `scripts/corpus.mjs`:
    Ghostscript with `RASTERIZER=gs`);
 3. runs `rely-office-corpus`, which renders each document at 72 dpi and compares the pages.
 
+It needs LibreOffice with Writer, Calc and Impress: without Impress a deck opens as a Writer
+document and cannot be stored as pptx, which LibreOffice 24 only printed and LibreOffice 26 fails
+on. CI installs the three (`libreoffice-writer`, `libreoffice-calc`, `libreoffice-impress`).
+
 The distance of two pages is the mean absolute difference of their grey levels averaged over 8
 pixel blocks, from 0 (equal) to 1. Averaging forgives a line set a pixel or two away and still sees
 a missing paragraph, table or image. A page passes at 0.03 or less; pages of different sizes, and
