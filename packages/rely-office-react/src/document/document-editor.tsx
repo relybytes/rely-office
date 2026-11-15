@@ -19,7 +19,13 @@ import type * as Y from 'yjs';
 import { SharedDocumentAside } from '../collab/document-collab.js';
 import type { Block, Comment, DocumentTree, Inline, MediaItem, Note } from '../model.js';
 import { saveDocument } from './document-files.js';
-import { DocumentSidePanel } from './document-side-panel.js';
+import {
+  DocumentPanelRail,
+  DocumentSidePanel,
+  PageBand,
+  documentAsideCounts,
+  type DocumentPanelTab,
+} from './document-side-panel.js';
 import { DocumentToolbar } from './document-toolbar.js';
 import { PoweredBy } from '../powered-by.js';
 import type { DocumentAside, EditorDocument } from './editor-document.js';
@@ -33,6 +39,27 @@ import { fontStack, loadDocumentFonts, usedFamilies } from './fonts.js';
 
 /** Twentieths of a point as CSS pixels. */
 const TWIPS_PER_PIXEL = 15;
+
+/** The width of the panel beside the page and of the rail of buttons that opens it, in pixels. */
+const PANEL_WIDTH = 320;
+const RAIL_WIDTH = 48;
+/** The canvas around the page: its padding on both sides and the gap before the panel. */
+const CANVAS_GUTTER = 48;
+
+/** The width of an element, followed as it changes; 0 until it is measured. */
+function useWidth(element: HTMLElement | null): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (!element) return;
+    const measure = () => setWidth(element.getBoundingClientRect().width);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return width;
+}
 
 /**
  * The text of header or footer blocks, a line per paragraph, for the page view to draw; with
@@ -131,7 +158,10 @@ export interface DocumentEditorProps {
   extensions?: AnyExtension[];
   /** Who writes the comments and replies added here; `labels.you` by default. */
   author?: { name: string; initials?: string };
-  /** False hides the panel of comments, notes and headers, for a host that edits them itself. */
+  /**
+   * False hides the panel of comments, notes and headers, its rail of buttons and the header and
+   * footer edited on the page, for a host that edits them itself.
+   */
   sidePanel?: boolean;
   /** Open in the page view, the text on pages of the document's size with their headers. */
   pageView?: boolean;
@@ -216,6 +246,9 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   const [trackChanges, setTrackChanges] = useState(initialTrackChanges);
   const [findRequest, setFindRequest] = useState(0);
   const [pages, setPages] = useState(1);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  const [panelTab, setPanelTab] = useState<DocumentPanelTab | null>(null);
+  const panelChosen = useRef(false);
 
   const current = useCallback(
     (editor: Editor): EditorDocument => ({
@@ -268,6 +301,24 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
     left: page.marginsTwips[3] / TWIPS_PER_PIXEL,
   };
   const pageHeight = page.heightTwips / TWIPS_PER_PIXEL;
+  const pageWidth = page.widthTwips / TWIPS_PER_PIXEL;
+  const width = useWidth(root);
+  // The panel sits beside the page only when both fit at full width; otherwise it opens over the
+  // canvas, so the page never narrows and its lines break where the file's do.
+  const docked = width >= pageWidth + CANVAS_GUTTER + PANEL_WIDTH + RAIL_WIDTH;
+  const counts = documentAsideCounts(aside, references, focusComment);
+  const openPanel = useCallback((tab: DocumentPanelTab | null) => {
+    panelChosen.current = true;
+    setPanelTab(tab);
+  }, []);
+  // A document that comes with comments or notes shows them, when that hides nothing of the page.
+  const hasAside = counts.comments > 0 || counts.notes > 0;
+  const firstTab: DocumentPanelTab = counts.comments > 0 ? 'comments' : 'notes';
+  useEffect(() => {
+    if (!sidePanel || panelChosen.current || !docked || !hasAside) return;
+    panelChosen.current = true;
+    setPanelTab(firstTab);
+  }, [sidePanel, docked, hasAside, firstTab]);
   const headerBlocks = aside.headersFooters.header;
   const footerBlocks = aside.headersFooters.footer;
   const header = useCallback((page: number, count: number) => blocksText(headerBlocks, { page, pages: count }), [headerBlocks]);
@@ -362,8 +413,9 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
     };
     setAside({ ...asideRef.current, comments: next });
     setFocusComment(index);
+    openPanel('comments');
     editor.chain().focus().setMark('comment', { comment: index }).run();
-  }, [editor, setAside, writer.name, writer.initials, shared]);
+  }, [editor, setAside, writer.name, writer.initials, shared, openPanel]);
 
   const insertFootnote = useCallback(() => {
     if (!editor) return;
@@ -373,8 +425,9 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
     while (next.length < index) next.push({ kind: 'footnote', blocks: [] });
     next[index] = { kind: 'footnote', blocks: [{ type: 'paragraph', content: [] }] };
     setAside({ ...asideRef.current, notes: next });
+    openPanel('notes');
     editor.chain().focus().insertNoteReference(index).run();
-  }, [editor, setAside, shared]);
+  }, [editor, setAside, shared, openPanel]);
 
   const insertImage = useCallback(
     async (file: File) => {
@@ -414,17 +467,50 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   const pageStyle: CSSProperties | undefined = pageView
     ? ({
         ...fontStyle,
-        '--rely-page-width': `${page.widthTwips / TWIPS_PER_PIXEL}px`,
+        '--rely-page-width': `${pageWidth}px`,
         '--rely-page-margin-top': `${margins.top}px`,
         '--rely-page-margin-right': `${margins.right}px`,
         '--rely-page-margin-bottom': `${margins.bottom}px`,
         '--rely-page-margin-left': `${margins.left}px`,
         '--rely-page-height': `${pageHeight}px`,
       } as CSSProperties)
-    : fontStyle;
+    : ({ ...fontStyle, '--rely-page-width': `${pageWidth}px` } as CSSProperties);
+  const setHeaders = (key: 'header' | 'footer', blocks: Block[]) =>
+    setAside({ ...asideRef.current, headersFooters: { ...asideRef.current.headersFooters, [key]: blocks } });
+  const pageNumber =
+    pageView && !showsPageNumber ? <span className="rely-page-number">{words.pageNumber(pages)}</span> : null;
+  const headerBand = (
+    <PageBand
+      kind="header"
+      blocks={headerBlocks}
+      media={media.current}
+      imageSource={imageSource}
+      editable={editable}
+      labels={words}
+      others={counts.headers}
+      onOthers={() => openPanel('headers')}
+      onChange={(blocks) => setHeaders('header', blocks)}
+    />
+  );
+  const footerBand = (
+    <PageBand
+      kind="footer"
+      blocks={footerBlocks}
+      media={media.current}
+      imageSource={imageSource}
+      editable={editable}
+      labels={words}
+      others={0}
+      onOthers={() => openPanel('headers')}
+      onChange={(blocks) => setHeaders('footer', blocks)}
+    >
+      {pageNumber}
+    </PageBand>
+  );
 
   return (
     <div
+      ref={setRoot}
       className={['rely-document-editor', pageView ? 'rely-page-view' : '', className].filter(Boolean).join(' ')}
       style={pageStyle}
       onKeyDown={(event) => {
@@ -450,23 +536,39 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
           documentFamilies={documentFamilies}
         />
       ) : null}
-      <div className="rely-document-body">
-        <div className="rely-document-page">
-          {pageView ? (
-            <div className="rely-page-header rely-page-header-first" aria-hidden="true">
-              {header(1, pages)}
-            </div>
-          ) : null}
-          <EditorContent editor={editor} />
-          {pageView ? (
-            <div className="rely-page-footer rely-page-footer-last" aria-hidden="true">
-              {footer(pages, pages)}
-              {showsPageNumber ? null : <span className="rely-page-number">{words.pageNumber(pages)}</span>}
-            </div>
-          ) : null}
+      <div
+        className={['rely-document-workspace', sidePanel && panelTab ? (docked ? 'rely-panel-docked' : 'rely-panel-over') : '']
+          .filter(Boolean)
+          .join(' ')}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && panelTab && !docked) openPanel(null);
+        }}
+      >
+        <div className="rely-document-body">
+          <div className="rely-document-page">
+            {pageView && !sidePanel ? (
+              <div className="rely-page-header rely-page-header-first" aria-hidden="true">
+                {header(1, pages)}
+              </div>
+            ) : null}
+            {pageView && sidePanel ? <div className="rely-page-band-slot rely-page-band-slot-header">{headerBand}</div> : null}
+            {!pageView && sidePanel ? headerBand : null}
+            <EditorContent editor={editor} />
+            {pageView && !sidePanel ? (
+              <div className="rely-page-footer rely-page-footer-last" aria-hidden="true">
+                {footer(pages, pages)}
+                {pageNumber}
+              </div>
+            ) : null}
+            {pageView && sidePanel ? <div className="rely-page-band-slot rely-page-band-slot-footer">{footerBand}</div> : null}
+            {!pageView && sidePanel ? footerBand : null}
+          </div>
         </div>
-        {sidePanel ? (
+        {sidePanel && panelTab ? (
           <DocumentSidePanel
+            tab={panelTab}
+            onTab={openPanel}
+            onClose={() => openPanel(null)}
             aside={aside}
             references={references}
             media={media.current}
@@ -480,6 +582,7 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
             onDeleteNote={(note) => editor?.chain().focus().removeNoteReferences([note]).run()}
           />
         ) : null}
+        {sidePanel ? <DocumentPanelRail tab={panelTab} counts={counts} labels={words} onTab={openPanel} /> : null}
       </div>
       {poweredBy ? <PoweredBy /> : null}
     </div>

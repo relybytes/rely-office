@@ -78,6 +78,19 @@ export interface DocumentEditorLabels {
   evenHeader: string;
   evenFooter: string;
   section: (number: number) => string;
+  /** The hint inside an empty header at the top of the page. */
+  addHeader: string;
+  /** The hint inside an empty footer at the bottom of the page. */
+  addFooter: string;
+  /** The button under the page header to the headers the page does not edit in place. */
+  otherHeaders: (count: number) => string;
+  /** At the top of that list: where the page's own header and footer are edited. */
+  headersOnPage: string;
+  /** The name of the panel of comments, notes and headers. */
+  sidePanel: string;
+  closePanel: string;
+  noComments: string;
+  noNotes: string;
   /** The author of a comment when the host names none. */
   you: string;
   fontFamily: string;
@@ -187,6 +200,14 @@ export const ENGLISH_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   evenHeader: 'Even page header',
   evenFooter: 'Even page footer',
   section: (number) => `Section ${number}`,
+  addHeader: 'Add a header',
+  addFooter: 'Add a footer',
+  otherHeaders: (count) => (count === 1 ? '1 other header or footer' : `${count} other headers and footers`),
+  headersOnPage: 'The header and the footer of every page are edited on the page itself.',
+  sidePanel: 'Comments, notes and headers',
+  closePanel: 'Close the panel',
+  noComments: 'No comments. Select some text and add one from the toolbar.',
+  noNotes: 'No notes. Put the cursor in the text and insert one from the toolbar.',
   you: 'You',
   fontFamily: 'Font',
   fontSize: 'Font size',
@@ -292,6 +313,14 @@ export const ITALIAN_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   evenHeader: 'Intestazione delle pagine pari',
   evenFooter: 'Piè di pagina delle pagine pari',
   section: (number) => `Sezione ${number}`,
+  addHeader: "Aggiungi un'intestazione",
+  addFooter: 'Aggiungi un piè di pagina',
+  otherHeaders: (count) => (count === 1 ? 'Altra intestazione o piè di pagina' : `Altre ${count} intestazioni e piè di pagina`),
+  headersOnPage: "L'intestazione e il piè di pagina di ogni pagina si modificano direttamente sulla pagina.",
+  sidePanel: 'Commenti, note e intestazioni',
+  closePanel: 'Chiudi il pannello',
+  noComments: 'Nessun commento. Seleziona del testo e aggiungilo dalla barra degli strumenti.',
+  noNotes: 'Nessuna nota. Metti il cursore nel testo e inseriscila dalla barra degli strumenti.',
   you: 'Tu',
   fontFamily: 'Carattere',
   fontSize: 'Dimensione carattere',

@@ -19,6 +19,7 @@
   --rely-accent-soft: #dbeafe;
   --rely-danger: #b91c1c;
   --rely-success: #15803d;
+  --rely-comment: #f59f00;
   --rely-radius: 6px;
   --rely-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
   --rely-page-width: 794px;
@@ -124,17 +125,28 @@
 
 /* Document --------------------------------------------------------------------------------- */
 
-.rely-document-body {
+/* The canvas, the panel beside it and the rail of buttons at the right edge. The page keeps the
+   width of the document's page: when the canvas is narrower it scrolls sideways rather than
+   breaking the lines elsewhere than the file does, and the panel opens over the canvas instead of
+   taking width from the page. */
+.rely-document-workspace {
+  position: relative;
   display: flex;
-  gap: 16px;
-  padding: 24px 16px;
+  align-items: stretch;
+  background: var(--rely-canvas);
+}
+
+.rely-document-body {
+  flex: 1;
+  min-width: 0;
+  padding: 24px;
+  overflow-x: auto;
   background: var(--rely-canvas);
 }
 
 .rely-document-page {
-  flex: 1;
-  min-width: 0;
-  max-width: var(--rely-page-width);
+  box-sizing: border-box;
+  width: var(--rely-page-width);
   margin: 0 auto;
   background: var(--rely-surface);
   box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
@@ -371,10 +383,7 @@
 /* Page view: the text on pages of the document's size, with their headers and footers. */
 
 .rely-page-view .rely-document-page {
-  width: var(--rely-page-width);
-  max-width: none;
   min-height: var(--rely-page-height);
-  flex: none;
 }
 
 .rely-page-view .rely-document-content {
@@ -549,8 +558,8 @@
 }
 
 .rely-comment {
-  background: #fff3bf;
-  border-bottom: 2px solid #f59f00;
+  background: color-mix(in srgb, var(--rely-comment) 22%, var(--rely-surface));
+  border-bottom: 2px solid var(--rely-comment);
 }
 
 .rely-comment-anchor::after {
@@ -559,7 +568,7 @@
   height: 8px;
   margin: 0 1px;
   border-radius: 50%;
-  background: #f59f00;
+  background: var(--rely-comment);
   content: '';
 }
 
@@ -601,34 +610,111 @@
 }
 
 .rely-document-side {
-  width: 300px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 320px;
   flex-shrink: 0;
-  align-self: flex-start;
-  max-height: calc(100vh - 120px);
-  overflow-y: auto;
-  border: 1px solid var(--rely-border);
-  border-radius: var(--rely-radius);
+  border-left: 1px solid var(--rely-border);
   background: var(--rely-surface);
 }
 
-.rely-document-side details + details {
-  border-top: 1px solid var(--rely-border);
+/* Beside the page, it scrolls with the canvas and stays in view. */
+.rely-panel-docked .rely-document-side {
+  border-bottom: 1px solid var(--rely-border);
+  border-bottom-left-radius: var(--rely-radius);
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  max-height: 100vh;
 }
 
-.rely-document-side summary {
-  padding: 10px 12px;
+/* Over the canvas, when the page and the panel do not both fit. */
+.rely-panel-over .rely-document-side {
+  position: absolute;
+  top: 0;
+  right: 48px;
+  bottom: 0;
+  z-index: 3;
+  max-width: calc(100% - 48px);
+  box-shadow: -8px 0 24px rgb(0 0 0 / 18%);
+}
+
+.rely-side-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 0 12px;
+  border-bottom: 1px solid var(--rely-border);
+}
+
+.rely-side-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.rely-side-tab {
+  padding: 8px 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--rely-muted);
+  font: inherit;
+  font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.rely-side-tab[aria-selected='true'] {
+  border-bottom-color: var(--rely-accent);
+  color: var(--rely-text);
+}
+
+.rely-side-close {
+  width: 28px;
+  height: 28px;
+  margin-bottom: 4px;
+  border: 0;
+  border-radius: var(--rely-radius);
+  background: none;
+  color: var(--rely-muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rely-side-close:hover,
+.rely-side-tab:hover {
+  color: var(--rely-text);
+}
+
+.rely-side-body {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.rely-side-empty,
+.rely-side-hint {
+  margin: 0 0 12px;
+  color: var(--rely-muted);
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .rely-document-side ol {
   margin: 0;
-  padding: 0 12px 12px;
+  padding: 0;
   list-style: none;
 }
 
 .rely-document-side li + li {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .rely-side-notes {
@@ -655,9 +741,9 @@
 
 .rely-side-comment {
   padding: 8px;
-  border-left: 3px solid #f59f00;
+  border-left: 3px solid var(--rely-comment);
   border-radius: 4px;
-  background: #fffbeb;
+  background: color-mix(in srgb, var(--rely-comment) 12%, var(--rely-surface));
 }
 
 .rely-side-reply {
@@ -691,7 +777,8 @@
   font-size: 12px;
 }
 
-.rely-document-side button {
+.rely-side-body button,
+.rely-page-band-more {
   padding: 2px 8px;
   border: 1px solid var(--rely-border);
   border-radius: var(--rely-radius);
@@ -703,7 +790,7 @@
 }
 
 .rely-side-field {
-  padding: 0 12px 12px;
+  padding: 0 0 12px;
 }
 
 .rely-side-field > span {
@@ -711,6 +798,178 @@
   margin-bottom: 4px;
   color: var(--rely-muted);
   font-size: 12px;
+}
+
+/* The rail: a button per tab of the panel, with how many items it holds. */
+.rely-side-rail {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 4px;
+  align-items: center;
+  width: 48px;
+  padding: 12px 0;
+  border-left: 1px solid var(--rely-border);
+  background: var(--rely-surface);
+}
+
+.rely-side-rail-button {
+  position: relative;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--rely-radius);
+  background: none;
+  color: var(--rely-muted);
+  cursor: pointer;
+}
+
+.rely-side-rail-button:hover {
+  background: var(--rely-canvas);
+  color: var(--rely-text);
+}
+
+.rely-side-rail-button[aria-pressed='true'] {
+  border-color: var(--rely-accent);
+  background: var(--rely-accent-soft);
+  color: var(--rely-accent);
+}
+
+.rely-side-rail-count {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--rely-accent);
+  color: var(--rely-surface);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* The header and the footer of the page, edited where they are drawn. */
+.rely-page-band {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  padding: 16px 64px 8px;
+  border-bottom: 1px dashed transparent;
+  color: var(--rely-muted);
+  font-size: 12px;
+}
+
+.rely-page-band-footer {
+  align-items: flex-start;
+  padding: 8px 64px 16px;
+  border-top: 1px dashed transparent;
+  border-bottom: 0;
+}
+
+.rely-page-band:hover,
+.rely-page-band:focus-within {
+  border-color: var(--rely-border);
+}
+
+.rely-page-band:focus-within {
+  color: var(--rely-text);
+}
+
+.rely-page-band-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.rely-page-band .rely-blocks-content {
+  min-height: 1.4em;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+}
+
+.rely-page-band[data-empty='true'] .rely-blocks-content > p:only-child::before {
+  float: left;
+  height: 0;
+  color: var(--rely-muted);
+  font-style: italic;
+  opacity: 0.7;
+  pointer-events: none;
+  content: var(--rely-band-hint);
+}
+
+/* An empty band shows its hint only when pointed at or edited, so a page without a header looks
+   like one. */
+.rely-page-band[data-empty='true']:not(:hover, :focus-within) .rely-blocks-content > p:only-child::before {
+  visibility: hidden;
+}
+
+.rely-page-band-label {
+  position: absolute;
+  left: 64px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--rely-accent-soft);
+  color: var(--rely-accent);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  visibility: hidden;
+}
+
+.rely-page-band-header .rely-page-band-label {
+  bottom: -9px;
+}
+
+.rely-page-band-footer .rely-page-band-label {
+  top: -9px;
+}
+
+.rely-page-band:hover .rely-page-band-label,
+.rely-page-band:focus-within .rely-page-band-label {
+  visibility: visible;
+}
+
+.rely-page-band-more {
+  flex-shrink: 0;
+}
+
+/* Outside the page view the bands take the place of the text's top and bottom padding. */
+.rely-document-editor:not(.rely-page-view) .rely-page-band-header ~ div > .rely-document-content {
+  padding-top: 32px;
+}
+
+.rely-document-editor:not(.rely-page-view) .rely-document-page:has(> .rely-page-band-footer) .rely-document-content {
+  padding-bottom: 32px;
+}
+
+/* In the page view, the bands fill the page's top and bottom margins. */
+.rely-page-band-slot {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: var(--rely-page-margin-top);
+}
+
+.rely-page-band-slot-footer {
+  justify-content: flex-start;
+  min-height: var(--rely-page-margin-bottom);
+}
+
+.rely-page-view .rely-page-band {
+  padding-right: var(--rely-page-margin-right);
+  padding-left: var(--rely-page-margin-left);
+}
+
+.rely-page-view .rely-page-band-label {
+  left: var(--rely-page-margin-left);
 }
 
 .rely-blocks-content {
@@ -736,19 +995,32 @@
   height: auto;
 }
 
+/* On a phone the text follows the screen: a page wider than it would leave a line unread. */
 @media (max-width: 720px) {
   .rely-document-body {
-    flex-direction: column;
     padding: 8px;
+  }
+
+  .rely-document-editor:not(.rely-page-view) .rely-document-page {
+    width: auto;
   }
 
   .rely-document-content {
     padding: 24px 16px;
   }
 
-  .rely-document-side {
+  .rely-page-band {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .rely-page-band-label {
+    left: 16px;
+  }
+
+  .rely-panel-over .rely-document-side {
     width: auto;
-    max-height: none;
+    left: 0;
   }
 }
 

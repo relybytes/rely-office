@@ -63,6 +63,7 @@ describe('DocumentEditor', () => {
 
     expect(screen.getByText('Testo del verbale')).toBeTruthy();
     expect(screen.getByRole('toolbar', { name: 'Formattazione' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Commenti (1)' }));
     expect(screen.getByRole('list', { name: 'Commenti' }).textContent).toContain('Marco Rossi');
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Commento Marco Rossi' }).textContent).toBe('Da rivedere'));
   });
@@ -238,6 +239,7 @@ describe('DocumentEditor', () => {
   test('a deleted comment leaves the text, and the saved tree, with its replies', async () => {
     const { ref } = await mount();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Comments (1)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete comment' }));
 
     const tree = ref.current!.getTree();
@@ -267,22 +269,89 @@ describe('DocumentEditor', () => {
     expect(JSON.stringify(tree.blocks)).not.toContain('noteReference');
   });
 
-  test('the header and the footer are edited beside the text', async () => {
+  test('the header and the footer are edited on the page, over and under the text', async () => {
     const { ref, onChange } = await mount();
 
-    fireEvent.click(screen.getByText('Headers and footers'));
     await typeInto(await screen.findByRole('textbox', { name: 'Header' }), 'Riservato');
+    await typeInto(await screen.findByRole('textbox', { name: 'Footer' }), 'Pagina');
 
     expect(ref.current!.getTree().headersFooters.header).toEqual([
       { type: 'paragraph', content: [{ type: 'text', text: 'Riservato' }] },
     ]);
+    expect(ref.current!.getTree().headersFooters.footer).toEqual([
+      { type: 'paragraph', content: [{ type: 'text', text: 'Pagina' }] },
+    ]);
     expect(onChange.mock.calls.at(-1)![0].aside.headersFooters.header).toHaveLength(1);
+    // The page edits its own header and footer, so the panel offers no tab for them.
+    expect(screen.queryByRole('button', { name: 'Headers and footers' })).toBeNull();
+  });
+
+  test("a first page's header is edited in the panel, reached from the page header", async () => {
+    const document = open();
+    const opened: EditorDocument = {
+      ...document,
+      aside: {
+        ...document.aside,
+        headersFooters: { ...document.aside.headersFooters, firstHeader: [{ type: 'paragraph', content: [{ type: 'text', text: 'Copertina' }] }] },
+      },
+    };
+    const ref = createRef<DocumentEditorHandle>();
+    render(<DocumentEditor ref={ref} document={opened} />);
+    await waitFor(() => expect(ref.current?.editor).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: '1 other header or footer' }));
+
+    expect(screen.getByRole('tab', { name: 'Headers and footers' }).getAttribute('aria-selected')).toBe('true');
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'First page header' }).textContent).toBe('Copertina'),
+    );
+  });
+
+  test('the panel opens from the rail, shows one tab at a time and closes', async () => {
+    await mount();
+
+    expect(screen.queryByRole('complementary')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Comments (1)' }));
+    const panel = screen.getByRole('complementary', { name: 'Comments, notes and headers' });
+    expect(within(panel).getByRole('tab', { name: 'Comments (1)' }).getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.click(within(panel).getByRole('tab', { name: 'Notes (0)' }));
+    expect(within(panel).getByText(/No notes/)).toBeTruthy();
+    expect(within(panel).queryByRole('list', { name: 'Comments' })).toBeNull();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close the panel' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
+  test('a wide editor shows the comments beside the page, a narrow one over the canvas when asked', async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 1400 } as DOMRect);
+    try {
+      await mount();
+      await waitFor(() => expect(document.querySelector('.rely-panel-docked')).toBeTruthy());
+      expect(screen.getByRole('list', { name: 'Comments' }).textContent).toContain('Marco Rossi');
+    } finally {
+      wide.mockRestore();
+    }
+  });
+
+  test('a narrow editor keeps the page clear until the panel is asked for', async () => {
+    const narrow = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 900 } as DOMRect);
+    try {
+      await mount();
+      expect(screen.queryByRole('complementary')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Comments (1)' }));
+      expect(document.querySelector('.rely-panel-over')).toBeTruthy();
+    } finally {
+      narrow.mockRestore();
+    }
   });
 
   test('without the side panel, nothing beside the text is shown', async () => {
     await mount({ sidePanel: false });
 
     expect(screen.queryByText('Headers and footers')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Header' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Comments (1)' })).toBeNull();
   });
 
   test('read only, the document shows without a toolbar', async () => {

@@ -68,13 +68,22 @@ The macros of a docm ride along unrun and `saveDocx` writes them back, so the by
 again (`report.macros` says the file held some); the same holds for a pptm in the slide editor
 and an xlsm in the grid, whose `sheet.macros()` answers `kept`, `dropped` or `none`.
 
-Beside the text, a panel edits what a document holds around it: the comments with their replies
-and their resolved state, the notes in the order the text refers to them, the headers and footers,
-a section's own included. Each is a small editor with the same schema as the page, so a header
-keeps its table and its logo. The toolbar adds a comment on the selection (by `author`, or
-`labels.you`) and a footnote at the caret; deleting a comment or a note takes its marks or its
-reference out of the text, and saving keeps only what the text still refers to, the notes
-numbered in order. `sidePanel={false}` leaves the panel to the host.
+The page keeps the width of the document's page, so its lines break where the file's do: a
+narrower editor scrolls the page sideways instead of narrowing it (on a phone, under 720 pixels,
+the text follows the screen). The page's own header and footer are edited on the page, over and
+under the text. A rail of buttons at the right edge opens a panel on what the document holds
+around its text, one tab at a time, each button with how many items it holds: the comments with
+their replies and their resolved state, the notes in the order the text refers to them, and the
+headers and footers the page does not edit in place (a first or even page's, an earlier
+section's), reached also from a button under the page header. The panel sits beside the page when
+the editor is wide enough for both, and opens over the canvas otherwise (Escape or its close
+button closes it); a document that comes with comments or notes opens it beside the page. Each is
+a small editor with the same schema as the page, so a header keeps its table and its logo. The
+toolbar adds a comment on the selection (by `author`, or `labels.you`) and a footnote at the
+caret, and opens the panel on them; deleting a comment or a note takes its marks or its reference
+out of the text, and saving keeps only what the text still refers to, the notes numbered in order.
+`sidePanel={false}` leaves the panel, the rail and the header and footer to the host. Comments
+are tinted from `--rely-comment` over `--rely-surface`, so they read in a dark theme too.
 
 The toolbar sets the font, the size and the line spacing, and the style list holds Word's
 named styles (title, subtitle, intense quote, caption, no spacing) beside the headings: they are

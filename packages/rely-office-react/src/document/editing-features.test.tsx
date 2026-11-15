@@ -273,7 +273,10 @@ describe('page view', () => {
   it('draws the header of the document on the page', async () => {
     await mount(TEXT, { pageView: true });
     expect(document.querySelector('.rely-page-view')).toBeTruthy();
-    expect(document.querySelector('.rely-page-header-first')!.textContent).toBe('Riservato');
+    // The header is edited on the page, in the band over the text.
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Header' }).textContent).toBe('Riservato'),
+    );
     expect(screen.getByRole('button', { name: 'Page view' }).getAttribute('aria-pressed')).toBe('true');
     expect(blocksText(TEXT)).toBe('Il gatto e il cane  Un altro Gatto');
   });
