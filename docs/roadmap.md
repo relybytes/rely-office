@@ -166,6 +166,8 @@ autosave, and where an inserted image goes, all through the components' props.
 | 10.14 | The looks of tables and paragraphs through the JSON tree and the document editor: table lines and cell margins, cell fills, edges and vertical alignment, paragraph borders and shading | done (0.12.0) |
 | 10.15 | Double table borders laid out as two lines, and the edge two cells share decided as Word decides it | done (0.12.1) |
 | 10.16 | The document page kept at its width, with comments and notes in a panel opened from a rail and the header and footer edited on the page | done (0.13.0) |
+| 10.17 | Images pasted from the web fetched and kept as the document's own, never by their external source; a collaboration session that stops when the server refuses its content (close code 4422) and backs off on sockets that close right after opening | done (0.14.0) |
+| 10.18 | A workbook past 1,000,000 cells with content not opened for editing (`WORKBOOK_TOO_LARGE_TO_EDIT`), still rendered, read and indexed; edits that would grow an open one past it refused | done (0.14.0) |
 
 ## Next
 

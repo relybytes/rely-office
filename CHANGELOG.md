@@ -3,6 +3,69 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## 0.14.0
+
+### Changed
+
+- `CollabStatus` has a new value, `refused`: a host that switches over every status handles it.
+- `openSheet` and `createSheet` of `@relybytes/rely-office-react` open a workbook for editing with
+  a limit of 1,000,000 cells with content (`maxEditableCells`, `DEFAULT_MAX_EDITABLE_CELLS`): a
+  larger workbook is not opened, and `openSheet` throws a `WorkbookTooLargeToEditError` (code
+  `WORKBOOK_TOO_LARGE_TO_EDIT`, with `cellCount` and `limit`) so the host offers its download and
+  PDF preview; an open workbook refuses an edit that would grow it past the limit with the same
+  error, and the grid shows `labels.tooLargeToEdit`. `maxEditableCells: null` keeps the previous
+  behaviour, the engine's 2,000,000 cells alone. Rendering, `extractText`, `readSheets`,
+  `readDocumentTree` and the backend package have no such limit.
+- `CollabSession` no longer starts its reconnection waits again as soon as a socket opens, only
+  once a connection has stayed up `stableAfter` (5 seconds by default) after its welcome: a
+  socket that the server closes right after it opens keeps backing off up to the last delay.
+  Each wait is scaled by a random factor between 0.5 and 1.5 (`random` option).
+- A refusal of a pivot table or chart change for the editable limit is shown in the grid's
+  words (`labels.tooLargeToEdit`).
+- `imageSource` of `DocumentEditor` must give the same string for the same item every time;
+  a host without `isKnownMedia` in its own editor has every pasted image's media index dropped.
+
+### Added
+
+- A session whose socket the server closes with code 4422 (`CONTENT_REFUSED_CLOSE_CODE`), because
+  it refused the content the client sent, stops reconnecting: its status becomes `refused`, it
+  emits an `error` event `{ code: 'CONTENT_REFUSED', closeCode, reason }` (`CollabSessionError`),
+  kept as `session.error`, and `connect()` does nothing after it. The host shows the document
+  read-only with a message.
+- `cellCount()`, `editableCellLimit()` and `setEditableCellLimit(limit)` on `SheetDocument`, in
+  both packages, and `Workbook::cell_count`, `editable_cells`, `set_editable_cells` with
+  `EditError::TooLargeToEdit` in `rely-office-sheet`; the error codes `WORKBOOK_TOO_LARGE_TO_EDIT`,
+  `INVALID_COMMENT` and `INVALID_PIVOT` in `ErrorCode`; `WorkbookTooLargeToEditError`,
+  `EditableSheetOptions` and the `tooLargeToEdit` label of the grid, in English and Italian.
+- `RelyPastedImages`, `fetchPastedImage`, `isAllowedImageDataUrl`, `PASTED_IMAGE_TYPES`,
+  `MAX_PASTED_IMAGE_BYTES`, `MAX_PASTED_TOTAL_BYTES`, `MAX_PASTED_IMAGES`,
+  `PASTED_IMAGE_CONCURRENCY`, `bytesDataUrl`, `safeCssColor`, `safeCssFontSize`,
+  `safeCssFontFamily` and `cleanAnchor`, and the `pastedImages` option of
+  `createRelyDocumentExtensions` (`adopt`, `isKnownMedia`, `maxBytes`, `maxTotalBytes`,
+  `maxImages`, `fetch`).
+
+### Fixed
+
+- An image pasted, dropped or inserted from HTML into the document editor kept its external
+  source, which a shared room deletes, so the image vanished. It is now taken out at once, its
+  bytes fetched (CORS, no credentials, at most 10 MB) and, when they are PNG, JPEG, GIF or WebP,
+  passed through `onImageFile` and inserted as an image of the document; otherwise its
+  alternative text is left. An external source is never kept.
+- An `<img>` without `data-media` was read as the document's first image (`media` 0), so a
+  pasted image was saved as a copy of that one. An `<img>` with a `data-media` (from a web page
+  or another document) is no longer trusted either: unless it is this document's own image, shown
+  with that item's source, it is adopted as a new image and never keeps its source.
+- One paste fetches at most 50 images, four at a time and 40 MB in all; `http:` images only from
+  the page's own origin; a `data:` image is decoded in place and kept only when its bytes prove
+  an allowed type within the size cap.
+- The colour, font size, font family and highlight of pasted HTML keep only plain values;
+  `var()`, `calc()`, `url()`, `;` and other functions are dropped, and a hex colour has 3, 4, 6
+  or 8 digits. The `data-anchor` of a pasted image is checked as the docx and odt writers check it (whole
+  EMU within 224 inches, an outline of 16 bands a side), so a pasted anchor can no longer make a
+  document, shared or not, fail to save.
+- A copy of a range over cells that already have content counted them twice against the cell cap,
+  and a pivot table or a sheet put back was not counted at all.
+
 ## 0.13.0
 
 ### Changed
