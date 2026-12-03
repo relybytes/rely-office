@@ -8,7 +8,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
-import type { Alignment } from '../model.js';
+import type { Alignment, AnchorBase, AnchorPosition, ImageAnchor, ImageWrap } from '../model.js';
 import { RelyParagraphFormat } from './formatting.js';
 import { imageNodeView } from './image-view.js';
 import { RelyPagination } from './pagination.js';
@@ -127,7 +127,7 @@ export const RelyImage = Image.extend({
           const value = element.getAttribute('data-anchor');
           if (!value) return null;
           try {
-            return JSON.parse(value) as unknown;
+            return cleanAnchor(JSON.parse(value) as unknown);
           } catch {
             return null;
           }
@@ -180,10 +180,74 @@ export const RelySubscript = Mark.create({
  */
 export function safeCssColor(value: string | null | undefined): string | null {
   const text = (value ?? '').trim();
-  if (/^#[0-9a-f]{3,8}$/i.test(text)) return text;
+  if (/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(text)) return text;
   if (/^(rgba?|hsla?)\(\s*[-0-9.%,\s/]+\)$/i.test(text)) return text;
   if (/^[a-z]{3,32}$/i.test(text)) return text;
   return null;
+}
+
+/**
+ * A font family read from pasted HTML, when it is a plain name: letters of any script, digits,
+ * spaces, `-`, `_`, `.` and `,`, at most 64 characters, outer quotes taken off. Anything else
+ * (`;`, `/*`, `url(`, a quote inside the name) is dropped.
+ */
+export function safeCssFontFamily(value: string | null | undefined): string | null {
+  const text = (value ?? '').trim().replace(/^(['"])(.*)\1$/u, '$2').trim();
+  if (text.length === 0 || text.length > 64) return null;
+  return /^[\p{L}\p{N} ._,-]+$/u.test(text) ? text : null;
+}
+
+const ANCHOR_BASES = new Set(['page', 'margin', 'column', 'paragraph', 'line']);
+const ANCHOR_ALIGNS = new Set(['start', 'center', 'end']);
+const ANCHOR_WRAPS = new Set(['around', 'contour', 'topAndBottom', 'inFront', 'behind']);
+/** The largest EMU a floating image's offset, size or distance may take: about 2 metres. */
+const MAX_ANCHOR_EMU = 80_000_000;
+
+function emu(value: unknown, signed: boolean): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_ANCHOR_EMU && (signed || value >= 0)
+    ? value
+    : null;
+}
+
+/**
+ * The anchor of a floating image read from a `data-anchor` attribute, rebuilt from the fields an
+ * `ImageAnchor` has and checked against their types and bounds; null for anything else.
+ */
+export function cleanAnchor(value: unknown): ImageAnchor | null {
+  if (value === null || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const position = (side: unknown): AnchorPosition | null => {
+    if (side === null || typeof side !== 'object') return null;
+    const { base, offsetEmu, align } = side as Record<string, unknown>;
+    const offset = emu(offsetEmu, true);
+    if (typeof base !== 'string' || !ANCHOR_BASES.has(base) || offset === null) return null;
+    if (align !== undefined && (typeof align !== 'string' || !ANCHOR_ALIGNS.has(align))) return null;
+    return { base: base as AnchorBase, offsetEmu: offset, ...(align === undefined ? {} : { align: align as 'start' | 'center' | 'end' }) };
+  };
+  const horizontal = position(raw.horizontal);
+  const vertical = position(raw.vertical);
+  const widthEmu = emu(raw.widthEmu, false);
+  const heightEmu = emu(raw.heightEmu, false);
+  const distances = Array.isArray(raw.distanceEmu) && raw.distanceEmu.length === 4 ? raw.distanceEmu.map((item) => emu(item, false)) : null;
+  const wrapValue = raw.wrap as Record<string, unknown> | null | undefined;
+  const wrapType = wrapValue && typeof wrapValue === 'object' ? wrapValue.type : undefined;
+  if (!horizontal || !vertical || widthEmu === null || heightEmu === null || !distances || distances.some((item) => item === null)) return null;
+  if (typeof wrapType !== 'string' || !ANCHOR_WRAPS.has(wrapType)) return null;
+  let wrap: ImageWrap;
+  if (wrapType === 'contour') {
+    const outline = wrapValue!.outline as Record<string, unknown> | null | undefined;
+    const band = (list: unknown): number[] | null =>
+      Array.isArray(list) && list.length <= 1_000 && list.every((item) => Number.isInteger(item) && item >= 0 && item <= 255)
+        ? (list as number[])
+        : null;
+    const left = band(outline?.left);
+    const right = band(outline?.right);
+    if (!left || !right) return null;
+    wrap = { type: 'contour', outline: { left: [...left], right: [...right] } };
+  } else {
+    wrap = { type: wrapType } as ImageWrap;
+  }
+  return { horizontal, vertical, widthEmu, heightEmu, wrap, distanceEmu: distances as [number, number, number, number] };
 }
 
 /** A font size read from pasted HTML, when it is a number with a unit or a size keyword. */
@@ -205,7 +269,7 @@ export const RelyTextStyle = Mark.create({
     return {
       fontFamily: {
         default: null,
-        parseHTML: (element: HTMLElement) => stackFamily(element.style.getPropertyValue('font-family')),
+        parseHTML: (element: HTMLElement) => safeCssFontFamily(stackFamily(element.style.getPropertyValue('font-family'))),
       },
       fontSize: style('font-size', safeCssFontSize),
       color: style('color', safeCssColor),

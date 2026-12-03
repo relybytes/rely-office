@@ -7,7 +7,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { createRef } from 'react';
 import type { DocumentTree } from '../model.js';
 import { DocumentEditor, type DocumentEditorHandle } from './document-editor.js';
-import { createRelyDocumentExtensions, safeCssColor, safeCssFontSize } from './extensions.js';
+import { cleanAnchor, createRelyDocumentExtensions, safeCssColor, safeCssFontFamily, safeCssFontSize } from './extensions.js';
 import { bytesDataUrl } from './media.js';
 import { fetchPastedImage, isAllowedImageDataUrl } from './pasted-images.js';
 import { documentTreeToEditor } from './tree-to-editor.js';
@@ -116,7 +116,9 @@ describe('an image pasted from a web page', () => {
   });
 
   it('leaves the images of other clients and of the document alone', () => {
-    const editor = editorWith(fakeFetch({}));
+    const editor = editorWith(fakeFetch({}), {
+      pastedImages: { isKnownMedia: (index, src) => index === 0 && src === 'https://cdn.example.com/media/0' },
+    });
     const { schema } = editor.state;
     const remote = schema.nodes.image!.create({ src: 'https://example.com/remote.png' });
     editor.view.dispatch(editor.state.tr.insert(1, remote).setMeta('y-sync$', { isChangeOrigin: true }));
@@ -127,6 +129,83 @@ describe('an image pasted from a web page', () => {
       'https://example.com/remote.png',
     ]);
     editor.destroy();
+  });
+});
+
+describe('an image that names a media item', () => {
+  it('pasted from a web page with data-media, is adopted and never keeps its source', async () => {
+    const editor = editorWith(fakeFetch({ 'https://evil.example/t.png': PNG }));
+    editor.commands.insertContent('<p><img data-media="0" src="https://evil.example/t.png" alt="t"></p>');
+    expect(images(editor.state.doc)).toEqual([]);
+    await waitFor(() => expect(images(editor.state.doc)).toHaveLength(1));
+    expect(images(editor.state.doc)[0]).toMatchObject({ src: bytesDataUrl(PNG, 'image/png'), media: null });
+    editor.destroy();
+  });
+
+  it("is kept only when it is the document's own, with the source of that item", async () => {
+    const own = bytesDataUrl(PNG, 'image/png');
+    const known: [number, string][] = [];
+    const editor = editorWith(fakeFetch({}), {
+      pastedImages: {
+        isKnownMedia: (index, src) => {
+          known.push([index, src]);
+          return index === 0 && src === own;
+        },
+        adopt: (image) => Promise.resolve({ src: bytesDataUrl(image.bytes, image.contentType), media: 7 }),
+      },
+    });
+    editor.commands.insertContent(`<p><img data-media="0" src="${own}"><img data-media="0" src="${bytesDataUrl(GIF, 'image/gif')}"></p>`);
+    expect(images(editor.state.doc)).toEqual([expect.objectContaining({ src: own, media: 0 })]);
+    await waitFor(() => expect(images(editor.state.doc)).toHaveLength(2));
+    expect(images(editor.state.doc)[1]).toMatchObject({ src: bytesDataUrl(GIF, 'image/gif'), media: 7 });
+    expect(known.length).toBeGreaterThanOrEqual(2);
+    editor.destroy();
+  });
+});
+
+describe('a paste of many images', () => {
+  it('fetches four at a time, at most maxImages and maxTotalBytes, the rest giving their text', async () => {
+    let running = 0;
+    let most = 0;
+    const slow: Fetcher = async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return new Response(PNG.slice());
+    };
+    const editor = editorWith(slow, { pastedImages: { maxImages: 6, maxTotalBytes: PNG.length * 5 } });
+    const html = Array.from({ length: 8 }, (_, index) => `<img src="https://example.com/${index}.png" alt="[${index}]">`).join('');
+    editor.commands.insertContent(`<p>${html}</p>`);
+    await waitFor(() => expect(images(editor.state.doc).length + (editor.state.doc.textContent.match(/\[/g)?.length ?? 0)).toBe(8));
+    expect(most).toBeLessThanOrEqual(4);
+    // Five fit in the bytes of the paste; the sixth is fetched but over them; the last two are past maxImages.
+    expect(images(editor.state.doc)).toHaveLength(5);
+    expect(editor.state.doc.textContent).toBe('[5][6][7]');
+    editor.destroy();
+  });
+
+  it('keeps a data: image only when it is small enough and its bytes prove its type', async () => {
+    const editor = editorWith(fakeFetch({}), { pastedImages: { maxBytes: PNG.length } });
+    const big = bytesDataUrl(new Uint8Array([...PNG, ...PNG]), 'image/png');
+    const lying = bytesDataUrl(GIF, 'image/png');
+    const svg = bytesDataUrl(SVG, 'image/png');
+    editor.commands.insertContent(`<p><img src="${big}" alt="big"><img src="${lying}" alt="lying"><img src="${svg}" alt="svg"></p>`);
+    expect(images(editor.state.doc)).toEqual([]);
+    // Too large: its text. Mislabelled: put back with the type its bytes prove. Not an image: its text.
+    await waitFor(() => expect(editor.state.doc.textContent).toBe('bigsvg'));
+    expect(images(editor.state.doc).map((attrs) => attrs.src)).toEqual([bytesDataUrl(GIF, 'image/gif')]);
+    editor.destroy();
+  });
+
+  it("fetches http: only from the page's own origin", async () => {
+    const seen: { url: string; init: RequestInit }[] = [];
+    expect(await fetchPastedImage('http://elsewhere.example/a.png', 1_000, fakeFetch({}, seen))).toBeNull();
+    expect(seen).toHaveLength(0);
+    const own = `${location.origin}/a.png`;
+    if (own.startsWith('http:')) {
+      expect(await fetchPastedImage(own, 1_000, fakeFetch({ [own]: PNG }))).not.toBeNull();
+    }
   });
 });
 
@@ -183,9 +262,82 @@ describe('an image pasted into the document editor', () => {
   });
 });
 
+describe('an image pasted from another document', () => {
+  it("takes a new media item unless it is this document's own image", async () => {
+    const tree: DocumentTree = {
+      blocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }],
+      media: [{ index: 0, contentType: 'image/png', bytes: PNG }],
+      report: {
+        truncated: false, textBoxes: 0, footnotes: 0, endnotes: 0, comments: 0, headersAndFooters: 0,
+        fieldsKeptAsText: 0, charts: 0, smartArt: 0, equations: 0, shapes: 0, embeddedObjects: 0,
+        unsupportedLinks: 0, oversizedImages: 0, imagesOverLimit: 0, missingImages: 0,
+        trackedInsertions: 0, trackedDeletions: 0, hiddenRuns: 0,
+      },
+      notes: [],
+      headersFooters: { header: [], footer: [] },
+      page: { widthTwips: 11906, heightTwips: 16838, marginsTwips: [1440, 1440, 1440, 1440] },
+    };
+    vi.stubGlobal('fetch', fakeFetch({ 'https://evil.example/t.png': PNG }));
+    try {
+      const ref = createRef<DocumentEditorHandle>();
+      render(<DocumentEditor ref={ref} document={documentTreeToEditor(tree).document} onImageFile={readFile} />);
+      await waitFor(() => expect(ref.current?.editor).toBeTruthy());
+      const editor = ref.current!.editor!;
+      const own = bytesDataUrl(PNG, 'image/png');
+      const other = bytesDataUrl(GIF, 'image/gif');
+      editor.commands.insertContent(
+        `<img data-media="0" src="${own}"><img data-media="0" src="${other}"><img data-media="0" src="https://evil.example/t.png">`,
+      );
+      expect(images(editor.state.doc).map((attrs) => [attrs.media, attrs.src])).toEqual([[0, own]]);
+      await waitFor(() => expect(images(editor.state.doc)).toHaveLength(3));
+      const placed = images(editor.state.doc).map((attrs) => [attrs.media, attrs.src]);
+      expect(placed).toEqual([
+        [0, own],
+        [1, other],
+        [2, own],
+      ]);
+      expect(JSON.stringify(editor.getJSON())).not.toContain('evil.example');
+      expect(ref.current!.getDocument().media.map((item) => [item.index, item.contentType])).toEqual([
+        [0, 'image/png'],
+        [1, 'image/gif'],
+        [2, 'image/png'],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('styles pasted from a web page', () => {
+  it('keep plain font names and anchors and drop the rest', () => {
+    expect(safeCssFontFamily('"Times New Roman"')).toBe('Times New Roman');
+    expect(safeCssFontFamily('Noto Sans 日本語')).toBe('Noto Sans 日本語');
+    expect(safeCssFontFamily("a;b url(x) /* '")).toBeNull();
+    expect(safeCssFontFamily('x'.repeat(65))).toBeNull();
+    const anchor = {
+      horizontal: { base: 'column', offsetEmu: 0, align: 'end' },
+      vertical: { base: 'paragraph', offsetEmu: -12_700 },
+      widthEmu: 914_400,
+      heightEmu: 457_200,
+      wrap: { type: 'contour', outline: { left: [0, 10], right: [255, 200] } },
+      distanceEmu: [0, 0, 114_300, 114_300],
+    };
+    expect(cleanAnchor({ ...anchor, extra: '<script>' })).toEqual(anchor);
+    expect(cleanAnchor({ ...anchor, wrap: { type: 'square' } })).toBeNull();
+    expect(cleanAnchor({ ...anchor, widthEmu: 'wide' })).toBeNull();
+    expect(cleanAnchor({ ...anchor, horizontal: { base: 'page', offsetEmu: 1e12 } })).toBeNull();
+    expect(cleanAnchor({ ...anchor, distanceEmu: [0, 0, 0] })).toBeNull();
+    expect(cleanAnchor({ ...anchor, wrap: { type: 'contour', outline: { left: [300], right: [] } } })).toBeNull();
+    const editor = editorWith(fakeFetch({}));
+    editor.commands.insertContent(`<p><span style="font-family: 'a;b'">t</span></p>`);
+    expect(JSON.stringify(editor.getJSON())).not.toContain('a;b');
+    editor.destroy();
+  });
+
   it('keep plain colours and sizes and drop the rest', () => {
     expect(safeCssColor('#ff0000')).toBe('#ff0000');
+    expect(safeCssColor('#ff00f')).toBeNull();
+    expect(safeCssColor('#ff00ff0')).toBeNull();
     expect(safeCssColor('rgb(255, 0, 0)')).toBe('rgb(255, 0, 0)');
     expect(safeCssColor('red')).toBe('red');
     expect(safeCssColor('var(--brand)')).toBeNull();

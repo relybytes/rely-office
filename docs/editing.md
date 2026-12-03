@@ -96,23 +96,38 @@ its borders and shading included, as Word does with direct formatting.
 
 ### Pasted images and styles
 
-An image pasted, dropped or inserted from HTML into the React `DocumentEditor` names no media item
-of the document, and its source may point anywhere. The `RelyPastedImages` extension takes such
-an image out of the text in the same transaction and shows a placeholder where it was; it then
-fetches the bytes (`fetchPastedImage`: only `http:`, `https:`, `blob:` and `data:` sources, CORS,
-no credentials, no referrer, at most `MAX_PASTED_IMAGE_BYTES`, 10 MB, within 15 seconds), keeps
-them only when their first bytes prove PNG, JPEG, GIF or WebP (`PASTED_IMAGE_TYPES`), passes them
-to the host's `onImageFile` as a `File` named after the alternative text, stores them as a new
-media item and inserts the image where the placeholder is, shown by `imageSource` (a `data:` URL
-by default). When any step fails the alternative text is left there instead, or nothing. An
-external source is never kept in the document, so neither a saved file nor a shared room ever
-holds one. `createRelyDocumentExtensions({ pastedImages: { adopt, maxBytes, fetch } })` sets the
-same for a host's own editor; without `adopt` a fetched image is inserted as a `data:` URL that
-names no media item, and a `data:` image of an allowed type is left as it is.
+An image pasted, dropped or inserted from HTML into the React `DocumentEditor` may point
+anywhere, and may carry a `data-media` attribute naming a media item of the document it came
+from. The `RelyPastedImages` extension keeps an image as it is only when it is this document's
+own: `isKnownMedia(index, src)`, which `DocumentEditor` answers true when the item exists and
+`imageSource` shows it with that very source (a copy inside the document, an undo). Every other
+image is taken out of the text in the same transaction, with a placeholder where it was, and its
+index is never trusted. Its bytes are then read (`fetchPastedImage`): a base64 `data:` URL is
+decoded in place, and `https:` and `blob:` sources, and `http:` ones of the page's own origin, are
+fetched through CORS with no credentials and no referrer, within 15 seconds. They are kept only
+when they fit in `MAX_PASTED_IMAGE_BYTES` (10 MB) and their first bytes prove PNG, JPEG, GIF or
+WebP (`PASTED_IMAGE_TYPES`), whatever type the source declared. One paste fetches at most
+`MAX_PASTED_IMAGES` (50) images, `PASTED_IMAGE_CONCURRENCY` (4) at a time, and
+`MAX_PASTED_TOTAL_BYTES` (40 MB) in all. The bytes are passed to the host's `onImageFile` as a
+`File` named after the alternative text, stored as a new media item and inserted where the
+placeholder is, shown by `imageSource` (a `data:` URL by default); the images of one paste are put
+back in their order. When any step fails, or the paste is past its limits, the alternative text
+is left there instead, or nothing. An external source is never kept in the document, so neither a
+saved file nor a shared room ever holds one.
 
-The colour, font size and highlight of pasted HTML keep only plain CSS values (`safeCssColor`,
-`safeCssFontSize`): hex colours, `rgb()`/`hsl()` of numbers, colour names, sizes with a unit or a
-size keyword. A `var()`, `calc()`, `url()` or any other function is dropped with the attribute.
+`createRelyDocumentExtensions({ pastedImages: { adopt, isKnownMedia, maxBytes, maxTotalBytes,
+maxImages, fetch } })` sets the same for a host's own editor. Without `isKnownMedia` an image is
+trusted only when its source is a base64 `data:` URL of an allowed type within `maxBytes` whose
+bytes prove that type; without `adopt` a fetched image is inserted as a `data:` URL that names no
+media item.
+
+The colour, font size, font family and highlight of pasted HTML keep only plain values
+(`safeCssColor`, `safeCssFontSize`, `safeCssFontFamily`): hex colours of 3, 4, 6 or 8 digits,
+`rgb()`/`hsl()` of numbers, colour names, sizes with a unit or a size keyword, family names of
+letters of any script, digits, spaces and `- _ . ,`, up to 64 characters. A `var()`, `calc()`,
+`url()`, `;` or any other function is dropped with the attribute. The `data-anchor` of an image is
+rebuilt by `cleanAnchor` from the fields an `ImageAnchor` has, each checked for its type and
+bounds, or dropped.
 
 Tested in `src/document/pasted-images.test.tsx`.
 

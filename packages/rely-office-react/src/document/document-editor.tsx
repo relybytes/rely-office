@@ -229,13 +229,17 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   writerName.current = writer.name;
   const collaborationExtensions = collaboration?.extensions;
   const adoptPastedRef = useRef<(image: PastedImage) => Promise<AdoptedImage | null>>(() => Promise.resolve(null));
+  const knownMediaRef = useRef<(index: number, src: string) => boolean>(() => false);
   const allExtensions = useMemo(
     () =>
       createRelyDocumentExtensions({
         extensions: [...(extensions ?? []), ...(collaborationExtensions ?? [])],
         author: () => writerName.current,
         history: collaborationExtensions === undefined,
-        pastedImages: { adopt: (image) => adoptPastedRef.current(image) },
+        pastedImages: {
+          adopt: (image) => adoptPastedRef.current(image),
+          isKnownMedia: (index, src) => knownMediaRef.current(index, src),
+        },
       }),
     [extensions, collaborationExtensions],
   );
@@ -450,6 +454,20 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
     },
     [editor, onImageFile, imageSource, shared],
   );
+
+  // An image is this document's own when it names one of its media items and shows with that
+  // item's source; one pasted from a page or another document with a `data-media` is not.
+  const sources = useRef(new WeakMap<MediaItem, { from: typeof imageSource; src: string }>());
+  knownMediaRef.current = (index: number, src: string): boolean => {
+    const item = media.current.find((candidate) => candidate.index === index);
+    if (!item) return false;
+    let source = sources.current.get(item);
+    if (source?.from !== imageSource) {
+      source = { from: imageSource, src: imageSource(item) };
+      sources.current.set(item, source);
+    }
+    return source.src === src;
+  };
 
   adoptPastedRef.current = async (image: PastedImage): Promise<AdoptedImage | null> => {
     const name = image.alt.trim() || `image.${image.contentType.slice('image/'.length)}`;

@@ -32,7 +32,7 @@ export {
   threadRoot,
   type ContentReferences,
 } from './document/references.js';
-export { createRelyDocumentExtensions, safeCssColor, safeCssFontSize, type RelyDocumentExtensionOptions } from './document/extensions.js';
+export { createRelyDocumentExtensions, cleanAnchor, safeCssColor, safeCssFontFamily, safeCssFontSize, type RelyDocumentExtensionOptions } from './document/extensions.js';
 export { FONT_FAMILIES, FONT_SIZES, LINE_SPACINGS, RelyParagraphFormat, cleanFormat } from './document/formatting.js';
 export {
   BUNDLED_FONT_FAMILIES,
@@ -49,6 +49,9 @@ export {
 export { RelyPagination, pageBreaks, type PaginationOptions } from './document/pagination.js';
 export {
   MAX_PASTED_IMAGE_BYTES,
+  MAX_PASTED_IMAGES,
+  MAX_PASTED_TOTAL_BYTES,
+  PASTED_IMAGE_CONCURRENCY,
   PASTED_IMAGE_TYPES,
   RelyPastedImages,
   fetchPastedImage,
