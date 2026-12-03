@@ -25,8 +25,24 @@ import {
   type WelcomeMessage,
 } from './protocol.js';
 
-/** Where a collaboration session stands. */
-export type CollabStatus = 'connecting' | 'connected' | 'disconnected' | 'closed';
+/**
+ * Where a collaboration session stands. `refused`: the server closed the channel because it
+ * refused what this client sent (`CONTENT_REFUSED_CLOSE_CODE`); the session does not reconnect,
+ * and the host shows the document read-only or asks the user to open it again.
+ */
+export type CollabStatus = 'connecting' | 'connected' | 'disconnected' | 'refused' | 'closed';
+
+/** The WebSocket close code a server uses when it refuses the content a client sent. */
+export const CONTENT_REFUSED_CLOSE_CODE = 4422;
+
+/** Why a session stopped for good, apart from `destroy`. */
+export interface CollabSessionError {
+  code: 'CONTENT_REFUSED';
+  /** The WebSocket close code the server gave. */
+  closeCode: number;
+  /** The close reason the server gave, if any. */
+  reason: string;
+}
 
 /** Who a client is to the others: shown beside their cursor and in the list of who is here. */
 export interface CollabUser {
@@ -61,6 +77,12 @@ export interface CollabSessionOptions {
   openSocket?: (address: string) => CollabSocket;
   /** The waits between attempts to reconnect, in milliseconds; the last one repeats. */
   reconnectDelays?: number[];
+  /**
+   * How long a connection must stay up after the welcome, in milliseconds, before the waits
+   * start again from the first: a socket that closes right after opening keeps backing off.
+   * 5 seconds by default.
+   */
+  stableAfter?: number;
 }
 
 interface SessionEvents {
@@ -69,6 +91,7 @@ interface SessionEvents {
   ready: undefined;
   control: ServerControlMessage;
   operation: SequencedOperation;
+  error: CollabSessionError;
 }
 
 type Listener<T> = (value: T) => void;
@@ -100,7 +123,9 @@ export class CollabSession {
   private readonly options: CollabSessionOptions;
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  private refusal: CollabSessionError | null = null;
 
   constructor(options: CollabSessionOptions) {
     this.options = options;
@@ -128,20 +153,20 @@ export class CollabSession {
     );
   }
 
-  /** Connect, and keep reconnecting until `destroy`. */
+  /** Connect, and keep reconnecting until `destroy` or until the server refuses the content. */
   connect(): void {
-    if (this.closed || this.socket) return;
+    if (this.closed || this.refusal || this.socket) return;
     this.setStatus('connecting');
     this.options
       .address()
       .then((address) => {
-        if (this.closed) return;
+        if (this.closed || this.refusal) return;
         const socket = (this.options.openSocket ?? ((url: string) => new WebSocket(url) as unknown as CollabSocket))(address);
         socket.binaryType = 'arraybuffer';
         this.socket = socket;
         socket.onopen = () => this.onOpen();
         socket.onmessage = (event) => this.onMessage(event.data);
-        socket.onclose = () => this.onClose(socket);
+        socket.onclose = (event) => this.onClose(socket, event);
         socket.onerror = () => undefined;
       })
       .catch(() => this.scheduleReconnect());
@@ -151,6 +176,7 @@ export class CollabSession {
   destroy(): void {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
+    this.clearStableTimer();
     removeAwarenessStates(this.awareness, [this.doc.clientID], 'local');
     this.socket?.close(1000, 'closed');
     this.socket = null;
@@ -160,6 +186,11 @@ export class CollabSession {
 
   get currentStatus(): CollabStatus {
     return this.status;
+  }
+
+  /** Why the session stopped reconnecting, or null while it goes on. */
+  get error(): CollabSessionError | null {
+    return this.refusal;
   }
 
   /** The last welcome, or null before the first. */
@@ -239,7 +270,6 @@ export class CollabSession {
   }
 
   private onOpen(): void {
-    this.attempt = 0;
     this.send(
       encodeJsonFrame(CollabFrame.Control, {
         type: 'hello',
@@ -283,6 +313,11 @@ export class CollabSession {
     if (message.type === 'welcome') {
       this.welcomeMessage = message;
       this.setStatus('connected');
+      this.clearStableTimer();
+      this.stableTimer = setTimeout(() => {
+        this.stableTimer = null;
+        this.attempt = 0;
+      }, this.options.stableAfter ?? 5_000);
       this.emit('welcome', message);
       if (isSharedDocumentKind(this.kind)) {
         const encoder = encoding.createEncoder();
@@ -310,18 +345,37 @@ export class CollabSession {
     this.emit('control', message);
   }
 
-  private onClose(socket: CollabSocket): void {
+  private onClose(socket: CollabSocket, event: unknown): void {
     if (this.socket !== socket) return;
     this.socket = null;
+    this.clearStableTimer();
     const others = [...this.awareness.getStates().keys()].filter((client) => client !== this.doc.clientID);
     if (others.length > 0) removeAwarenessStates(this.awareness, others, this);
     if (this.closed) return;
+    const { code, reason } = (event ?? {}) as { code?: unknown; reason?: unknown };
+    if (code === CONTENT_REFUSED_CLOSE_CODE) {
+      this.refusal = {
+        code: 'CONTENT_REFUSED',
+        closeCode: CONTENT_REFUSED_CLOSE_CODE,
+        reason: typeof reason === 'string' ? reason : '',
+      };
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = null;
+      this.setStatus('refused');
+      this.emit('error', this.refusal);
+      return;
+    }
     this.setStatus('disconnected');
     this.scheduleReconnect();
   }
 
+  private clearStableTimer(): void {
+    if (this.stableTimer) clearTimeout(this.stableTimer);
+    this.stableTimer = null;
+  }
+
   private scheduleReconnect(): void {
-    if (this.closed) return;
+    if (this.closed || this.refusal) return;
     this.socket = null;
     this.setStatus('disconnected');
     const delays = this.options.reconnectDelays ?? [500, 1_000, 2_000, 5_000, 10_000];

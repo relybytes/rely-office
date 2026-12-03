@@ -68,12 +68,23 @@ A read-only peer (`canWrite: false`) receives everything and has its writes refu
 
 ## The session
 
-`new CollabSession({ kind, address, user, doc?, openSocket?, reconnectDelays? })`, then `connect()`.
-`address` is asked again before every connection, so a host can hand out a ticket good for one
-connection. The session reconnects on its own (0.5 s, 1 s, 2 s, 5 s, then every 10 s by default)
-until `destroy()`, and on a reconnection the room sends only what it missed. Its status is
-`connecting`, `connected`, `disconnected` or `closed`; `collabPeers(session.awareness)` lists who
-else is here with their name and colour.
+`new CollabSession({ kind, address, user, doc?, openSocket?, reconnectDelays?, stableAfter? })`,
+then `connect()`. `address` is asked again before every connection, so a host can hand out a
+ticket good for one connection. The session reconnects on its own (0.5 s, 1 s, 2 s, 5 s, then
+every 10 s by default) until `destroy()`, and on a reconnection the room sends only what it
+missed. The waits start again from the first only once a connection has stayed up `stableAfter`
+(5 s by default) after its welcome, so a socket that the server closes right after it opens keeps
+backing off instead of reconnecting in a loop. Its status is `connecting`, `connected`,
+`disconnected`, `refused` or `closed`; `collabPeers(session.awareness)` lists who else is here
+with their name and colour.
+
+A socket closed with code 4422 (`CONTENT_REFUSED_CLOSE_CODE`) means the server refused the
+content this client sent; sending it again would only be refused again, so the session does not
+reconnect. Its status becomes `refused`, the `error` event carries a `CollabSessionError`
+(`{ code: 'CONTENT_REFUSED', closeCode: 4422, reason }`, the reason as the server gave it) and
+`session.error` keeps it; `connect()` does nothing after it. The local document is left as it was:
+the host shows it read-only with a message and opens the file again to go on. Every other close
+code reconnects.
 
 To save, the page writes the file through its host, then calls `claimSaved(versionId, { stateVector
 })` for a shared document or `claimSaved(versionId, { sequence })` for a spreadsheet.
@@ -187,7 +198,8 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
 `test/collab.test.ts` runs rooms and sessions over an in-memory network (`test/collab-network.ts`):
 seeding and its hand-over, readers refused, `dirty` and save claims, concurrent and late sheet
 operations, undo of one's own edits and of deletions with what they broke, past the others' rows
-and cells, a rename at the same time as a row insertion, reconnection, and formulas and chart ranges
+and cells, a rename at the same time as a row insertion, reconnection, a refusal (close code 4422)
+that stops it, the back-off of sockets closed right after they open, and formulas and chart ranges
 moved past structure, each checked against what the workbook does to the same formula already in
 place. `test/collab-editors.test.tsx` runs two
 document editors, two grids and two slide editors against one room; the shared `TextEditor` is

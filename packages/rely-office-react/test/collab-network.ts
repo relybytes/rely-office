@@ -41,6 +41,11 @@ export class CollabNetwork<Operation = unknown> {
     this.sockets.get(session)?.drop();
   }
 
+  /** Close a session's connection with a close code, as a server that refuses its content does. */
+  closeWith(session: CollabSession, code: number, reason: string): void {
+    this.sockets.get(session)?.drop({ code, reason });
+  }
+
   enqueue(task: () => void): void {
     this.queue.push(task);
   }
@@ -103,10 +108,10 @@ class FakeSocket implements CollabSocket {
     this.drop();
   }
 
-  drop(): void {
+  drop(event: { code?: number; reason?: string } = {}): void {
     if (this.readyState === 3) return;
     this.readyState = 3;
     this.network.room.leave(this.id);
-    this.network.enqueue(() => this.onclose?.({}));
+    this.network.enqueue(() => this.onclose?.(event));
   }
 }

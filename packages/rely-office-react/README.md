@@ -228,6 +228,17 @@ const welcome = session.welcome!;
 />;
 ```
 
+A server that refuses what a client sent closes its socket with code 4422
+(`CONTENT_REFUSED_CLOSE_CODE`): the session stops reconnecting, its status becomes `refused` and
+it emits an `error` event `{ code: 'CONTENT_REFUSED', closeCode, reason }`, also kept as
+`session.error`. The host shows the document read-only (`editable={false}`) with a message and
+offers to open it again:
+
+```ts
+session.on('status', (status) => setReadOnly(status === 'refused'));
+session.on('error', (error) => showBanner(error.code)); // 'CONTENT_REFUSED'
+```
+
 The protocol, the room's storage and save claims, and each binding are described in
 [docs/collaboration.md](../../docs/collaboration.md).
 

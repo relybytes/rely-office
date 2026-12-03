@@ -6,7 +6,7 @@
 
 export * from './protocol.js';
 export { CollabRoom, claimedStateVector, type CollabPeer, type CollabRoomEvents, type CollabRoomOptions, type CollabRoomState, type OperationTransform } from './room.js';
-export { CollabSession, collabPeers, type CollabSessionOptions, type CollabSocket, type CollabStatus, type CollabUser } from './session.js';
+export { CONTENT_REFUSED_CLOSE_CODE, CollabSession, collabPeers, type CollabSessionError, type CollabSessionOptions, type CollabSocket, type CollabStatus, type CollabUser } from './session.js';
 export {
   removeFormulaSheet,
   renameFormulaSheet,

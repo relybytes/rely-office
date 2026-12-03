@@ -5,7 +5,13 @@ import * as Y from 'yjs';
 import { SharedDocumentAside, slotIndex } from '../src/collab/document-collab.js';
 import { encodeJsonFrame, CollabFrame, sameStateVector, fromBase64, toBase64 } from '../src/collab/protocol.js';
 import { CollabRoom, claimedStateVector, type CollabRoomState } from '../src/collab/room.js';
-import { collabPeers, type CollabSession } from '../src/collab/session.js';
+import {
+  CONTENT_REFUSED_CLOSE_CODE,
+  CollabSession,
+  collabPeers,
+  type CollabSessionError,
+  type CollabSocket,
+} from '../src/collab/session.js';
 import { SheetCollaboration } from '../src/collab/sheet-collab.js';
 import { removeFormulaSheet, renameFormulaSheet, shiftFormula, type ReferenceShift } from '../src/collab/formula-references.js';
 import { shiftIndex, shiftSpan, transformSheetOperation, type SheetOperation } from '../src/collab/sheet-operations.js';
@@ -1060,5 +1066,90 @@ describe('a session', () => {
     expect(session.currentStatus).toBe('connected');
     session.destroy();
     expect(session.currentStatus).toBe('closed');
+  });
+
+  it('stops for good when the server refuses its content, and says why', async () => {
+    const network = new CollabNetwork(textRoom());
+    const session: CollabSession = network.session('text', ada);
+    const statuses: string[] = [];
+    const errors: CollabSessionError[] = [];
+    session.on('status', (status) => statuses.push(status));
+    session.on('error', (error) => errors.push(error));
+    await network.flush();
+    expect(session.currentStatus).toBe('connected');
+    const opened = network.sockets.get(session);
+    network.closeWith(session, CONTENT_REFUSED_CLOSE_CODE, 'content-refused');
+    await network.flush();
+    expect(session.currentStatus).toBe('refused');
+    expect(statuses.at(-1)).toBe('refused');
+    expect(statuses).not.toContain('disconnected');
+    expect(errors).toEqual([{ code: 'CONTENT_REFUSED', closeCode: 4422, reason: 'content-refused' }]);
+    expect(session.error).toEqual(errors[0]);
+    session.connect();
+    await network.flush();
+    expect(network.sockets.get(session)).toBe(opened);
+    expect(session.currentStatus).toBe('refused');
+    session.destroy();
+    expect(session.currentStatus).toBe('closed');
+  });
+
+  it('keeps backing off while each socket closes right after it opens', async () => {
+    vi.useFakeTimers();
+    try {
+      const opened: number[] = [];
+      let socket: CollabSocket | null = null;
+      const session = new CollabSession({
+        kind: 'text',
+        user: ada,
+        address: () => Promise.resolve('memory'),
+        reconnectDelays: [100, 200, 400],
+        openSocket: () => {
+          opened.push(Date.now());
+          socket = {
+            binaryType: 'arraybuffer',
+            readyState: 0,
+            send: () => undefined,
+            close: () => undefined,
+            onopen: null,
+            onclose: null,
+            onerror: null,
+            onmessage: null,
+          };
+          return socket;
+        },
+      });
+      session.connect();
+      await vi.advanceTimersByTimeAsync(0);
+      const waits: number[] = [];
+      for (let round = 0; round < 5; round += 1) {
+        const current = socket as CollabSocket | null;
+        current!.readyState = 1;
+        current!.onopen?.({});
+        current!.readyState = 3;
+        current!.onclose?.({ code: 1011, reason: '' });
+        const closedAt = Date.now();
+        const before = opened.length;
+        while (opened.length === before) await vi.advanceTimersByTimeAsync(10);
+        waits.push(opened.at(-1)! - closedAt);
+      }
+      expect(waits).toEqual([100, 200, 400, 400, 400]);
+
+      // A connection that stays up past `stableAfter` after its welcome starts the waits again.
+      const stable = socket as CollabSocket | null;
+      stable!.readyState = 1;
+      stable!.onopen?.({});
+      stable!.onmessage?.({ data: encodeJsonFrame(CollabFrame.Control, { type: 'welcome', slot: 0, canWrite: true }) });
+      expect(session.currentStatus).toBe('connected');
+      await vi.advanceTimersByTimeAsync(5_000);
+      stable!.readyState = 3;
+      stable!.onclose?.({ code: 1006, reason: '' });
+      const closedAt = Date.now();
+      const before = opened.length;
+      while (opened.length === before) await vi.advanceTimersByTimeAsync(10);
+      expect(opened.at(-1)! - closedAt).toBe(100);
+      session.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
