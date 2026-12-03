@@ -203,6 +203,12 @@ pub enum EditError {
     LastSheet,
     #[error("the edit goes past the grid or the workbook limits")]
     OutOfBounds,
+    /// The edit would grow the workbook past the cells an editor may hold, set with
+    /// [`Workbook::set_editable_cells`].
+    #[error(
+        "the workbook would hold {cells} cells with content, past the limit of {limit} for editing"
+    )]
+    TooLargeToEdit { cells: usize, limit: usize },
     #[error("a style holds a value no cell can show")]
     InvalidStyle,
     #[error("a name starts with a letter, _ or \\, holds letters, digits, . and _, and is no cell")]
@@ -276,6 +282,24 @@ fn is_comment_date(date: &str) -> bool {
             .all(|character| character.is_ascii_digit() || ".:+-Z".contains(character))
 }
 
+/// Refuse a change from `before` to `after` cells with content that grows the workbook past
+/// [`MAX_CELLS`] or past `editable`.
+fn limit_check(editable: Option<usize>, before: usize, after: usize) -> Result<(), EditError> {
+    if after <= before {
+        return Ok(());
+    }
+    if after > MAX_CELLS {
+        return Err(EditError::OutOfBounds);
+    }
+    match editable {
+        Some(limit) if after > limit => Err(EditError::TooLargeToEdit {
+            cells: after,
+            limit,
+        }),
+        _ => Ok(()),
+    }
+}
+
 /// A workbook with its computed values; every edit recalculates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Workbook {
@@ -302,6 +326,9 @@ pub struct Workbook {
     pub(crate) holds_macros: bool,
     /// The name the macros know the workbook by, its `codeName`.
     pub(crate) code_name: Option<String>,
+    /// The most cells with content an edit may grow the workbook to, below [`MAX_CELLS`]; `None`
+    /// for [`MAX_CELLS`] alone. An editor sets it; reading, rendering and saving ignore it.
+    pub(crate) editable_cells: Option<usize>,
 }
 
 impl Default for Workbook {
@@ -349,6 +376,7 @@ impl Workbook {
             macro_project: None,
             holds_macros: false,
             code_name: None,
+            editable_cells: None,
         };
         workbook.recalculate();
         workbook
@@ -482,8 +510,8 @@ impl Workbook {
             .ok_or(EditError::NoSuchSheet(sheet))?;
         match input {
             Some(input) => {
-                if !target.cells.contains_key(&cell) && total >= MAX_CELLS {
-                    return Err(EditError::OutOfBounds);
+                if !target.cells.contains_key(&cell) {
+                    limit_check(self.editable_cells, total, total + 1)?;
                 }
                 let format = target
                     .cells
@@ -726,9 +754,14 @@ impl Workbook {
                 ));
             }
         }
-        if self.cell_count() + copies.len() > MAX_CELLS {
-            return Err(EditError::OutOfBounds);
-        }
+        let (target_bottom, target_right) = (
+            to.row.saturating_add(bottom - top),
+            to.column.saturating_add(right - left),
+        );
+        let overwritten =
+            self.content_in(target_sheet, to, CellRef::new(target_bottom, target_right));
+        let before = self.cell_count();
+        self.check_cell_growth(before, before - overwritten + copies.len())?;
         // A paste brings the look of its cells along.
         let style_copies: Vec<(CellRef, u32)> = (top..=bottom)
             .flat_map(|row| {
@@ -744,17 +777,12 @@ impl Workbook {
             })
             .collect();
         // The target rectangle is cleared first, so empty source cells empty their targets.
-        let height = bottom - top;
-        let width = right - left;
         let target = &mut self.sheets[target_sheet];
-        let clear: Vec<CellRef> = (to.row..=to.row.saturating_add(height))
+        let clear: Vec<CellRef> = (to.row..=target_bottom)
             .flat_map(|row| {
                 target
                     .cells
-                    .range(
-                        CellRef::new(row, to.column)
-                            ..=CellRef::new(row, to.column.saturating_add(width)),
-                    )
+                    .range(CellRef::new(row, to.column)..=CellRef::new(row, target_right))
                     .map(|(cell, _)| *cell)
                     .collect::<Vec<_>>()
             })
@@ -765,10 +793,6 @@ impl Workbook {
         for (cell, content) in copies {
             target.cells.insert(cell, content);
         }
-        let (target_bottom, target_right) = (
-            to.row.saturating_add(height),
-            to.column.saturating_add(width),
-        );
         target.styles.retain(|cell, _| {
             !(to.row..=target_bottom).contains(&cell.row)
                 || !(to.column..=target_right).contains(&cell.column)
@@ -811,8 +835,45 @@ impl Workbook {
         Ok(())
     }
 
-    pub(crate) fn cell_count(&self) -> usize {
+    /// How many cells have content, over every sheet: what [`MAX_CELLS`] and the editable
+    /// limit count.
+    #[must_use]
+    pub fn cell_count(&self) -> usize {
         self.sheets.iter().map(|sheet| sheet.cells.len()).sum()
+    }
+
+    /// How many cells of a sheet have content in the rectangle from `first` to `last`.
+    pub(crate) fn content_in(&self, sheet: usize, first: CellRef, last: CellRef) -> usize {
+        self.sheets.get(sheet).map_or(0, |target| {
+            (first.row..=last.row)
+                .map(|row| {
+                    target
+                        .cells
+                        .range(CellRef::new(row, first.column)..=CellRef::new(row, last.column))
+                        .count()
+                })
+                .sum()
+        })
+    }
+
+    /// The most cells with content an edit may grow the workbook to, or `None` for
+    /// [`MAX_CELLS`] alone.
+    #[must_use]
+    pub fn editable_cells(&self) -> Option<usize> {
+        self.editable_cells
+    }
+
+    /// Refuse, with [`EditError::TooLargeToEdit`], every edit that would grow the workbook past
+    /// `limit` cells with content; `None` lifts it. An edit that does not add cells is allowed
+    /// even above it. [`MAX_CELLS`] stays the hard cap either way.
+    pub fn set_editable_cells(&mut self, limit: Option<usize>) {
+        self.editable_cells = limit;
+    }
+
+    /// Refuse an edit that takes the cells with content from `before` to `after`: past
+    /// [`MAX_CELLS`], or past the editable limit, when it grows the workbook.
+    pub(crate) fn check_cell_growth(&self, before: usize, after: usize) -> Result<(), EditError> {
+        limit_check(self.editable_cells, before, after)
     }
 
     /// Recompute every formula.

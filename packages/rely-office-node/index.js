@@ -658,6 +658,18 @@ class SheetDocument {
     this.document.setHistoryEnabled(Boolean(enabled));
   }
 
+  cellCount() {
+    return this.document.cellCount();
+  }
+
+  editableCellLimit() {
+    return this.document.editableCellLimit();
+  }
+
+  setEditableCellLimit(limit) {
+    this.document.setEditableCellLimit(limit === null || limit === undefined ? undefined : Number(limit));
+  }
+
   locale() {
     return this.document.locale();
   }

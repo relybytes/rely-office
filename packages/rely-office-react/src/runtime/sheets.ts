@@ -36,7 +36,32 @@ import type {
   SortKey,
   StylePatch,
 } from '../model.js';
-import { call, toBytes, toFileName, type WasmSource } from './shared.js';
+import { WorkbookTooLargeToEditError, call, toBytes, toFileName, type WasmSource } from './shared.js';
+
+/**
+ * The most cells with content a workbook may hold to be opened for editing, by default: a larger
+ * one stays stored, downloadable and previewable, but the editor does not open it.
+ */
+export const DEFAULT_MAX_EDITABLE_CELLS = 1_000_000;
+
+/** How a workbook is opened for editing in the browser. */
+export interface EditableSheetOptions extends SheetOptions {
+  /**
+   * The most cells with content the workbook may hold to be opened, and that edits may grow it
+   * to; `DEFAULT_MAX_EDITABLE_CELLS` by default, `null` for the engine's own cap (2,000,000).
+   */
+  maxEditableCells?: number | null;
+}
+
+function editableLimit(options: EditableSheetOptions | undefined): number | null {
+  const limit = options?.maxEditableCells;
+  if (limit === null) return null;
+  if (limit === undefined) return DEFAULT_MAX_EDITABLE_CELLS;
+  if (!Number.isFinite(limit) || limit < 0) {
+    throw new RangeError('rely-office: maxEditableCells must be a finite number of cells, or null');
+  }
+  return Math.floor(limit);
+}
 
 let loading: Promise<void> | null = null;
 
@@ -449,6 +474,18 @@ class BrowserSheetDocument implements SheetDocument {
     this.document.setHistoryEnabled(Boolean(enabled));
   }
 
+  cellCount(): number {
+    return this.document.cellCount();
+  }
+
+  editableCellLimit(): number | undefined {
+    return this.document.editableCellLimit();
+  }
+
+  setEditableCellLimit(limit: number | null): void {
+    this.document.setEditableCellLimit(limit === null || limit === undefined ? undefined : Number(limit));
+  }
+
   locale(): 'it' | 'en' {
     return this.document.locale() as 'it' | 'en';
   }
@@ -462,22 +499,43 @@ class BrowserSheetDocument implements SheetDocument {
   }
 }
 
-/** A new workbook with one empty sheet, Foglio1, once the module is loaded. */
-export async function createSheet(options?: SheetOptions): Promise<SheetDocument> {
+/**
+ * A new workbook with one empty sheet, Foglio1, once the module is loaded; edits may grow it to
+ * `maxEditableCells` cells with content.
+ */
+export async function createSheet(options?: EditableSheetOptions): Promise<SheetDocument> {
   await initSheets();
+  const limit = editableLimit(options);
   const locale = options?.locale ?? 'it';
-  return new BrowserSheetDocument(call(() => new WasmSheetDocument(locale)));
+  const sheet = new BrowserSheetDocument(call(() => new WasmSheetDocument(locale)));
+  sheet.setEditableCellLimit(limit);
+  return sheet;
 }
 
-/** A workbook opened from xlsx, xls, ods, csv or tsv, once the module is loaded. */
+/**
+ * A workbook opened for editing from xlsx, xls, ods, csv or tsv, once the module is loaded.
+ *
+ * A workbook with more than `maxEditableCells` cells with content (1,000,000 by default) is not
+ * opened: the call throws a `WorkbookTooLargeToEditError` (code `WORKBOOK_TOO_LARGE_TO_EDIT`,
+ * with `cellCount` and `limit`), so the host offers the download and the PDF preview instead.
+ * An opened workbook refuses edits that would grow it past the limit with the same error.
+ */
 export async function openSheet(
   bytes: DocumentBytes,
   fileName?: string,
-  options?: SheetOptions,
+  options?: EditableSheetOptions,
 ): Promise<SheetDocument> {
   await initSheets();
+  const limit = editableLimit(options);
   const locale = options?.locale ?? 'it';
-  return new BrowserSheetDocument(
+  const sheet = new BrowserSheetDocument(
     call(() => WasmSheetDocument.open(toBytes(bytes), toFileName(fileName), locale)),
   );
+  const cells = sheet.cellCount();
+  if (limit !== null && cells > limit) {
+    sheet.free();
+    throw new WorkbookTooLargeToEditError(cells, limit);
+  }
+  sheet.setEditableCellLimit(limit);
+  return sheet;
 }

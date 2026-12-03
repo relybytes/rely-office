@@ -187,6 +187,9 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
   the others' in their colour.
 - `onReload` is called when the workbook can no longer follow the room and the file must be
   opened again.
+- The editable limit of the workbook (see [editing.md](editing.md#the-editable-limit)) refuses
+  this client's own edits with `WORKBOOK_TOO_LARGE_TO_EDIT`, which are then neither applied nor
+  sent; the others' operations, already ordered by the room, are applied past it.
 
 ## Not done
 

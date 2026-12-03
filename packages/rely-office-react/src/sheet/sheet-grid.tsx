@@ -65,7 +65,7 @@ import {
   NamesPanel,
   ValidationPanel,
 } from './sheet-panels.js';
-import { RelyOfficeError } from '../runtime/shared.js';
+import { RelyOfficeError, WorkbookTooLargeToEditError } from '../runtime/shared.js';
 
 const DEFAULT_ROW_HEIGHT = rowHeightPixels(15);
 const DEFAULT_COLUMN_WIDTH = columnWidthPixels(8.43);
@@ -425,11 +425,12 @@ export const SheetGrid = forwardRef(function SheetGrid(
         onChange?.();
         return true;
       } catch (error) {
-        setMessage(error instanceof Error ? error.message : String(error));
+        if (error instanceof WorkbookTooLargeToEditError) setMessage(words.tooLargeToEdit(error.limit));
+        else setMessage(error instanceof Error ? error.message : String(error));
         return false;
       }
     },
-    [onChange],
+    [onChange, words],
   );
 
   useEffect(() => {

@@ -319,6 +319,24 @@ test('renders a document to PDF and PNG', () => {
   );
 });
 
+test('previews, indexes and opens a workbook past the editable limit of the editor', () => {
+  // 1,000,001 cells: past the 1,000,000 the React editor opens, below the engine's 2,000,000.
+  const large = Buffer.from('1\n'.repeat(1_000_001));
+  const rendered = office.render(large, 'grande.csv', { thumbnailWidth: 80, limits: { maxRows: 100 } });
+  assert.equal(Buffer.from(rendered.pdf.subarray(0, 5)).toString('latin1'), '%PDF-');
+  assert.ok(rendered.thumbnail.length > 0);
+  assert.equal(office.extractText(large, 'grande.csv', { maxTextChars: 50 }).truncated, true);
+  const sheet = office.openSheet(large, 'grande.csv');
+  assert.equal(sheet.cellCount(), 1_000_001);
+  assert.equal(sheet.editableCellLimit(), undefined);
+  sheet.setEditableCellLimit(1_000_001);
+  assert.throws(
+    () => sheet.setInput(0, 0, 1, 'x'),
+    (error) => error.code === 'WORKBOOK_TOO_LARGE_TO_EDIT',
+  );
+  sheet.free();
+});
+
 test('writes a docx it reads back', () => {
   const tree = office.readDocumentTree(docx);
   const written = office.writeDocx({

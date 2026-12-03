@@ -512,3 +512,64 @@ fn a_thread_refuses_what_it_cannot_keep() {
         Err(EditError::InvalidComment)
     );
 }
+
+#[test]
+fn refuses_edits_that_grow_past_the_editable_limit() {
+    let mut book = Workbook::new();
+    typed(&mut book, 0, "A1", "1");
+    typed(&mut book, 0, "A2", "2");
+    book.set_editable_cells(Some(3));
+    assert_eq!(book.editable_cells(), Some(3));
+    typed(&mut book, 0, "A3", "3");
+    assert_eq!(book.cell_count(), 3);
+    // A new cell past the limit is refused; changing or clearing a cell is not.
+    assert_eq!(
+        book.set_input(0, cell("A4"), "4", Locale::English),
+        Err(EditError::TooLargeToEdit { cells: 4, limit: 3 })
+    );
+    typed(&mut book, 0, "A1", "10");
+    // A paste refused as a whole leaves the sheet as it was.
+    assert_eq!(
+        book.set_inputs(
+            0,
+            &[(cell("A2"), "20".to_owned()), (cell("B1"), "x".to_owned())],
+            Locale::English
+        ),
+        Err(EditError::TooLargeToEdit { cells: 4, limit: 3 })
+    );
+    assert_eq!(formula(&book, 0, "A2"), "2");
+    // A copy over cells that have content adds none; one onto empty cells does.
+    book.copy_range(0, (cell("A1"), cell("A3")), 0, cell("A1"))
+        .unwrap();
+    assert!(matches!(
+        book.copy_range(0, (cell("A1"), cell("A1")), 0, cell("C1")),
+        Err(EditError::TooLargeToEdit { .. })
+    ));
+    assert!(matches!(
+        book.fill_range(0, (cell("A1"), cell("A1")), (cell("A1"), cell("B1"))),
+        Err(EditError::TooLargeToEdit { .. })
+    ));
+    typed(&mut book, 0, "A3", "");
+    typed(&mut book, 0, "C1", "ok");
+    assert_eq!(book.cell_count(), 3);
+    // Lifted, only MAX_CELLS stays.
+    book.set_editable_cells(None);
+    typed(&mut book, 0, "D1", "free");
+    assert_eq!(book.cell_count(), 4);
+}
+
+#[test]
+fn allows_edits_that_add_no_cells_above_the_editable_limit() {
+    let mut book = Workbook::new();
+    for row in 1..=5 {
+        typed(&mut book, 0, &format!("A{row}"), "1");
+    }
+    book.set_editable_cells(Some(2));
+    typed(&mut book, 0, "A1", "=A2+A3");
+    typed(&mut book, 0, "A5", "");
+    assert_eq!(book.cell_count(), 4);
+    assert!(matches!(
+        book.set_input(0, cell("B1"), "1", Locale::English),
+        Err(EditError::TooLargeToEdit { cells: 5, limit: 2 })
+    ));
+}

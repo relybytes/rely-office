@@ -637,11 +637,17 @@ export class SheetCollaboration {
     };
   }
 
-  /** Apply an operation in the locale it was typed in; a refused one changes nothing. */
+  /**
+   * Apply an operation in the locale it was typed in; a refused one changes nothing. An operation
+   * the room already ordered (`rethrow` false) is applied past the editable limit, which only
+   * refuses this client's own edits: every client must end with the same workbook.
+   */
   private apply(operation: SheetOperation, rethrow: boolean): unknown {
     const own = this.sheet.locale();
     const switched = operation.locale !== own;
     if (switched) this.sheet.setLocale(operation.locale);
+    const limit = rethrow ? undefined : this.sheet.editableCellLimit();
+    if (limit !== undefined) this.sheet.setEditableCellLimit(null);
     try {
       const call = (this.sheet as unknown as Record<string, (...args: unknown[]) => unknown>)[operation.method];
       return call!.apply(this.sheet, operation.args);
@@ -649,6 +655,7 @@ export class SheetCollaboration {
       if (rethrow) throw error;
       return undefined;
     } finally {
+      if (limit !== undefined) this.sheet.setEditableCellLimit(limit);
       if (switched) this.sheet.setLocale(own);
     }
   }

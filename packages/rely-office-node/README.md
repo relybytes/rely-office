@@ -94,6 +94,12 @@ Every field is optional and keeps its default when left out; an unknown field is
 | `maxImages` | 200 | the images of a document tree |
 | `maxTotalImageBytes` | 100 MiB | all the images of a document tree together |
 
+A workbook holds at most 2,000,000 cells with content. The backend sets no lower limit for
+editing: `openSheet`, `render`, `extractText` and `readSheets` read a workbook of any size up to
+that, so a server previews and indexes what the browser editor (1,000,000 cells by default) does
+not open. `sheet.cellCount()` counts the cells with content, and `setEditableCellLimit(limit)`
+makes edits that would grow the workbook past `limit` throw `WORKBOOK_TOO_LARGE_TO_EDIT`.
+
 ### Errors
 
 Every function but `detectFormat` throws a `RelyOfficeError` when a document cannot be read. Its

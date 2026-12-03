@@ -251,6 +251,32 @@ date and time, percent, a fixed number of decimals, or a format code of the file
 `#,##0.00 "€"`). Every edit recalculates, so `value` and `display` always answer with current
 results.
 
+### The editable limit
+
+`MAX_CELLS`, 2,000,000 cells with content over all the sheets, is the engine's hard cap: a file
+past it is not read, and no edit grows a workbook past it. Below it an editor sets a lower limit
+of its own, `Workbook::set_editable_cells(Some(limit))` (`setEditableCellLimit(limit)` from
+JavaScript, `cellCount()` and `editableCellLimit()` to read them): an edit that would grow the
+workbook past it is refused with `EditError::TooLargeToEdit { cells, limit }`, code
+`WORKBOOK_TOO_LARGE_TO_EDIT`, and changes nothing. It is counted on what each edit adds once the
+cells it overwrites or clears are taken away (typing into an empty cell, a paste, a fill, a copy, a
+region or a sheet put back, a pivot table written), so an edit that adds no cells passes even
+above the limit. Reading, rendering, extracting text and saving never look at it, and the backend
+package sets none: the server still previews and indexes a workbook the editor would not open.
+
+The browser runtime of `@relybytes/rely-office-react` opens for editing: its `openSheet` counts
+the cells with content of the workbook it read and, past `maxEditableCells` (1,000,000 by
+default, `DEFAULT_MAX_EDITABLE_CELLS`, as Google Sheets keeps its own limit), frees it and throws
+a `WorkbookTooLargeToEditError` (`code`, `cellCount`, `limit`); otherwise it sets the limit on the
+workbook it returns, as `createSheet` does. `maxEditableCells: null` leaves only `MAX_CELLS`. In a
+shared workbook (`SheetCollaboration`) the limit refuses this client's own edits only: an
+operation the room already ordered is applied past it, so every client keeps the same workbook.
+
+Tested in `crates/rely-office-sheet/src/model/tests.rs`, `packages/rely-office-react/test/runtime.test.ts`
+(a workbook at 1,000,000 cells opens, one at 1,000,001 does not and still reads),
+`test/collab.test.ts` and the backend smoke test (render, text and opening of a workbook past the
+limit).
+
 ### Styles, merges and sizes
 
 A cell can carry a `CellStyle`: font (family, size, bold, italic, underline, strike, colour),

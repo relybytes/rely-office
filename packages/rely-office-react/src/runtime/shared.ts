@@ -18,7 +18,27 @@ export class RelyOfficeError extends Error {
   }
 }
 
+/**
+ * A workbook too large to edit: more than `limit` cells with content (`cellCount`), when it is
+ * opened for editing, or after an edit that was refused for it. The file stays as it is: the
+ * host offers its download and its PDF preview, which no editable limit applies to.
+ */
+export class WorkbookTooLargeToEditError extends RelyOfficeError {
+  declare readonly code: 'WORKBOOK_TOO_LARGE_TO_EDIT';
+
+  constructor(
+    /** The cells with content the workbook holds, or would hold after the refused edit. */
+    readonly cellCount: number,
+    /** The most cells with content it may hold to be edited. */
+    readonly limit: number,
+    message = `the workbook holds ${cellCount} cells with content, past the limit of ${limit} for editing`,
+  ) {
+    super('WORKBOOK_TOO_LARGE_TO_EDIT', message);
+  }
+}
+
 const CODED_MESSAGE = /^([A-Z_]+): ([\s\S]*)$/;
+const TOO_LARGE_NUMBERS = /(\d+) cells with content, past the limit of (\d+)/;
 
 /** Run a wasm call, turning its coded `Error` into a `RelyOfficeError`. */
 export function call<T>(operation: () => T): T {
@@ -27,7 +47,9 @@ export function call<T>(operation: () => T): T {
   } catch (error) {
     const match = error instanceof Error ? CODED_MESSAGE.exec(error.message) : null;
     if (match) {
-      throw new RelyOfficeError(match[1] as ErrorCode, match[2]);
+      const numbers = match[1] === 'WORKBOOK_TOO_LARGE_TO_EDIT' ? TOO_LARGE_NUMBERS.exec(match[2]!) : null;
+      if (numbers) throw new WorkbookTooLargeToEditError(Number(numbers[1]), Number(numbers[2]), match[2]);
+      throw new RelyOfficeError(match[1] as ErrorCode, match[2]!);
     }
     throw error;
   }

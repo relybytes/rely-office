@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use crate::address::{CellRef, MAX_COLUMNS, MAX_ROWS};
-use crate::model::{Cell, EditError, MAX_CELLS, NumberFormat, Workbook};
+use crate::model::{Cell, EditError, NumberFormat, Workbook};
 use crate::value::Input;
 
 /// The most cells one fill writes.
@@ -455,9 +455,8 @@ impl Workbook {
             .iter()
             .filter(|(cell, filled)| filled.is_some() && !content.cells.contains_key(cell))
             .count();
-        if self.cell_count() + added > MAX_CELLS {
-            return Err(EditError::OutOfBounds);
-        }
+        let before = self.cell_count();
+        self.check_cell_growth(before, before + added)?;
         let target = &mut self.sheets[sheet];
         for (cell, filled) in written {
             match filled {

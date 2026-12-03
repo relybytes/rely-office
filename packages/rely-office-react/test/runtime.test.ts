@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
 import {
+  DEFAULT_MAX_EDITABLE_CELLS,
   RelyOfficeError,
+  WorkbookTooLargeToEditError,
   convertToDocx,
   createSheet,
   detectFormat,
@@ -147,5 +149,69 @@ describe('sheets', () => {
     const reopened = await openSheet(xlsx, 'conti.xlsx');
     expect(reopened.input(0, 0, 1)).toBe('=A1*3');
     reopened.free();
+  });
+});
+
+/** A CSV of one column with `cells` values. */
+function column(cells: number): Uint8Array {
+  return new TextEncoder().encode('1\n'.repeat(cells));
+}
+
+describe('the editable limit of a workbook', () => {
+  test('opens a workbook at the limit and refuses one just past it, which still reads', async () => {
+    expect(DEFAULT_MAX_EDITABLE_CELLS).toBe(1_000_000);
+    const at = await openSheet(column(DEFAULT_MAX_EDITABLE_CELLS), 'grande.csv');
+    expect(at.cellCount()).toBe(1_000_000);
+    expect(at.editableCellLimit()).toBe(1_000_000);
+    at.setInput(0, 0, 0, '2');
+    expect(() => at.setInput(0, 0, 1, 'x')).toThrow(WorkbookTooLargeToEditError);
+    at.free();
+
+    const past = column(DEFAULT_MAX_EDITABLE_CELLS + 1);
+    const refusal = await openSheet(past, 'grande.csv').then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(WorkbookTooLargeToEditError);
+    expect(refusal).toBeInstanceOf(RelyOfficeError);
+    expect(refusal).toMatchObject({ code: 'WORKBOOK_TOO_LARGE_TO_EDIT', cellCount: 1_000_001, limit: 1_000_000 });
+
+    // What reads a workbook for a preview or an index has no editable limit.
+    expect(extractText(past, 'grande.csv', { maxTextChars: 100 }).truncated).toBe(true);
+    expect(readSheets(past, 'grande.csv', { maxRows: 10 }).sheets[0].rows.length).toBe(10);
+    const unlimited = await openSheet(past, 'grande.csv', { maxEditableCells: null });
+    expect(unlimited.cellCount()).toBe(1_000_001);
+    expect(unlimited.editableCellLimit()).toBeUndefined();
+    unlimited.free();
+  });
+
+  test('refuses edits that would grow a workbook past it, and allows the others', async () => {
+    const sheet = await openSheet(column(3), 'piccolo.csv', { maxEditableCells: 4 });
+    sheet.setInput(0, 3, 0, '4');
+    sheet.setInput(0, 0, 0, '10');
+    let refused: unknown = null;
+    try {
+      sheet.setInputs(0, [
+        [0, 1, 'a'],
+        [1, 1, 'b'],
+      ]);
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toMatchObject({ code: 'WORKBOOK_TOO_LARGE_TO_EDIT', cellCount: 5, limit: 4 });
+    expect(() => sheet.copyRange(0, { top: 0, left: 0, bottom: 1, right: 0 }, 0, 0, 2)).toThrow(WorkbookTooLargeToEditError);
+    sheet.clearRange(0, { top: 3, left: 0, bottom: 3, right: 0 });
+    sheet.setInput(0, 0, 1, 'ok');
+    expect(sheet.cellCount()).toBe(4);
+    sheet.setEditableCellLimit(null);
+    sheet.setInput(0, 0, 2, 'free');
+    expect(sheet.cellCount()).toBe(5);
+    sheet.free();
+
+    const created = await createSheet({ maxEditableCells: 1 });
+    created.setInput(0, 0, 0, '1');
+    expect(() => created.setInput(0, 1, 0, '2')).toThrow(WorkbookTooLargeToEditError);
+    created.free();
+    await expect(openSheet(column(3), 'piccolo.csv', { maxEditableCells: -1 })).rejects.toThrow(RangeError);
   });
 });

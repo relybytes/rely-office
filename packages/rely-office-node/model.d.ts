@@ -69,6 +69,9 @@ export type ErrorCode =
   | 'INVALID_STYLE'
   | 'INVALID_NAME'
   | 'INVALID_CHART'
+  | 'INVALID_COMMENT'
+  | 'INVALID_PIVOT'
+  | 'WORKBOOK_TOO_LARGE_TO_EDIT'
   | 'INTERNAL';
 
 export interface ExtractedText {
@@ -1374,6 +1377,17 @@ export interface SheetDocument {
   hasCheckpoint(): boolean;
   /** Turn the undo history on or off; off forgets it. */
   setHistoryEnabled(enabled: boolean): void;
+  /** How many cells have content, over every sheet: what the editable limit counts. */
+  cellCount(): number;
+  /** The most cells with content an edit may grow the workbook to; undefined for no limit. */
+  editableCellLimit(): number | undefined;
+  /**
+   * Refuse with `WORKBOOK_TOO_LARGE_TO_EDIT` every edit that would grow the workbook past
+   * `limit` cells with content (typing into empty cells, pasting, filling, restoring); an edit
+   * that adds no cells is allowed even above it. `null` lifts it. The engine's own cap of
+   * 2,000,000 cells stays either way. Reading, rendering and saving never look at it.
+   */
+  setEditableCellLimit(limit: number | null): void;
   /** The locale inputs are typed and shown in. */
   locale(): 'it' | 'en';
   /** Type and show in another locale from now on. */

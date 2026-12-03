@@ -180,6 +180,8 @@ export interface SheetGridLabels {
   wholeWorkbook: string;
   addName: string;
   invalidName: string;
+  /** An edit refused because it would grow the workbook past the cells it may hold to be edited. */
+  tooLargeToEdit: (limit: number) => string;
   charts: string;
   chartLabel: string;
   insertChart: string;
@@ -383,6 +385,7 @@ export const ENGLISH_SHEET_GRID_LABELS: SheetGridLabels = {
   wholeWorkbook: 'Workbook',
   addName: 'Define name',
   invalidName: 'A name starts with a letter and holds letters, digits, dots and underscores; it cannot look like a cell',
+  tooLargeToEdit: (limit) => `The workbook would hold more than ${limit.toLocaleString('en-US')} cells with content, the most that can be edited here`,
   charts: 'Charts',
   chartLabel: 'Chart',
   insertChart: 'Insert chart',
@@ -586,6 +589,7 @@ export const ITALIAN_SHEET_GRID_LABELS: SheetGridLabels = {
   wholeWorkbook: 'Cartella di lavoro',
   addName: 'Definisci nome',
   invalidName: 'Un nome inizia con una lettera e contiene lettere, cifre, punti e trattini bassi; non può sembrare una cella',
+  tooLargeToEdit: (limit) => `La cartella supererebbe ${limit.toLocaleString('it-IT')} celle con contenuto, il massimo modificabile qui`,
   charts: 'Grafici',
   chartLabel: 'Grafico',
   insertChart: 'Inserisci grafico',

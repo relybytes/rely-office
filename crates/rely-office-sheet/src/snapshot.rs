@@ -118,6 +118,8 @@ impl Workbook {
             return Err(EditError::OutOfBounds);
         };
         self.check_new_name(&sheet.name, None)?;
+        let before = self.cell_count();
+        self.check_cell_growth(before, before + sheet.cells.len())?;
         let mut looks = BTreeMap::new();
         for (row, column, index) in &snapshot.cell_styles {
             let Some(style) = snapshot.styles.get(*index as usize) else {

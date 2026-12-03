@@ -53,6 +53,7 @@ impl From<EditError> for Failure {
             EditError::InvalidSheetName => "INVALID_SHEET_NAME",
             EditError::LastSheet => "LAST_SHEET",
             EditError::OutOfBounds => "OUT_OF_BOUNDS",
+            EditError::TooLargeToEdit { .. } => "WORKBOOK_TOO_LARGE_TO_EDIT",
             EditError::InvalidStyle => "INVALID_STYLE",
             EditError::InvalidName => "INVALID_NAME",
             EditError::InvalidChart => "INVALID_CHART",
@@ -1235,13 +1236,41 @@ impl SheetDocument {
     /// Put back the workbook as it was before the last edit; false when there is none.
     #[wasm_bindgen]
     pub fn undo(&mut self) -> bool {
-        self.history.undo(&mut self.workbook)
+        let limit = self.workbook.editable_cells();
+        let undone = self.history.undo(&mut self.workbook);
+        self.workbook.set_editable_cells(limit);
+        undone
     }
 
     /// Put back the edit the last undo took away; false when there is none.
     #[wasm_bindgen]
     pub fn redo(&mut self) -> bool {
-        self.history.redo(&mut self.workbook)
+        let limit = self.workbook.editable_cells();
+        let redone = self.history.redo(&mut self.workbook);
+        self.workbook.set_editable_cells(limit);
+        redone
+    }
+
+    /// How many cells have content, over every sheet: what the editable limit counts.
+    #[wasm_bindgen(js_name = cellCount)]
+    #[must_use]
+    pub fn cell_count(&self) -> usize {
+        self.workbook.cell_count()
+    }
+
+    /// The most cells with content an edit may grow the workbook to; `undefined` for none but
+    /// the engine's own cap.
+    #[wasm_bindgen(js_name = editableCellLimit)]
+    #[must_use]
+    pub fn editable_cell_limit(&self) -> Option<usize> {
+        self.workbook.editable_cells()
+    }
+
+    /// Refuse with `WORKBOOK_TOO_LARGE_TO_EDIT` every edit that would grow the workbook past
+    /// `limit` cells with content; `undefined` lifts it.
+    #[wasm_bindgen(js_name = setEditableCellLimit)]
+    pub fn set_editable_cell_limit(&mut self, limit: Option<usize>) {
+        self.workbook.set_editable_cells(limit);
     }
 
     #[wasm_bindgen(js_name = canUndo)]
@@ -1550,7 +1579,9 @@ impl SheetDocument {
     pub fn rollback(&mut self) -> bool {
         match self.checkpoint.take() {
             Some(workbook) => {
+                let limit = self.workbook.editable_cells();
                 self.workbook = workbook;
+                self.workbook.set_editable_cells(limit);
                 true
             }
             None => false,

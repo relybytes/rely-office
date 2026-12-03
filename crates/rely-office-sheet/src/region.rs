@@ -9,8 +9,7 @@ use rely_office_core::{CellRange, CellStyle, CommentReply};
 
 use crate::address::{CellRef, MAX_COLUMNS, MAX_ROWS};
 use crate::model::{
-    Cell, Comment, EditError, MAX_CELLS, MAX_COMMENT_CHARS, MAX_COMMENT_REPLIES, NumberFormat,
-    Workbook,
+    Cell, Comment, EditError, MAX_COMMENT_CHARS, MAX_COMMENT_REPLIES, NumberFormat, Workbook,
 };
 use crate::value::{Input, Locale};
 
@@ -280,16 +279,13 @@ impl Workbook {
             .keys()
             .filter(|cell| inside(&area, **cell))
             .count();
-        let outside = self.cell_count() - replaced;
-        if outside
+        let before = self.cell_count();
+        let after = before - replaced
             + parsed
                 .iter()
                 .filter(|(_, input, ..)| input.is_some())
-                .count()
-            > MAX_CELLS
-        {
-            return Err(EditError::OutOfBounds);
-        }
+                .count();
+        self.check_cell_growth(before, after)?;
         let mut ids = Vec::with_capacity(parsed.len());
         for (_, _, _, style) in &parsed {
             ids.push(style.clone().map_or(0, |style| self.intern_style(style)));

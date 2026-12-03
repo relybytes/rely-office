@@ -129,13 +129,30 @@ const back = editorToDocumentTree({ ...document, content: editor.getJSON() });
 ## A spreadsheet
 
 ```tsx
-import { SheetGrid, ITALIAN_SHEET_GRID_LABELS, openSheet } from '@relybytes/rely-office-react';
+import { SheetGrid, ITALIAN_SHEET_GRID_LABELS, WorkbookTooLargeToEditError, openSheet } from '@relybytes/rely-office-react';
 
 const sheet = await openSheet(bytes, 'conti.xlsx', { locale: 'it' });
 
 <SheetGrid sheet={sheet} labels={ITALIAN_SHEET_GRID_LABELS} onChange={() => setDirty(true)} />;
 
 const xlsx = sheet.save(); // or sheet.saveOds(), sheet.saveCsv(0)
+```
+
+A workbook with more than 1,000,000 cells with content is not opened for editing, as Google
+Sheets does with its own limit: `openSheet` throws a `WorkbookTooLargeToEditError` (code
+`WORKBOOK_TOO_LARGE_TO_EDIT`, with `cellCount` and `limit`) and the host offers the file's
+download and its PDF preview instead, which no such limit applies to. An open workbook refuses,
+with the same error, an edit that would grow it past the limit; the grid shows
+`labels.tooLargeToEdit` and changes nothing. `maxEditableCells` sets another limit and `null`
+leaves only the engine's own cap of 2,000,000 cells:
+
+```ts
+try {
+  sheet = await openSheet(bytes, 'conti.xlsx', { maxEditableCells: 1_000_000 });
+} catch (error) {
+  if (error instanceof WorkbookTooLargeToEditError) showDownloadAndPreview(error.cellCount, error.limit);
+  else throw error;
+}
 ```
 
 The grid changes the workbook in place and draws only the cells in view, so a large sheet scrolls

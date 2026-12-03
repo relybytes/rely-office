@@ -19,5 +19,11 @@ export {
   writeOdt,
   writePptx,
 } from './documents.js';
-export { RelyOfficeError, type WasmSource } from './shared.js';
-export { createSheet, initSheets, openSheet } from './sheets.js';
+export { RelyOfficeError, WorkbookTooLargeToEditError, type WasmSource } from './shared.js';
+export {
+  DEFAULT_MAX_EDITABLE_CELLS,
+  createSheet,
+  initSheets,
+  openSheet,
+  type EditableSheetOptions,
+} from './sheets.js';

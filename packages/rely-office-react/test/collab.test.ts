@@ -18,7 +18,7 @@ import { shiftIndex, shiftSpan, transformSheetOperation, type SheetOperation } f
 import { SharedPresentation, applyKeyChanges, matchKeys } from '../src/collab/slides-collab.js';
 import type { EditorDocument } from '../src/document/editor-document.js';
 import type { ChartDefinition, Presentation, SlideShape } from '../src/model.js';
-import { createSheet, openSheet, type SheetDocument } from '../src/runtime/index.js';
+import { WorkbookTooLargeToEditError, createSheet, openSheet, type SheetDocument } from '../src/runtime/index.js';
 import { CollabNetwork } from './collab-network.js';
 import { loadWasm } from './wasm.js';
 
@@ -536,6 +536,24 @@ describe('a shared workbook', () => {
       [1, 1, '2'],
     ]);
     expect(a.binding.sequence).toBe(b.binding.sequence);
+    expect(a.binding.waiting).toBe(0);
+  });
+
+  it('refuses its own edits past the editable limit and applies the others past it', async () => {
+    const network = new CollabNetwork<SheetOperation>(sheetRoom(), { transform: transformSheetOperation });
+    const a = await client(network);
+    const b = await client(network, bea);
+    a.sheet.setEditableCellLimit(1);
+    a.grid.setInput(0, 0, 0, 'a');
+    expect(() => a.grid.setInput(0, 1, 0, 'refused')).toThrow(WorkbookTooLargeToEditError);
+    b.grid.setInput(0, 2, 2, 'b');
+    await network.flush();
+    expect(contents(a.sheet)).toEqual(contents(b.sheet));
+    expect(contents(a.sheet)).toEqual([
+      [0, 0, 'a'],
+      [2, 2, 'b'],
+    ]);
+    expect(a.sheet.editableCellLimit()).toBe(1);
     expect(a.binding.waiting).toBe(0);
   });
 

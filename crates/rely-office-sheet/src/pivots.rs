@@ -1418,6 +1418,19 @@ impl Workbook {
         if source_sheet == Some(sheet) && overlaps(area, table.source) {
             return Err(EditError::InvalidPivot);
         }
+        let replaced = self.content_in(
+            sheet,
+            CellRef::new(area.first_row, area.first_column),
+            CellRef::new(area.last_row, area.last_column),
+        );
+        let written = grid
+            .cells
+            .iter()
+            .flatten()
+            .filter(|value| !matches!(value, Value::Empty))
+            .count();
+        let before = self.cell_count();
+        self.check_cell_growth(before, before - replaced + written)?;
         table.snapshot = source;
         table.area = Some(area);
         Ok((table, grid))
