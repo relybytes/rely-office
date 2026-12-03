@@ -48,8 +48,9 @@ export interface PastedImagesOptions {
   /**
    * Whether an image naming media item `index` with source `src` is this document's own: the
    * item exists and is shown with that source. An image that is not (pasted from a web page or
-   * from another document with a `data-media` attribute) is adopted like any pasted image. By
-   * default only a `data:` URL of an allowed type is trusted, its index left as it is.
+   * from another document with a `data-media` attribute) is adopted like any pasted image.
+   * Without it no index is trusted: every image that names one is adopted as a new image (or
+   * leaves its alternative text), so a host whose content names media items passes it.
    */
   isKnownMedia: ((index: number, src: string) => boolean) | null;
   /** The largest image fetched, in bytes. */
@@ -287,10 +288,7 @@ export const RelyPastedImages = Extension.create<PastedImagesOptions>({
       if (node.type.name !== 'image') return false;
       const src = textAttr(node, 'src');
       const media: unknown = node.attrs.media;
-      if (typeof media === 'number') {
-        if (options.isKnownMedia) return !options.isKnownMedia(media, src);
-        return !isTrustedDataUrl(src, options.maxBytes);
-      }
+      if (typeof media === 'number') return !options.isKnownMedia?.(media, src);
       return options.adopt !== null || !isTrustedDataUrl(src, options.maxBytes);
     };
 

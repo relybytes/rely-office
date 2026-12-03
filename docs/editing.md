@@ -115,11 +115,20 @@ back in their order. When any step fails, or the paste is past its limits, the a
 is left there instead, or nothing. An external source is never kept in the document, so neither a
 saved file nor a shared room ever holds one.
 
+`imageSource` must give the same string for the same item every time (an object URL cached per
+item, not a new one per call), since that comparison is what tells the document's own images.
+
 `createRelyDocumentExtensions({ pastedImages: { adopt, isKnownMedia, maxBytes, maxTotalBytes,
-maxImages, fetch } })` sets the same for a host's own editor. Without `isKnownMedia` an image is
-trusted only when its source is a base64 `data:` URL of an allowed type within `maxBytes` whose
-bytes prove that type; without `adopt` a fetched image is inserted as a `data:` URL that names no
-media item.
+maxImages, fetch } })` sets the same for a host's own editor. Without `isKnownMedia` no media
+index is trusted: every image that names one is adopted again, as a new image, or leaves its
+alternative text, so a host whose content names media items passes `isKnownMedia`. An image that
+names none is kept only when its source is a base64 `data:` URL of an allowed type within
+`maxBytes` whose bytes prove that type; without `adopt` a fetched image is inserted as a `data:`
+URL that names no media item.
+
+A pasted `data-anchor` is kept only as the docx and odt writers accept it: whole EMU within 224
+inches (204,825,600) and a tight wrap's outline of exactly 16 bands a side; anything else would
+make the document fail to save, for every client of a shared one.
 
 The colour, font size, font family and highlight of pasted HTML keep only plain values
 (`safeCssColor`, `safeCssFontSize`, `safeCssFontFamily`): hex colours of 3, 4, 6 or 8 digits,

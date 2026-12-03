@@ -200,18 +200,22 @@ export function safeCssFontFamily(value: string | null | undefined): string | nu
 const ANCHOR_BASES = new Set(['page', 'margin', 'column', 'paragraph', 'line']);
 const ANCHOR_ALIGNS = new Set(['start', 'center', 'end']);
 const ANCHOR_WRAPS = new Set(['around', 'contour', 'topAndBottom', 'inFront', 'behind']);
-/** The largest EMU a floating image's offset, size or distance may take: about 2 metres. */
-const MAX_ANCHOR_EMU = 80_000_000;
+/** The largest EMU a floating image's offset, size or distance may take, as the writers accept: 224 inches. */
+const MAX_ANCHOR_EMU = 204_825_600;
+/** How many bands down an image a tight wrap's outline measures, as the writers expect. */
+const OUTLINE_BANDS = 16;
 
 function emu(value: unknown, signed: boolean): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_ANCHOR_EMU && (signed || value >= 0)
+  return typeof value === 'number' && Number.isInteger(value) && Math.abs(value) <= MAX_ANCHOR_EMU && (signed || value >= 0)
     ? value
     : null;
 }
 
 /**
  * The anchor of a floating image read from a `data-anchor` attribute, rebuilt from the fields an
- * `ImageAnchor` has and checked against their types and bounds; null for anything else.
+ * `ImageAnchor` has and checked as the docx and odt writers check them (whole EMU within 224
+ * inches, an outline of 16 bands a side); null for anything else, so a pasted anchor can never
+ * make the document unsavable.
  */
 export function cleanAnchor(value: unknown): ImageAnchor | null {
   if (value === null || typeof value !== 'object') return null;
@@ -237,7 +241,7 @@ export function cleanAnchor(value: unknown): ImageAnchor | null {
   if (wrapType === 'contour') {
     const outline = wrapValue!.outline as Record<string, unknown> | null | undefined;
     const band = (list: unknown): number[] | null =>
-      Array.isArray(list) && list.length <= 1_000 && list.every((item) => Number.isInteger(item) && item >= 0 && item <= 255)
+      Array.isArray(list) && list.length === OUTLINE_BANDS && list.every((item) => Number.isInteger(item) && item >= 0 && item <= 255)
         ? (list as number[])
         : null;
     const left = band(outline?.left);

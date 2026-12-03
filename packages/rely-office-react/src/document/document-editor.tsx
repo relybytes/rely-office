@@ -153,7 +153,11 @@ export interface DocumentEditorProps {
    * A host checks the size or uploads the file here.
    */
   onImageFile?: (file: File) => Promise<Uint8Array | null>;
-  /** The `src` an inserted image is shown with; by default a `data:` URL of its bytes. */
+  /**
+   * The `src` an inserted image is shown with; by default a `data:` URL of its bytes. It must
+   * give the same string for the same item every time (cache an object URL, do not make a new
+   * one per call): a pasted image is taken as the document's own only when its source equals it.
+   */
   imageSource?: (item: MediaItem) => string;
   /** The host's extensions, added after the ones the tree needs. */
   extensions?: AnyExtension[];

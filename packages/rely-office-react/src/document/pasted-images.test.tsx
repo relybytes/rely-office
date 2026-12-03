@@ -11,6 +11,7 @@ import { cleanAnchor, createRelyDocumentExtensions, safeCssColor, safeCssFontFam
 import { bytesDataUrl } from './media.js';
 import { fetchPastedImage, isAllowedImageDataUrl } from './pasted-images.js';
 import { documentTreeToEditor } from './tree-to-editor.js';
+import { loadWasm } from '../../test/wasm.js';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0]);
@@ -308,6 +309,53 @@ describe('an image pasted from another document', () => {
   });
 });
 
+describe('a pasted anchor the writers would refuse', () => {
+  beforeAll(loadWasm);
+
+  it('is dropped, and the document still saves', async () => {
+    const tree: DocumentTree = {
+      blocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }],
+      media: [{ index: 0, contentType: 'image/png', bytes: PNG }],
+      report: {
+        truncated: false, textBoxes: 0, footnotes: 0, endnotes: 0, comments: 0, headersAndFooters: 0,
+        fieldsKeptAsText: 0, charts: 0, smartArt: 0, equations: 0, shapes: 0, embeddedObjects: 0,
+        unsupportedLinks: 0, oversizedImages: 0, imagesOverLimit: 0, missingImages: 0,
+        trackedInsertions: 0, trackedDeletions: 0, hiddenRuns: 0,
+      },
+      notes: [],
+      headersFooters: { header: [], footer: [] },
+      page: { widthTwips: 11906, heightTwips: 16838, marginsTwips: [1440, 1440, 1440, 1440] },
+    };
+    const ref = createRef<DocumentEditorHandle>();
+    render(<DocumentEditor ref={ref} document={documentTreeToEditor(tree).document} onImageFile={readFile} />);
+    await waitFor(() => expect(ref.current?.editor).toBeTruthy());
+    const editor = ref.current!.editor!;
+    const own = bytesDataUrl(PNG, 'image/png');
+    const position = (offsetEmu: number) => ({ base: 'column', offsetEmu });
+    const fractional = { horizontal: position(1.5), vertical: position(0), widthEmu: 914_400, heightEmu: 914_400, wrap: { type: 'around' }, distanceEmu: [0, 0, 0, 0] };
+    const threeBands = { ...fractional, horizontal: position(0), wrap: { type: 'contour', outline: { left: [0, 1, 2], right: [9, 9, 9] } } };
+    const attribute = (value: object) => JSON.stringify(value).replace(/"/g, '&quot;');
+    editor.commands.insertContent(
+      `<img data-media="0" src="${own}" data-anchor="${attribute(fractional)}"><img data-media="0" src="${own}" data-anchor="${attribute(threeBands)}">`,
+    );
+    expect(images(editor.state.doc).map((attrs) => attrs.anchor)).toEqual([null, null]);
+    const docx = ref.current!.saveDocx();
+    expect(docx.length).toBeGreaterThan(0);
+  });
+});
+
+describe('an image naming a media item, without isKnownMedia', () => {
+  it('is never trusted: even a safe data: image comes back as a new image', async () => {
+    const editor = editorWith(fakeFetch({}));
+    const own = bytesDataUrl(PNG, 'image/png');
+    editor.commands.insertContent(`<p><img data-media="3" src="${own}"></p>`);
+    expect(images(editor.state.doc)).toEqual([]);
+    await waitFor(() => expect(images(editor.state.doc)).toHaveLength(1));
+    expect(images(editor.state.doc)[0]).toMatchObject({ src: own, media: null });
+    editor.destroy();
+  });
+});
+
 describe('styles pasted from a web page', () => {
   it('keep plain font names and anchors and drop the rest', () => {
     expect(safeCssFontFamily('"Times New Roman"')).toBe('Times New Roman');
@@ -319,7 +367,7 @@ describe('styles pasted from a web page', () => {
       vertical: { base: 'paragraph', offsetEmu: -12_700 },
       widthEmu: 914_400,
       heightEmu: 457_200,
-      wrap: { type: 'contour', outline: { left: [0, 10], right: [255, 200] } },
+      wrap: { type: 'contour', outline: { left: Array.from({ length: 16 }, (_, band) => band), right: Array<number>(16).fill(255) } },
       distanceEmu: [0, 0, 114_300, 114_300],
     };
     expect(cleanAnchor({ ...anchor, extra: '<script>' })).toEqual(anchor);
@@ -328,6 +376,11 @@ describe('styles pasted from a web page', () => {
     expect(cleanAnchor({ ...anchor, horizontal: { base: 'page', offsetEmu: 1e12 } })).toBeNull();
     expect(cleanAnchor({ ...anchor, distanceEmu: [0, 0, 0] })).toBeNull();
     expect(cleanAnchor({ ...anchor, wrap: { type: 'contour', outline: { left: [300], right: [] } } })).toBeNull();
+    // What the docx and odt writers refuse: a fraction of an EMU, an outline of other than 16 bands, past 224 inches.
+    expect(cleanAnchor({ ...anchor, horizontal: { base: 'page', offsetEmu: 1.5 } })).toBeNull();
+    expect(cleanAnchor({ ...anchor, wrap: { type: 'contour', outline: { left: [0, 1, 2], right: [9, 9, 9] } } })).toBeNull();
+    expect(cleanAnchor({ ...anchor, widthEmu: 204_825_601 })).toBeNull();
+    expect(cleanAnchor({ ...anchor, widthEmu: 204_825_600 })).not.toBeNull();
     const editor = editorWith(fakeFetch({}));
     editor.commands.insertContent(`<p><span style="font-family: 'a;b'">t</span></p>`);
     expect(JSON.stringify(editor.getJSON())).not.toContain('a;b');

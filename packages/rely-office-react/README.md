@@ -109,7 +109,9 @@ the media index another document gave it: unless it is one of this document's ow
 bytes are fetched (without credentials, when the page that serves them allows it through CORS,
 up to 10 MB each, 50 images and 40 MB a paste, four at a time), checked to be PNG, JPEG, GIF or
 WebP, handed to `onImageFile` like a chosen file, and inserted as a new image of the document;
-one that cannot be fetched leaves its alternative text. A colour, font size or font family pasted
+one that cannot be fetched leaves its alternative text. `imageSource` must give the same string
+for the same item every time (cache an object URL rather than make one per call): a pasted image
+is taken as one of the document's own only when its source equals it. A colour, font size or font family pasted
 with a value other than a plain one (`var()`, `calc()`, `url()`, `;`) is dropped.
 
 What the editor does not show rides along and is written back untouched: the page, the sections
