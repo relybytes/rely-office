@@ -415,6 +415,14 @@ export const SheetGrid = forwardRef(function SheetGrid(
     pendingCaret.current = null;
   });
 
+  /** Why rely-office refused an edit, in the grid's words when it has its own. */
+  const refusal = (error: unknown): string =>
+    error instanceof WorkbookTooLargeToEditError
+      ? words.tooLargeToEdit(error.limit)
+      : error instanceof Error
+        ? error.message
+        : String(error);
+
   /** Run an edit of the workbook; a refusal of rely-office is shown and changes nothing. */
   const mutate = useCallback(
     (edit: () => void): boolean => {
@@ -425,8 +433,7 @@ export const SheetGrid = forwardRef(function SheetGrid(
         onChange?.();
         return true;
       } catch (error) {
-        if (error instanceof WorkbookTooLargeToEditError) setMessage(words.tooLargeToEdit(error.limit));
-        else setMessage(error instanceof Error ? error.message : String(error));
+        setMessage(refusal(error));
         return false;
       }
     },
@@ -669,7 +676,7 @@ export const SheetGrid = forwardRef(function SheetGrid(
     try {
       change();
     } catch (error) {
-      setPivotError(error instanceof Error ? error.message : String(error));
+      setPivotError(refusal(error));
       return;
     }
     setPivotError(null);
@@ -682,7 +689,7 @@ export const SheetGrid = forwardRef(function SheetGrid(
     try {
       change();
     } catch (error) {
-      setChartError(error instanceof Error ? error.message : String(error));
+      setChartError(refusal(error));
       return false;
     }
     setChartError(null);
