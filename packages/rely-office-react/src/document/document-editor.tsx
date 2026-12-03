@@ -33,6 +33,7 @@ import { editorToDocumentTree } from './editor-to-tree.js';
 import { createRelyDocumentExtensions } from './extensions.js';
 import { ENGLISH_DOCUMENT_EDITOR_LABELS, type DocumentEditorLabels } from './labels.js';
 import { mediaDataUrl, sniffImageType } from './media.js';
+import { PASTED_IMAGE_TYPES, type AdoptedImage, type PastedImage } from './pasted-images.js';
 import { DEFAULT_PAGINATION, type PaginationOptions } from './pagination.js';
 import { contentReferences, type ContentReferences } from './references.js';
 import { fontStack, loadDocumentFonts, usedFamilies } from './fonts.js';
@@ -227,12 +228,14 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   const writerName = useRef(writer.name);
   writerName.current = writer.name;
   const collaborationExtensions = collaboration?.extensions;
+  const adoptPastedRef = useRef<(image: PastedImage) => Promise<AdoptedImage | null>>(() => Promise.resolve(null));
   const allExtensions = useMemo(
     () =>
       createRelyDocumentExtensions({
         extensions: [...(extensions ?? []), ...(collaborationExtensions ?? [])],
         author: () => writerName.current,
         history: collaborationExtensions === undefined,
+        pastedImages: { adopt: (image) => adoptPastedRef.current(image) },
       }),
     [extensions, collaborationExtensions],
   );
@@ -447,6 +450,21 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
     },
     [editor, onImageFile, imageSource, shared],
   );
+
+  adoptPastedRef.current = async (image: PastedImage): Promise<AdoptedImage | null> => {
+    const name = image.alt.trim() || `image.${image.contentType.slice('image/'.length)}`;
+    const file = new File([image.bytes as BlobPart], name, { type: image.contentType });
+    const bytes = await onImageFile(file);
+    if (bytes === null) return null;
+    const contentType = sniffImageType(bytes);
+    if (!PASTED_IMAGE_TYPES.includes(contentType)) return null;
+    const next = media.current.reduce((highest, item) => Math.max(highest, item.index + 1), 0);
+    const index = shared ? shared.allocate('media', next) : next;
+    const item: MediaItem = { index, contentType, bytes };
+    media.current = [...media.current, item];
+    shared?.addMedia(item);
+    return { src: imageSource(item), media: index };
+  };
 
   useImperativeHandle(
     ref,

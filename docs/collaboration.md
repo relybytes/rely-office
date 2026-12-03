@@ -86,6 +86,13 @@ extensions, which also draw the others' carets. What is not text, the comments, 
 headers and footers, page and sections, lives beside it in `SharedDocumentAside`: comments, notes
 and media are maps by index, and the rest is replaced whole, the last writer winning.
 
+A shared document never holds an image whose source is outside it, which a server may refuse:
+the editor's `RelyPastedImages` extension (part of `createRelyDocumentExtensions`, see
+`pastedImages` there) takes an image pasted, dropped or inserted from HTML out of the text at
+once, fetches its bytes and puts it back as an image of the document, or leaves its alternative
+text. The colours and font sizes of pasted HTML keep only plain CSS values. Changes another
+client made (`y-sync` transactions) are not looked at.
+
 Two clients adding a comment at the same moment never pick the same index: `slotIndex(length,
 slot)` gives the first index at or past the end that belongs to the client's slot, out of
 `MAX_SLOTS` (64). Past 64 clients slots repeat; a gap is filled with a placeholder.

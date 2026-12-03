@@ -231,6 +231,16 @@
   outline: 2px solid var(--rely-accent);
 }
 
+/* Where a pasted image is shown once its bytes are fetched. */
+.rely-image-pending {
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: middle;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--rely-accent) 25%, transparent);
+}
+
 .rely-image {
   position: relative;
   display: inline-block;

@@ -7,11 +7,16 @@ const BASE64_CHUNK = 0x8000;
 
 /** The bytes of an image as a `data:` URL, the source an image shows with by default. */
 export function mediaDataUrl(item: MediaItem): string {
+  return bytesDataUrl(item.bytes, item.contentType);
+}
+
+/** Bytes of the given content type as a base64 `data:` URL. */
+export function bytesDataUrl(bytes: Uint8Array, contentType: string): string {
   let binary = '';
-  for (let offset = 0; offset < item.bytes.length; offset += BASE64_CHUNK) {
-    binary += String.fromCharCode(...item.bytes.subarray(offset, offset + BASE64_CHUNK));
+  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK));
   }
-  return `data:${item.contentType};base64,${btoa(binary)}`;
+  return `data:${contentType};base64,${btoa(binary)}`;
 }
 
 /** The content type an image's bytes prove, for an image the editor inserts. */

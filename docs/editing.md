@@ -94,6 +94,28 @@ of its own: a new table is written with Word's grid, and a new row draws the lin
 but no fill or edge of a cell. A paragraph made by Enter takes the format of the one it splits,
 its borders and shading included, as Word does with direct formatting.
 
+### Pasted images and styles
+
+An image pasted, dropped or inserted from HTML into the React `DocumentEditor` names no media item
+of the document, and its source may point anywhere. The `RelyPastedImages` extension takes such
+an image out of the text in the same transaction and shows a placeholder where it was; it then
+fetches the bytes (`fetchPastedImage`: only `http:`, `https:`, `blob:` and `data:` sources, CORS,
+no credentials, no referrer, at most `MAX_PASTED_IMAGE_BYTES`, 10 MB, within 15 seconds), keeps
+them only when their first bytes prove PNG, JPEG, GIF or WebP (`PASTED_IMAGE_TYPES`), passes them
+to the host's `onImageFile` as a `File` named after the alternative text, stores them as a new
+media item and inserts the image where the placeholder is, shown by `imageSource` (a `data:` URL
+by default). When any step fails the alternative text is left there instead, or nothing. An
+external source is never kept in the document, so neither a saved file nor a shared room ever
+holds one. `createRelyDocumentExtensions({ pastedImages: { adopt, maxBytes, fetch } })` sets the
+same for a host's own editor; without `adopt` a fetched image is inserted as a `data:` URL that
+names no media item, and a `data:` image of an allowed type is left as it is.
+
+The colour, font size and highlight of pasted HTML keep only plain CSS values (`safeCssColor`,
+`safeCssFontSize`): hex colours, `rgb()`/`hsl()` of numbers, colour names, sizes with a unit or a
+size keyword. A `var()`, `calc()`, `url()` or any other function is dropped with the attribute.
+
+Tested in `src/document/pasted-images.test.tsx`.
+
 ## Writing an odt
 
 `write_odt(&DocumentTree) -> Vec<u8>` writes the same tree as an OpenDocument text LibreOffice and

@@ -32,7 +32,7 @@ export {
   threadRoot,
   type ContentReferences,
 } from './document/references.js';
-export { createRelyDocumentExtensions, type RelyDocumentExtensionOptions } from './document/extensions.js';
+export { createRelyDocumentExtensions, safeCssColor, safeCssFontSize, type RelyDocumentExtensionOptions } from './document/extensions.js';
 export { FONT_FAMILIES, FONT_SIZES, LINE_SPACINGS, RelyParagraphFormat, cleanFormat } from './document/formatting.js';
 export {
   BUNDLED_FONT_FAMILIES,
@@ -47,6 +47,16 @@ export {
   type LoadedFaces,
 } from './document/fonts.js';
 export { RelyPagination, pageBreaks, type PaginationOptions } from './document/pagination.js';
+export {
+  MAX_PASTED_IMAGE_BYTES,
+  PASTED_IMAGE_TYPES,
+  RelyPastedImages,
+  fetchPastedImage,
+  isAllowedImageDataUrl,
+  type AdoptedImage,
+  type PastedImage,
+  type PastedImagesOptions,
+} from './document/pasted-images.js';
 export { RelySearch, findMatches, type SearchMatch, type SearchState } from './document/search.js';
 export { RelyTableLooks, RelyTableView } from './document/table-looks.js';
 export { RelyTrackRecording, TRACK_SKIP } from './document/track-changes.js';
@@ -55,7 +65,7 @@ export {
   ITALIAN_DOCUMENT_EDITOR_LABELS,
   type DocumentEditorLabels,
 } from './document/labels.js';
-export { mapBlockImages, mapBlockInlines, mediaDataUrl, sniffImageType } from './document/media.js';
+export { bytesDataUrl, mapBlockImages, mapBlockInlines, mediaDataUrl, sniffImageType } from './document/media.js';
 export { blocksToEditorContent, documentTreeToEditor } from './document/tree-to-editor.js';
 
 export {

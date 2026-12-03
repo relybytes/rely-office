@@ -104,6 +104,13 @@ margins of its cells, and each cell's fill, edges and vertical alignment, as do 
 shading of a paragraph. A cell whose text is edited keeps its look; a table, a row or a column
 added in the editor has none of its own, and a new table is saved with Word's grid.
 
+An image pasted, dropped or inserted from HTML never keeps a source outside the document: its
+bytes are fetched (without credentials, when the page that serves them allows it through CORS,
+and up to 10 MB), checked to be PNG, JPEG, GIF or WebP, handed to `onImageFile` like a chosen
+file, and inserted as an image of the document; one that cannot be fetched leaves its
+alternative text. A colour or font size pasted with a CSS value other than a plain one (`var()`,
+`calc()`, `url()`) is dropped.
+
 What the editor does not show rides along and is written back untouched: the page, the sections
 and the embedded objects. `report` counts what the mapping had to leave out: marks a code run
 cannot carry and images whose bytes are missing.

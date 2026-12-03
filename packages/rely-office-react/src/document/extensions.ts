@@ -12,6 +12,7 @@ import type { Alignment } from '../model.js';
 import { RelyParagraphFormat } from './formatting.js';
 import { imageNodeView } from './image-view.js';
 import { RelyPagination } from './pagination.js';
+import { RelyPastedImages, type PastedImagesOptions } from './pasted-images.js';
 import { RelySearch } from './search.js';
 import { RelyTableLooks, RelyTableView } from './table-looks.js';
 import { RelyTrackRecording, TRACK_SKIP, restoreFormatting } from './track-changes.js';
@@ -137,7 +138,9 @@ export const RelyImage = Image.extend({
       media: {
         default: null,
         parseHTML: (element) => {
-          const value = Number(element.getAttribute('data-media'));
+          const text = element.getAttribute('data-media');
+          if (text === null || text.trim() === '') return null;
+          const value = Number(text);
           return Number.isInteger(value) && value >= 0 ? value : null;
         },
         renderHTML: (attributes) =>
@@ -170,21 +173,42 @@ export const RelySubscript = Mark.create({
   },
 });
 
+/**
+ * A colour read from pasted HTML, when it is a plain one: a hex colour, `rgb()`, `rgba()`,
+ * `hsl()` or `hsla()` of numbers, or a named colour. Anything else (`var()`, `url()`, `calc()`,
+ * an expression) is dropped, so a run never carries a CSS value a shared room refuses.
+ */
+export function safeCssColor(value: string | null | undefined): string | null {
+  const text = (value ?? '').trim();
+  if (/^#[0-9a-f]{3,8}$/i.test(text)) return text;
+  if (/^(rgba?|hsla?)\(\s*[-0-9.%,\s/]+\)$/i.test(text)) return text;
+  if (/^[a-z]{3,32}$/i.test(text)) return text;
+  return null;
+}
+
+/** A font size read from pasted HTML, when it is a number with a unit or a size keyword. */
+export function safeCssFontSize(value: string | null | undefined): string | null {
+  const text = (value ?? '').trim();
+  if (/^\d+(\.\d+)?(pt|px|em|rem|%)$/i.test(text)) return text;
+  if (/^(xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger)$/i.test(text)) return text;
+  return null;
+}
+
 /** The font, size and colour a run sets itself, as CSS values. */
 export const RelyTextStyle = Mark.create({
   name: 'textStyle',
   addAttributes() {
-    const style = (property: string) => ({
+    const style = (property: string, safe: (value: string) => string | null) => ({
       default: null,
-      parseHTML: (element: HTMLElement) => element.style.getPropertyValue(property) || null,
+      parseHTML: (element: HTMLElement) => safe(element.style.getPropertyValue(property)),
     });
     return {
       fontFamily: {
         default: null,
         parseHTML: (element: HTMLElement) => stackFamily(element.style.getPropertyValue('font-family')),
       },
-      fontSize: style('font-size'),
-      color: style('color'),
+      fontSize: style('font-size', safeCssFontSize),
+      color: style('color', safeCssColor),
     };
   },
   parseHTML: () => [{ tag: 'span[style]' }],
@@ -218,7 +242,7 @@ export const RelyHighlight = Mark.create({
     return {
       color: {
         default: '#ffff00',
-        parseHTML: (element: HTMLElement) => element.style.backgroundColor || '#ffff00',
+        parseHTML: (element: HTMLElement) => safeCssColor(element.style.backgroundColor) ?? '#ffff00',
       },
     };
   },
@@ -523,6 +547,12 @@ export interface RelyDocumentExtensionOptions {
   author?: () => string;
   /** False leaves undo to a collaboration extension, which takes back this client's changes only. */
   history?: boolean;
+  /**
+   * What happens to an image pasted, dropped or inserted from HTML that names no media item:
+   * `adopt` stores its fetched bytes, `maxBytes` caps them. Its source is never kept unless it
+   * is a `data:` URL of a PNG, JPEG, GIF or WebP.
+   */
+  pastedImages?: Partial<PastedImagesOptions>;
 }
 
 /**
@@ -543,6 +573,7 @@ export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptio
     RelyAlignment,
     RelyListIdentity,
     RelyImage,
+    RelyPastedImages.configure(options.pastedImages ?? {}),
     TableKit.configure({ table: { resizable: true, cellMinWidth: 30, View: RelyTableView } }),
     RelyTableLooks,
     RelySuperscript,

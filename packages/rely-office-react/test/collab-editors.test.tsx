@@ -94,6 +94,48 @@ describe('a document edited together', () => {
     });
     expect(second.current!.editor!.getText()).toBe('Verbale condiviso e approvato');
   });
+
+  it('never shares the external source of a pasted image, only its bytes', async () => {
+    const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0]);
+    vi.stubGlobal('fetch', (url: string) =>
+      url === 'https://example.com/a.gif'
+        ? Promise.resolve(new Response(GIF.slice()))
+        : Promise.reject(new TypeError('Failed to fetch')),
+    );
+    try {
+      const [left, right] = linked();
+      const shared: string[] = [];
+      left.on('update', () => shared.push(left.getXmlFragment('content').toString()));
+      const first = createRef<DocumentEditorHandle>();
+      const second = createRef<DocumentEditorHandle>();
+      const seeded = vi.fn();
+      render(
+        <>
+          <DocumentEditor
+            ref={first}
+            document={documentTreeToEditor(tree()).document}
+            collaboration={{ doc: left, extensions: documentCollaborationExtensions(fakeSession(left), { name: 'Ada', color: '#2563eb' }), slot: 0, seed: true, onSeeded: seeded }}
+          />
+          <DocumentEditor
+            ref={second}
+            document={documentTreeToEditor({ ...tree(), blocks: [] }).document}
+            collaboration={{ doc: right, extensions: documentCollaborationExtensions(fakeSession(right), { name: 'Bea', color: '#15803d' }), slot: 1, seed: false }}
+          />
+        </>,
+      );
+      await waitFor(() => expect(second.current?.editor?.getText()).toBe('Verbale condiviso'));
+      act(() => {
+        second.current!.editor!.chain().focus('end').insertContent('<img src="https://example.com/a.gif" alt="logo"><img src="https://tracker.example.com/p.gif" alt="">').run();
+      });
+      await waitFor(() => expect(JSON.stringify(first.current!.editor!.getJSON())).toContain('data:image/gif;base64,'));
+      expect(shared.join(' ')).not.toContain('example.com');
+      const image = first.current!.getTree().blocks.flatMap((block) => ('content' in block ? block.content : [])).find((inline) => inline.type === 'image');
+      expect(image).toMatchObject({ type: 'image', alt: 'logo' });
+      expect(first.current!.getDocument().media.map((item) => item.contentType)).toEqual(['image/gif']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('a grid edited together', () => {
