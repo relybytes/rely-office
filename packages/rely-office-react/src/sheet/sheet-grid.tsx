@@ -416,12 +416,15 @@ export const SheetGrid = forwardRef(function SheetGrid(
   });
 
   /** Why rely-office refused an edit, in the grid's words when it has its own. */
-  const refusal = (error: unknown): string =>
-    error instanceof WorkbookTooLargeToEditError
-      ? words.tooLargeToEdit(error.limit)
-      : error instanceof Error
-        ? error.message
-        : String(error);
+  const refusal = useCallback(
+    (error: unknown): string =>
+      error instanceof WorkbookTooLargeToEditError
+        ? words.tooLargeToEdit(error.limit)
+        : error instanceof Error
+          ? error.message
+          : String(error),
+    [words],
+  );
 
   /** Run an edit of the workbook; a refusal of rely-office is shown and changes nothing. */
   const mutate = useCallback(
@@ -437,7 +440,7 @@ export const SheetGrid = forwardRef(function SheetGrid(
         return false;
       }
     },
-    [onChange, words],
+    [onChange, refusal],
   );
 
   useEffect(() => {
