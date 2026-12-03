@@ -75,8 +75,14 @@ export interface CollabSessionOptions {
   doc?: Y.Doc;
   /** Opens a socket; the browser's WebSocket by default. */
   openSocket?: (address: string) => CollabSocket;
-  /** The waits between attempts to reconnect, in milliseconds; the last one repeats. */
+  /**
+   * The waits between attempts to reconnect, in milliseconds; the last one repeats. Each wait is
+   * scaled by a random factor between 0.5 and 1.5, so clients cut off together do not all come
+   * back at the same moment.
+   */
   reconnectDelays?: number[];
+  /** A number in [0, 1) for the jitter of the waits; `Math.random` by default. */
+  random?: () => number;
   /**
    * How long a connection must stay up after the welcome, in milliseconds, before the waits
    * start again from the first: a socket that closes right after opening keeps backing off.
@@ -379,7 +385,8 @@ export class CollabSession {
     this.socket = null;
     this.setStatus('disconnected');
     const delays = this.options.reconnectDelays ?? [500, 1_000, 2_000, 5_000, 10_000];
-    const delay = delays[Math.min(this.attempt, delays.length - 1)] ?? 5_000;
+    const base = delays[Math.min(this.attempt, delays.length - 1)] ?? 5_000;
+    const delay = Math.round(base * (0.5 + (this.options.random ?? Math.random)()));
     this.attempt += 1;
     this.timer = setTimeout(() => {
       this.timer = null;

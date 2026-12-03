@@ -68,13 +68,15 @@ A read-only peer (`canWrite: false`) receives everything and has its writes refu
 
 ## The session
 
-`new CollabSession({ kind, address, user, doc?, openSocket?, reconnectDelays?, stableAfter? })`,
+`new CollabSession({ kind, address, user, doc?, openSocket?, reconnectDelays?, stableAfter?, random? })`,
 then `connect()`. `address` is asked again before every connection, so a host can hand out a
 ticket good for one connection. The session reconnects on its own (0.5 s, 1 s, 2 s, 5 s, then
 every 10 s by default) until `destroy()`, and on a reconnection the room sends only what it
 missed. The waits start again from the first only once a connection has stayed up `stableAfter`
 (5 s by default) after its welcome, so a socket that the server closes right after it opens keeps
-backing off instead of reconnecting in a loop. Its status is `connecting`, `connected`,
+backing off instead of reconnecting in a loop. Each wait is scaled by a random factor between 0.5
+and 1.5 (`random`, `Math.random` by default), so clients a server cut off together do not all
+come back at the same moment. Its status is `connecting`, `connected`,
 `disconnected`, `refused` or `closed`; `collabPeers(session.awareness)` lists who else is here
 with their name and colour.
 

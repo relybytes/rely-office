@@ -1111,6 +1111,37 @@ describe('a session', () => {
     expect(session.currentStatus).toBe('closed');
   });
 
+  it('spreads its waits by a random factor between a half and one and a half', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const [random, expected] of [[0, 50], [0.999, 150]] as const) {
+        const opened: number[] = [];
+        let socket: CollabSocket | null = null;
+        const session = new CollabSession({
+          kind: 'text',
+          user: ada,
+          address: () => Promise.resolve('memory'),
+          reconnectDelays: [100],
+          random: () => random,
+          openSocket: () => {
+            opened.push(Date.now());
+            socket = { binaryType: 'arraybuffer', readyState: 1, send: () => undefined, close: () => undefined, onopen: null, onclose: null, onerror: null, onmessage: null };
+            return socket;
+          },
+        });
+        session.connect();
+        await vi.advanceTimersByTimeAsync(0);
+        (socket as CollabSocket | null)!.onclose?.({ code: 1006, reason: '' });
+        const closedAt = Date.now();
+        while (opened.length === 1) await vi.advanceTimersByTimeAsync(10);
+        expect(opened[1]! - closedAt).toBe(expected);
+        session.destroy();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps backing off while each socket closes right after it opens', async () => {
     vi.useFakeTimers();
     try {
@@ -1121,6 +1152,7 @@ describe('a session', () => {
         user: ada,
         address: () => Promise.resolve('memory'),
         reconnectDelays: [100, 200, 400],
+        random: () => 0.5,
         openSocket: () => {
           opened.push(Date.now());
           socket = {
