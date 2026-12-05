@@ -8,6 +8,7 @@
 | [editing.md](editing.md) | writing a docx, an odt, Markdown and HTML from the tree and a pptx and an odp from the slides, Markdown and HTML read, images and styles pasted into the document editor, and the editable spreadsheet and its editable limit: typing, formulas, names and functions, comments, charts, edits, conditional formats and validation, xlsx, ods and csv out, the JavaScript API |
 | [collaboration.md](collaboration.md) | several people editing one file at once: the channel, the room a server runs, the session a page opens and when it stops reconnecting, the document, presentation, text and spreadsheet bindings |
 | [roadmap.md](roadmap.md) | the steps and their status, known risks |
+| [ci.md](ci.md) | the workflows, and the safeguards of a public repository: fork pull requests skipped, approval for outside collaborators, read-only token, rulesets |
 
 Each npm package has its own README: the backend package
 [`@relybytes/rely-office`](../packages/rely-office-node/README.md) with the Node API and the

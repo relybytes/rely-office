@@ -12,6 +12,9 @@ jobs:
   check:
     name: Format, lint and test
     runs-on: ubuntu-latest
+    # Pull requests from forks never run here: their code would run with this repository's
+    # token and cache. Branches of this repository still run on pull requests.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -28,6 +31,9 @@ jobs:
   wasm:
     name: WebAssembly packages, editor components and smoke tests
     runs-on: ubuntu-latest
+    # Pull requests from forks never run here: their code would run with this repository's
+    # token and cache. Branches of this repository still run on pull requests.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -73,6 +79,9 @@ jobs:
   corpus:
     name: Rendering against LibreOffice
     runs-on: ubuntu-latest
+    # Pull requests from forks never run here: their code would run with this repository's
+    # token and cache. Branches of this repository still run on pull requests.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -104,6 +113,9 @@ jobs:
   licenses:
     name: Dependency licences and advisories
     runs-on: ubuntu-latest
+    # Pull requests from forks never run here: their code would run with this repository's
+    # token and cache. Branches of this repository still run on pull requests.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
