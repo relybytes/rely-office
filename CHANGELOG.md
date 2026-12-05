@@ -3,6 +3,16 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## Unreleased
+
+### Security
+
+- `calamine` 0.39.0 (RUSTSEC-2026-0628): its `.xls`, `.xlsb` and `.ods` readers could panic or
+  allocate without bound on a crafted file. calamine now rejects some malformed files it used to
+  read, so a broken workbook that opened before may now be refused as unreadable.
+- `url` 2.5.9 (RUSTSEC-2026-0592): `Url::origin()` overflowed the stack on nested `blob:` URLs.
+- `pin-project-lite` 0.2.19, replacing the yanked 0.2.17.
+
 ## 0.14.0
 
 ### Changed
