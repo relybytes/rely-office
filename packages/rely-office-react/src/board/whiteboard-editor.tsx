@@ -119,7 +119,7 @@ const TOOL_ICONS: Record<WhiteboardTool, string> = {
 const REACTION_MS = 3000;
 /** Below this width a board opens to view, not to edit. */
 const PHONE_WIDTH = 768;
-const MAX_OBJECTS = 5000;
+const MAX_OBJECTS = 1000;
 
 /** What a board shares with the room beyond its content: the pointer, the selection, a reaction. */
 interface BoardPresence {

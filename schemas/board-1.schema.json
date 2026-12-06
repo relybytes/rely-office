@@ -21,7 +21,7 @@
     },
     "objects": {
       "type": ["array", "null"],
-      "maxItems": 5000,
+      "maxItems": 1000,
       "items": { "$ref": "#/$defs/object" }
     },
     "votes": {

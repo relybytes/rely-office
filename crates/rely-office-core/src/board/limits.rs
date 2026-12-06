@@ -4,8 +4,8 @@
 //! The limits of the board format. They bound what a browser draws and what one collaboration
 //! frame carries, so they are part of the format: every reader and writer applies the same ones.
 
-/// Objects on one board.
-pub const MAX_OBJECTS: usize = 5_000;
+/// Objects on one board: a board stays light to draw, sync and keep resident.
+pub const MAX_OBJECTS: usize = 1_000;
 /// Frames on one board.
 pub const MAX_FRAMES: usize = 500;
 /// Characters of the text of one note, shape or text object.

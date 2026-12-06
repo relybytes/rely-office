@@ -14,13 +14,15 @@ pub(crate) const SERIF: &str = "Caladea";
 pub(crate) const ARIAL: &str = "Liberation Sans";
 pub(crate) const TIMES: &str = "Liberation Serif";
 pub(crate) const MONO: &str = "Liberation Mono";
+/// The face of the emoji the text faces lack, in one colour: Noto Emoji.
+pub(crate) const EMOJI: &str = "Noto Emoji";
 
 /// The families the npm package ships, all under the SIL Open Font License 1.1: Carlito and
 /// Caladea match Calibri and Cambria, the Liberation fonts match Arial, Times New Roman and
-/// Courier New.
+/// Courier New, and Noto Emoji draws the emoji the others lack.
 #[must_use]
 pub fn bundled_font_families() -> &'static [&'static str] {
-    &[SANS, SERIF, ARIAL, TIMES, MONO]
+    &[SANS, SERIF, ARIAL, TIMES, MONO, EMOJI]
 }
 
 thread_local! {

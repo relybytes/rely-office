@@ -721,7 +721,7 @@ test('reads, writes, normalises and lays out a board', () => {
   const extent = office.boardExtent(board);
   assert.ok(extent.width >= 2000);
   assert.equal(office.boardExtent({ formatVersion: '1.0' }), null);
-  assert.equal(office.boardGeometry().maxObjects, 5000);
+  assert.equal(office.boardGeometry().maxObjects, 1000);
   assert.ok(Object.isFrozen(office.boardGeometry()));
 
   const drawn = office.renderBoard(board, media, { png: true, svg: true });

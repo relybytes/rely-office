@@ -3,6 +3,21 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## 0.16.0
+
+### Changed
+
+- A board holds at most 1,000 objects instead of 5,000 (`limits::MAX_OBJECTS`, the JSON Schema's
+  `maxItems`, `boardGeometry().maxObjects` and `WhiteboardEditor`): a board stays light to draw,
+  to sync in one frame and to keep resident on a server. Reading a board drops the objects past
+  the limit and reports them, as it did past 5,000.
+
+### Added
+
+- Noto Emoji (SIL Open Font License 1.1) in `fonts/` and in the Node package: the board render
+  names it after each text's face, so an emoji in a note is drawn in one colour in a PNG, SVG or
+  PDF instead of a missing glyph. `bundled_font_families` lists it.
+
 ## 0.15.0
 
 ### Added

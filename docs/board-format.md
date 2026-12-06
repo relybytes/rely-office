@@ -181,7 +181,7 @@ the file.
 
 | Limit | Value |
 | --- | --- |
-| Objects | 5,000 |
+| Objects | 1,000 |
 | Frames | 500 |
 | `board.json`, uncompressed | 8 MB |
 | One image | 5 MB |
@@ -216,7 +216,7 @@ each change as `Dropped` or `Adjusted`, with the object's id when there is one:
 
 - an object of an unknown type, with a missing required field, an invalid id, a position off the
   board or text that is not text is **dropped**, as is a second object with an id already used;
-- the objects past 5,000 and the frames past 500 are **dropped**;
+- the objects past 1,000 and the frames past 500 are **dropped**;
 - a size or number out of range is **brought into range**, an unknown option takes its default,
   and a rotation is brought between 0 and 360;
 - control characters are **removed** from text, and text past its limit is **cut**;

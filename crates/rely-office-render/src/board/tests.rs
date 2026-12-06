@@ -236,3 +236,24 @@ fn text_never_becomes_markup() {
         unreachable!()
     };
 }
+
+#[test]
+fn an_emoji_in_a_note_falls_back_to_noto_emoji() {
+    let json = r##"{ "formatVersion": "1.0", "objects": [
+        { "id": "n", "type": "note", "x": 0, "y": 0, "width": 300, "height": 300,
+          "text": "Ottimo lavoro 🎉" }
+    ] }"##;
+    let (board, _) = rely_office_core::board::normalise_board(json.as_bytes()).unwrap();
+    let (source, _) = board_source(&board, &[], &BoardScope::Board);
+    assert!(
+        source.contains("text(font: (\"Liberation Sans\", \"Noto Emoji\")"),
+        "{source}"
+    );
+    let drawn = renderer()
+        .render_board(&board, &[], &BoardRenderRequest::default())
+        .unwrap();
+    let pdf = drawn.pdf.unwrap();
+    assert!(pdf.starts_with(b"%PDF"));
+    // The PDF embeds the emoji face it drew the party popper with.
+    assert!(pdf.windows(9).any(|window| window == b"NotoEmoji"));
+}

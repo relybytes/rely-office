@@ -27,12 +27,13 @@ Third-party material inside rely-office:
   Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/), as its header says.
 
 - The fonts in fonts/, shipped with both npm packages (in dist/fonts of the
-  React one), are licensed under the SIL Open Font License 1.1; their licence
-  texts sit next to them:
+  React one, which leaves Noto Emoji out), are licensed under the SIL Open
+  Font License 1.1; their licence texts sit next to them:
   - Carlito: Copyright 2013 The Carlito Project Authors (OFL-Carlito.txt)
   - Caladea: Copyright 2012 The Caladea Project Authors (OFL-Caladea.txt)
   - Liberation Sans, Serif and Mono: Copyright (c) 2010 Google Corporation,
     Copyright (c) 2012 Red Hat, Inc. (OFL-Liberation.txt)
+  - Noto Emoji: Copyright 2013 Google LLC (OFL-NotoEmoji.txt)
   DejaVu Math TeX Gyre, the font equations are set in, is (c) Bitstream with
   the DejaVu changes and math extensions in the public domain, under the
   licence of Bitstream Vera Fonts (LICENSE-DejaVu.txt).

@@ -352,11 +352,12 @@ impl Writer<'_> {
             // A box wider than the line, so Typst never breaks it again.
             let _ = write!(
                 body,
-                "#place(top + left, dx: {}, dy: {}, box(width: {}, text(font: {}, size: {}, weight: \"{weight}\", style: \"{style}\", fill: rgb(\"{fill}\"), {})))",
+                "#place(top + left, dx: {}, dy: {}, box(width: {}, text(font: ({}, {}), size: {}, weight: \"{weight}\", style: \"{style}\", fill: rgb(\"{fill}\"), {})))",
                 self.length(offset.x + line.x),
                 self.length(offset.y + line.baseline),
                 self.length(line.width * 1.5 + 8.0),
                 string_literal(layout.style.font_name()),
+                string_literal(crate::fonts::EMOJI),
                 self.length(layout.font_size),
                 string_literal(&line.text),
             );
