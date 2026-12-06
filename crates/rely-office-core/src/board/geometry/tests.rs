@@ -304,7 +304,7 @@ fn connectors_follow_the_objects_they_join() {
         ),
     ]);
     assert_eq!(reroute_connectors(&mut board), ["c"]);
-    assert!(reroute_connectors(&mut board).is_empty());
+    assert_eq!(reroute_connectors(&mut board), Vec::<String>::new());
     if let ObjectKind::Note { bounds, .. } = &mut board.objects[1].kind {
         bounds.y = 200.0;
     }
@@ -316,7 +316,7 @@ fn connectors_follow_the_objects_they_join() {
     let ObjectKind::Connector { points, .. } = &board.objects[3].kind else {
         unreachable!()
     };
-    assert!(points.is_empty());
+    assert_eq!(points.len(), 0);
 }
 
 #[test]
