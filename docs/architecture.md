@@ -164,9 +164,13 @@ error, never a panic.
 Both npm packages are published by `.github/workflows/release.yml` on a `v*` tag that matches
 their version. The first job builds and tests them and publishes the tarballs to GitHub Packages
 with the workflow's own `GITHUB_TOKEN`. The second publishes the same tarballs to the public npm
-registry with `--access public --provenance`, so the package page links the release run; it
-needs the repository secret `NPM_TOKEN`, an automation token of the `@relybytes` organisation on
-npmjs, and without it says so in a notice and publishes nothing. The packages carry no
+registry with `--access public --provenance`, so the package page links the release run. It
+authenticates through npm trusted publishing: each package on npmjs names `relybytes/rely-office`
+and the workflow `release.yml` as its trusted publisher, the job gets a short-lived OIDC token
+(`id-token: write`) and needs npm 11.5.1 or later; no npm token is stored in the repository. A
+manual run with `tarballs-from-run` set to the id of an earlier release run skips the build and
+publishes that run's tarballs to npmjs only, which is how a release whose public publish failed
+is completed while its artifact is kept (7 days). The packages carry no
 `publishConfig`: each job names its registry, so one tarball goes to both. A consumer that maps
 the `@relybytes` scope to GitHub Packages keeps resolving from there, which is fine since both
 registries hold the same versions.

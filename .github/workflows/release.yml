@@ -2,14 +2,20 @@ name: Release
 
 # A tag v<version> publishes both packages at that version, @relybytes/rely-office for the backend
 # and @relybytes/rely-office-react for the frontend: first to GitHub Packages, then the same
-# tarballs to the public npm registry when the repository secret NPM_TOKEN is set. The tag must
-# match the version of both package.json files and of the Cargo workspace. A manual run publishes
-# the version on the branch it runs from.
+# tarballs to the public npm registry through npm trusted publishing (OIDC), so no npm token is
+# stored anywhere. The tag must match the version of both package.json files and of the Cargo
+# workspace. A manual run publishes the version on the branch it runs from; given the id of an
+# earlier run, it only publishes that run's tarballs to the public npm registry.
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tarballs-from-run:
+        description: Id of an earlier release run whose tarballs go to the public npm registry only
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -17,6 +23,7 @@ permissions:
 jobs:
   publish:
     name: Publish the npm packages to GitHub Packages
+    if: inputs.tarballs-from-run == '' || inputs.tarballs-from-run == null
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -66,31 +73,29 @@ jobs:
   publish-npmjs:
     name: Publish the npm packages to the public npm registry
     needs: publish
+    if: >-
+      always() && (needs.publish.result == 'success' ||
+      (needs.publish.result == 'skipped' && inputs.tarballs-from-run != ''))
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       id-token: write
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
-      - name: Skip without a token
-        if: env.NPM_TOKEN == ''
-        run: echo "::notice::NPM_TOKEN is not set, so the packages are published to GitHub Packages only"
       - uses: actions/setup-node@v4
-        if: env.NPM_TOKEN != ''
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
+      - name: Use an npm that supports trusted publishing
+        run: npm install --global npm@^11.5.1
       - name: Take the tarballs published to GitHub Packages
-        if: env.NPM_TOKEN != ''
         uses: actions/download-artifact@v4
         with:
           name: npm-tarballs
           path: dist
+          run-id: ${{ inputs.tarballs-from-run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Publish with provenance
-        if: env.NPM_TOKEN != ''
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           for tarball in ./dist/*.tgz; do
             npm publish "$tarball" --registry https://registry.npmjs.org --access public --provenance

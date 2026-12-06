@@ -178,7 +178,6 @@ autosave, and where an inserted image goes, all through the components' props.
   encoder rather than one built from the same submission.
 - Documents made by Word and odp pages in the corpus, and the corpus figure as a CI gate once it
   is stable.
-- Publishing to the public npm registry: the release does it once the `NPM_TOKEN` secret is set (issue #1).
 
 ## Known risks
 
