@@ -168,17 +168,10 @@ autosave, and where an inserted image goes, all through the components' props.
 | 10.16 | The document page kept at its width, with comments and notes in a panel opened from a rail and the header and footer edited on the page | done (0.13.0) |
 | 10.17 | Images pasted from the web fetched and kept as the document's own, never by their external source; a collaboration session that stops when the server refuses its content (close code 4422) and backs off on sockets that close right after opening | done (0.14.0) |
 | 10.18 | A workbook past 1,000,000 cells with content not opened for editing (`WORKBOOK_TOO_LARGE_TO_EDIT`), still rendered, read and indexed; edits that would grow an open one past it refused | done (0.14.0) |
+| 10.19 | The whiteboard (Rely Board, `.rboard`): the format with its JSON Schema and corpus, the shared geometry, the calls of both packages, boards drawn to PDF, PNG and SVG, `WhiteboardEditor` and its `SharedBoard` binding with presence, votes and a timer | done (0.15.0) |
 
 ## Next
 
-- The whiteboard ("Lavagna" in the Rely Drive), in steps:
-  - done: the Rely Board format in the core: strict read, normalising write, detection, text for
-    search, the `board` fuzz target ([board-format.md](board-format.md));
-  - done: the JSON Schema of `board.json`, the board corpus, and the shared geometry (anchors,
-    connector routing, text breaking and fitting, stroke simplification);
-  - done: the WebAssembly and Node calls (`readBoard`, `writeBoard`, the geometry) in both
-    packages, and drawing a board to PDF, PNG and SVG (`renderBoard`, and `.rboard` previews);
-  - done: `WhiteboardEditor` and its `SharedBoard` binding, with the vote, the timer and reactions.
 - A real Word 6 or 95 sample in the tests, beside the synthetic ones: LibreOffice still reads the
   format but no longer writes it, so one has to come from Word itself.
 - A doc whose fonts Word compressed with MicroType Express, to check the decoder against Word's
