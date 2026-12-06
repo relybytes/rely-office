@@ -1250,13 +1250,17 @@ fn canonical_name(name: &str) -> String {
 }
 
 pub(crate) fn canonical_function_name(name: &str) -> String {
-    let upper = name.to_uppercase();
-    // Files store the functions newer than Excel 2007 with a prefix.
-    let upper = upper
-        .strip_prefix("_XLFN._XLWS.")
-        .or_else(|| upper.strip_prefix("_XLFN."))
-        .or_else(|| upper.strip_prefix("_XLWS."))
-        .map_or_else(|| upper.clone(), str::to_owned);
+    // Files store the functions newer than Excel 2007 with a prefix. It is matched on the name as
+    // typed: capitals can change the length of a name in bytes, as `և` becomes `ԵՒ`.
+    let bare = ["_xlfn._xlws.", "_xlfn.", "_xlws."]
+        .iter()
+        .find_map(|prefix| {
+            name.get(..prefix.len())
+                .filter(|start| start.eq_ignore_ascii_case(prefix))
+                .map(|_| &name[prefix.len()..])
+        })
+        .unwrap_or(name);
+    let upper = bare.to_uppercase();
     let english = ITALIAN_FUNCTION_NAMES
         .iter()
         .find(|(italian, _)| *italian == upper)
@@ -1267,8 +1271,7 @@ pub(crate) fn canonical_function_name(name: &str) -> String {
         return english;
     }
     // A function the grid does not know is a name a formula defines: kept as typed.
-    let prefix = name.len() - upper.len();
-    name[prefix..].to_owned()
+    bare.to_owned()
 }
 
 /// The Italian name of a function, for a formula shown in Italian; the English one when Excel

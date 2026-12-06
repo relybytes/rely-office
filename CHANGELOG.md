@@ -20,6 +20,8 @@ below 1.0, a minor version may change the API.
 - A formula with a name made only of the `_xlpm.` prefix, or of the prefix and a word that reads
   as something else (`_xlpm.A1`, `_xlpm.TRUE`), keeps the prefix: it used to print back to a
   formula that no longer parsed or meant something else. Found by the `formula` fuzz target.
+- A formula calling a function whose name grows in bytes in capitals (`և` becomes `ԵՒ`) no
+  longer panics while reading the function's `_xlfn.` prefix. Found by the `formula` fuzz target.
 
 ## 0.14.0
 

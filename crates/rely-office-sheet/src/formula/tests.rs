@@ -91,6 +91,11 @@ fn reads_references() {
         parse_formula("_xlpm.total").unwrap(),
         Expr::Name("total".to_owned())
     );
+    // A function whose capitals are longer in bytes than its name keeps its name as typed.
+    assert_eq!(
+        print_formula(&parse_formula("_xlfn.\u{587}x(1)").unwrap()),
+        "\u{587}x(1)"
+    );
     // A prefix with no name after it, or with a cell after it, stays, so the formula reads back.
     for kept in ["_xlpm.", "_xlpm.A1", "_xlpm.TRUE"] {
         let printed = print_formula(&parse_formula(kept).unwrap());
