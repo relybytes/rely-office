@@ -5,7 +5,8 @@ becomes a docx, xlsx or pptx that a person reviews, corrects and comments on bef
 
 Office documents in the browser, for the frontend: a docx, doc, odt, Markdown or HTML file, a
 pptx, ppt or odp and an xlsx, xls, ods or csv read and written by [rely-office](https://github.com/relybytes/rely-office)
-compiled to WebAssembly, four React editors over them, and real-time collaboration over Yjs.
+compiled to WebAssembly, a Rely Board whiteboard (`.rboard`), five React editors over them, and
+real-time collaboration over Yjs.
 
 | Component | Edits | Saves |
 | --- | --- | --- |
@@ -13,6 +14,7 @@ compiled to WebAssembly, four React editors over them, and real-time collaborati
 | `SheetGrid` | a `SheetDocument`: cells, formulas with function suggestions, styles, borders, number formats, merges, conditional formats and data validation with their editors, comments, defined names, charts made from a selection, changed, dragged and resized, rows and columns resized by drag, the fill handle, frozen panes, sort and filter, the file's pictures, sheets, the clipboard | xlsx, ods or csv |
 | `SlideEditor` | the slide model: shapes moved along guides, resized, rotated, selected several at a time, copied and written into, preset shapes, text styled, pictures, tables edited cell by cell, backgrounds, slides added, duplicated, reordered and hidden, speaker notes, transitions and animations, the slide show | pptx or odp |
 | `TextEditor` | a plain text file, its caret and its long lines wrapped or not | the same file, in its encoding, byte order mark and line ending |
+| `WhiteboardEditor` | a board: notes, shapes, text, connectors, freehand, images and frames, the reading-order list of its contents, and in a room the others' pointers, a vote, a timer and reactions | `.rboard` |
 
 The backend has its own package, [`@relybytes/rely-office`](../rely-office-node/README.md), with
 the same model plus rendering to PDF and PNG, which this package leaves out: the typesetter is
@@ -241,6 +243,12 @@ their bytes and drawn again without their EXIF data, at most 4,096 pixels on a s
 `collaboration: { shared, awareness, voter, serverOffset }`, the editor edits a room's
 `SharedBoard`, shows the others' pointers and selections, and offers the vote, the timer and
 reactions.
+
+A board holds at most 1,000 objects: past it the editor adds nothing and shows `objectLimit`.
+`toolbarEnd` puts the host's own controls at the end of the toolbar (a full-screen button,
+export, save a version); give them the class `rely-tool` to take the toolbar's size and states.
+The editor draws emoji with the browser's own fonts; the exports of the backend package draw
+them with Noto Emoji, which this package does not ship.
 
 ## Editing together
 

@@ -9,8 +9,8 @@ Office documents on the backend, in Node, without an office suite, through
 [rely-office](https://github.com/relybytes/rely-office) compiled to WebAssembly: the format of a
 file, its text for a search index, the sheets of a spreadsheet as tables, a `.docx`, `.doc`,
 `.odt`, Markdown or HTML file as a neutral document tree for a rich-text editor and back as docx,
-odt, Markdown or HTML, a presentation as slides and back as pptx or odp, PDF and PNG pages through
-Typst, and an editable spreadsheet with Excel's function library, names, comments, charts,
+odt, Markdown or HTML, a presentation as slides and back as pptx or odp, a whiteboard (`.rboard`)
+read, written and drawn, PDF and PNG pages through Typst, and an editable spreadsheet with Excel's function library, names, comments, charts,
 conditional formats and validation that saves xlsx, ods and csv.
 
 Everything runs in process; there is no native addon to build and no external program to call.
@@ -195,6 +195,11 @@ const { pdf, png } = office.renderBoard(board, media, { scope: 'framesAsPages', 
 in reading order, and the geometry calls (`routeBoardConnector`, `rerouteBoard`,
 `nearestBoardAnchor`, `simplifyBoardStroke`, `boardExtent` and the rest) are the ones the editor
 uses, so the server lays a board out as the browser does.
+
+A board holds at most 1,000 objects (`boardGeometry().maxObjects`, since 0.16.0): reading one
+drops what is past the limit and reports it. The render sets each text in its face and then in
+Noto Emoji, which the package ships in `fonts/` with its SIL Open Font License, so an emoji in a
+note is drawn in one colour instead of a missing glyph.
 
 ## Spreadsheets
 

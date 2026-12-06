@@ -8,6 +8,7 @@
   <a href="https://github.com/relybytes/rely-office/actions/workflows/fuzz.yml"><img alt="Fuzz" src="https://github.com/relybytes/rely-office/actions/workflows/fuzz.yml/badge.svg"></a>
   <img alt="unsafe: forbidden" src="https://img.shields.io/badge/unsafe-forbidden-15803d">
   <img alt="Rust and WebAssembly" src="https://img.shields.io/badge/Rust-WebAssembly-c2410c">
+  <a href="https://www.npmjs.com/package/@relybytes/rely-office"><img alt="npm" src="https://img.shields.io/npm/v/@relybytes/rely-office?label=npm&color=cb3837"></a>
   <a href="https://github.com/relybytes/rely-office/packages"><img alt="npm on GitHub Packages" src="https://img.shields.io/badge/npm-GitHub%20Packages-7c3aed"></a>
 </p>
 
@@ -29,8 +30,8 @@ same page, alone or with colleagues, before it goes anywhere.
 
 It reads, draws, edits and writes those files with no office suite anywhere: one Rust library, compiled to WebAssembly, that runs in process in Node
 and in the browser. A server gets previews, thumbnails, search text and conversions from it; a page
-gets four React editors, for documents, spreadsheets, slides and plain text, that several people can
-use at the same time.
+gets five React editors, for documents, spreadsheets, slides, plain text and whiteboards (the Rely
+Board format, `.rboard`), that several people can use at the same time.
 
 It is built and maintained by [RelyBytes S.r.l.](https://relybytes.com) for the Drive of the
 [Rely Platform](https://relyplatform.app), where it previews, indexes, edits and exports every
@@ -111,6 +112,7 @@ office.extractText(bytes, 'contratto.docx');            // { format, text, trunc
 office.render(bytes, 'contratto.docx', { thumbnailWidth: 320 }); // { pdf, thumbnail, pages }
 office.readDocumentTree(bytes);                         // the tree an editor opens
 office.convertToDocx(doc);                              // a Word 97-2003 file as docx
+office.renderBoard(office.readBoard(rboard).board, []); // a whiteboard as PDF, PNG or SVG
 const sheet = office.openSheet(xlsx, 'conti.xlsx');     // edit, recalculate, save()
 ```
 
@@ -164,7 +166,7 @@ cargo run -p rely-office-cli -- ods sales.xlsx          # a spreadsheet saved as
 
 ## Editing together
 
-Documents, presentations, spreadsheets and text files can be edited by several people at once,
+Documents, presentations, spreadsheets, text files and whiteboards can be edited by several people at once,
 each seeing the others' carets and selections, each undoing only their own edits. The library
 carries both ends of the channel and no transport: the host owns the WebSocket, who may join, and
 where the room and the versions are stored.
@@ -176,6 +178,7 @@ where the room and the versions are stored.
 | Kind | Shared as | Why |
 | --- | --- | --- |
 | documents, presentations, text | a Yjs document, merged by its CRDT | text and lists of shapes merge without anyone deciding |
+| whiteboards | a Yjs document, through `SharedBoard` | notes, shapes and connectors merge like shapes on a slide; the vote, the timer and the reactions live in the room, never in the file |
 | spreadsheets | operations the room puts in one order | a formula, a sort or a row insert rewrites cells across sheets, so every client's engine applies each edit in the same order; formulas written meanwhile have their references moved |
 
 A server runs a room in a few lines, with no React and no TipTap installed:
@@ -224,6 +227,7 @@ comparison on every push.
 | pptx, pptm, odp | yes | slides and notes | slides with masters, fills, tables, pictures, charts and SmartArt | `SlideEditor`, with notes, transitions and animations | itself, pptx or odp; macros kept, never run |
 | ppt (97-2003) | yes | every text atom | slides | `SlideEditor` | pptx or odp |
 | txt | by name | yes | - | `TextEditor`, encoding, byte order mark and line ending kept | itself |
+| rboard (Rely Board) | yes | notes, shapes, text, frame titles, connector labels and image descriptions, in reading order | the board on one page, a page per frame or one frame, as PDF, PNG and SVG; emoji drawn with Noto Emoji | `WhiteboardEditor`, with frames, connectors, freehand, images, votes, a timer and reactions; at most 1,000 objects | itself |
 
 The old binary formats are read, never written: saving one gives its modern twin.
 
@@ -233,9 +237,11 @@ The old binary formats are read, never written: saving one gives its modern twin
   <img src="docs/assets/rely-office-roadmap.svg" width="100%" alt="Releases 0.1 to 0.10: read and index, render and write, fidelity, layout, draw and edit, editor components, complete editing, editing together, and the finishing touches.">
 </p>
 
-Ten releases took the library from text extraction to a suite people edit together. What comes
-next is in the [roadmap](docs/roadmap.md), the changes of each release in
-[CHANGELOG.md](CHANGELOG.md).
+Ten releases took the library from text extraction to a suite people edit together. Since then,
+0.15 added the Rely Board, a whiteboard format with its editor, its render and its shared
+geometry ([docs/board-format.md](docs/board-format.md)), and 0.16 caps a board at 1,000 objects
+and draws its emoji with Noto Emoji. What comes next is in the [roadmap](docs/roadmap.md), the
+changes of each release in [CHANGELOG.md](CHANGELOG.md).
 
 ## Build and test
 
