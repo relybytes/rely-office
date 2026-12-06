@@ -19,7 +19,13 @@ use rely_office_core::{
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
+mod board;
 mod presentation;
+pub use board::{
+    BoardHandle, BoardWriter, anchor_point_json, board_extent_json, board_text_json,
+    layout_object_text_json, nearest_anchor_name, normalise_board_json, object_extent_json,
+    read_board_handle, reroute_board_json, route_connector_json,
+};
 pub use presentation::{PptxWriter, PresentationHandle, pptx_from_json, presentation};
 
 /// Why a call failed: the stable code and the message.

@@ -52,6 +52,11 @@ export function initDocuments(wasm?: WasmSource): Promise<void> {
   return loading;
 }
 
+/** Whether `initDocuments` has loaded the module. */
+export function documentsLoaded(): boolean {
+  return loaded;
+}
+
 function ready(): void {
   if (!loaded) {
     throw new Error('rely-office: call initDocuments() before reading or writing a document');

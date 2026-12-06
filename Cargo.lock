@@ -1900,6 +1900,7 @@ dependencies = [
  "typst-layout",
  "typst-pdf",
  "typst-render",
+ "typst-svg",
  "zip",
 ]
 
@@ -1907,6 +1908,7 @@ dependencies = [
 name = "rely-office-render-wasm"
 version = "0.14.0"
 dependencies = [
+ "rely-office-core",
  "rely-office-render",
  "rely-office-wasm",
  "serde",

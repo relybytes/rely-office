@@ -287,6 +287,26 @@ pub fn write_board(board_json: &[u8], media: &[BoardMedia]) -> Result<WrittenBoa
     })
 }
 
+/// Read the JSON a live room holds into a board, normalising it as [`write_board`] does but
+/// leaving images aside: an image object keeps the path it names. The report lists each change.
+///
+/// # Errors
+///
+/// `InvalidBoard` when `board_json` is not a JSON object with a valid `formatVersion`;
+/// `UnsupportedVersion` for a later major.
+pub fn normalise_board(board_json: &[u8]) -> Result<(Board, BoardReport), OfficeError> {
+    let value: Value = serde_json::from_slice(board_json)
+        .map_err(|error| OfficeError::InvalidBoard(format!("board.json: {error}")))?;
+    let mut checker = Checker::new(Mode::Normalise);
+    let board = parse_board(&value, &mut checker)?;
+    Ok((
+        board,
+        BoardReport {
+            issues: checker.issues,
+        },
+    ))
+}
+
 /// Checks one image and gives the path it is stored under, sharing the member with an identical
 /// image already stored.
 fn place_image(

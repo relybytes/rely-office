@@ -88,6 +88,11 @@ import type {
   SheetCell,
   SheetOptions,
   SheetDocument,
+  BoardApi,
+  BoardJson,
+  BoardMediaFile,
+  BoardRenderOptions,
+  RenderedBoard,
 } from './model';
 
 export * from './model';
@@ -195,6 +200,49 @@ export function createSheet(options?: SheetOptions): SheetDocument;
 
 /** A workbook opened from xlsx, xls, ods, csv or tsv; a CSV is read in the locale. */
 export function openSheet(bytes: DocumentBytes, fileName?: string, options?: SheetOptions): SheetDocument;
+
+/** A `.rboard` read strictly: `INVALID_BOARD`, `UNSUPPORTED_VERSION`, `TOO_LARGE`. */
+export const readBoard: BoardApi['readBoard'];
+/** A `.rboard` written from a live room's board, normalised, with the report of what changed. */
+export const writeBoard: BoardApi['writeBoard'];
+/** A live room's board normalised as a write would, its images left aside. */
+export const normaliseBoard: BoardApi['normaliseBoard'];
+/** The text of a board in reading order, one entry per object. */
+export const boardText: BoardApi['boardText'];
+/** The text of a note, shape or text object laid out by the shared geometry. */
+export const layoutBoardText: BoardApi['layoutBoardText'];
+/** A connector's route from the objects its ends name. */
+export const routeBoardConnector: BoardApi['routeBoardConnector'];
+/** Every connector of a board routed again from where its ends are now. */
+export const rerouteBoard: BoardApi['rerouteBoard'];
+/** Where an anchor of an object lies on the board. */
+export const boardAnchorPoint: BoardApi['boardAnchorPoint'];
+/** The side anchor nearest to a point, where a dropped connector end snaps. */
+export const nearestBoardAnchor: BoardApi['nearestBoardAnchor'];
+/** A freehand stroke simplified to at most 2,000 points. */
+export const simplifyBoardStroke: BoardApi['simplifyBoardStroke'];
+/** The bounds of a stroke, its width included. */
+export const boardStrokeBounds: BoardApi['boardStrokeBounds'];
+/** How tall a text object must be to hold its text unshrunk. */
+export const boardTextHeight: BoardApi['boardTextHeight'];
+/** The box an object covers on the board. */
+export const boardObjectExtent: BoardApi['boardObjectExtent'];
+/** The box every object of a board covers. */
+export const boardExtent: BoardApi['boardExtent'];
+/** The constants of the shared geometry and the format's limits. */
+export const boardGeometry: BoardApi['boardGeometry'];
+
+/**
+ * A board drawn to PDF, PNG and SVG with the fonts of the package, from a live room's board (it
+ * is normalised first) and its images: the whole board on one page fitted to its objects, one
+ * frame, or every frame on a page of its own. A page is at most 14,400 pt on a side, the board
+ * scaled to fit. The typesetter loads on the first call.
+ */
+export function renderBoard(
+  board: BoardJson,
+  media?: BoardMediaFile[],
+  options?: BoardRenderOptions,
+): RenderedBoard;
 
 /** The version of the library inside the package. */
 export const version: string;

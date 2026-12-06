@@ -1397,3 +1397,304 @@ export interface SheetDocument {
   setLocale(locale: 'it' | 'en'): void;
   free(): void;
 }
+
+// Boards: the Rely Board format (docs/board-format.md). A board crosses as its board.json.
+
+/** A point on a board, `[x, y]` in board units (1 unit is 1 CSS px at 100% zoom). */
+export type BoardPoint = [number, number];
+
+/** A rectangle on a board, in board units. */
+export interface BoardBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The palette: colours are keys, never free values. */
+export type BoardPaletteColor =
+  | 'yellow'
+  | 'orange'
+  | 'pink'
+  | 'purple'
+  | 'blue'
+  | 'lightBlue'
+  | 'green'
+  | 'gray'
+  | 'black';
+
+export type BoardFontFamily = 'sans' | 'serif' | 'mono';
+export type BoardShapeGeometry = 'rectangle' | 'roundedRectangle' | 'ellipse' | 'diamond' | 'triangle';
+export type BoardAnchor = 'top' | 'right' | 'bottom' | 'left' | 'center';
+export type BoardRoute = 'straight' | 'elbow' | 'curved';
+export type BoardMarker = 'none' | 'arrow';
+export type BoardStrokeStyle = 'solid' | 'dashed' | 'dotted';
+
+export interface BoardStroke {
+  color?: BoardPaletteColor;
+  /** From 1 to 16 units. Default 2. */
+  width?: number;
+  style?: BoardStrokeStyle;
+}
+
+/** One end of a connector: attached to an object's anchor, or a free point. */
+export type BoardEndpoint = { objectId: string; anchor?: BoardAnchor } | { point: BoardPoint };
+
+export interface BoardObjectBase {
+  /** Unique in the board: 1 to 64 characters among `A-Z a-z 0-9 . _ -`. */
+  id: string;
+  /** The frame the object belongs to. */
+  frameId?: string | null;
+}
+
+export interface BoardBoxed extends BoardObjectBase, BoardBounds {}
+
+export interface BoardNote extends BoardBoxed {
+  type: 'note';
+  rotation?: number;
+  text?: string;
+  color?: BoardPaletteColor;
+  /** The largest size the text is set at; the shared geometry sets it smaller to fit. */
+  fontSize?: number;
+  textAlign?: 'left' | 'center' | 'right';
+}
+
+export interface BoardShape extends BoardBoxed {
+  type: 'shape';
+  rotation?: number;
+  geometry?: BoardShapeGeometry;
+  fill?: BoardPaletteColor | 'none';
+  stroke?: BoardStroke;
+  text?: string;
+  fontSize?: number;
+}
+
+export interface BoardText extends BoardBoxed {
+  type: 'text';
+  rotation?: number;
+  text?: string;
+  fontFamily?: BoardFontFamily;
+  fontSize?: number;
+  bold?: boolean;
+  italic?: boolean;
+  color?: BoardPaletteColor;
+}
+
+export interface BoardConnector extends BoardObjectBase {
+  type: 'connector';
+  from: BoardEndpoint;
+  to: BoardEndpoint;
+  route?: BoardRoute;
+  /** The route as the shared geometry laid it out; four points for a curved route. */
+  points?: BoardPoint[];
+  startMarker?: BoardMarker;
+  endMarker?: BoardMarker;
+  stroke?: BoardStroke;
+  label?: string;
+}
+
+export interface BoardInk extends BoardBoxed {
+  type: 'ink';
+  points: BoardPoint[];
+  color?: BoardPaletteColor;
+  /** The width of the stroke, from 1 to 32 units. */
+  strokeWidth?: number;
+}
+
+export interface BoardImage extends BoardBoxed {
+  type: 'image';
+  rotation?: number;
+  /** The member the bytes are in, `media/<sha256>.<png|jpg|gif|webp>`. */
+  media: string;
+  altText?: string;
+}
+
+export interface BoardFrame extends BoardBoxed {
+  type: 'frame';
+  title?: string;
+  fill?: BoardPaletteColor | 'none';
+}
+
+export type BoardObject =
+  | BoardNote
+  | BoardShape
+  | BoardText
+  | BoardConnector
+  | BoardInk
+  | BoardImage
+  | BoardFrame;
+
+/** The result of an ended vote; who voted is never kept. */
+export interface BoardVoteSession {
+  id: string;
+  /** RFC 3339. */
+  endedAt: string;
+  endedAutomatically?: boolean;
+  votesPerPerson: number;
+  frameId?: string | null;
+  totals?: { objectId: string; count: number }[];
+}
+
+/** A board's `board.json`. */
+export interface BoardJson {
+  /** `major.minor`; this library writes `1.0`. */
+  formatVersion: string;
+  canvas?: { background?: 'dots' | 'squares' | 'plain' };
+  /** In drawing order, the first at the back; a frame is drawn below every other object. */
+  objects?: BoardObject[];
+  votes?: BoardVoteSession[];
+}
+
+/** An image of a board, under the path its image objects name. */
+export interface BoardMediaFile {
+  path: string;
+  bytes: Uint8Array;
+}
+
+/** A board read from a `.rboard`. */
+export interface ReadBoardResult {
+  board: BoardJson;
+  /** The version the file declared: a later minor is opened read only by an editor. */
+  formatVersion: string;
+  media: BoardMediaFile[];
+}
+
+/** One change a normalising write made. */
+export interface BoardIssue {
+  objectId: string | null;
+  action: 'dropped' | 'adjusted';
+  reason: string;
+}
+
+export interface BoardReport {
+  issues: BoardIssue[];
+}
+
+/** A board written to a `.rboard`. */
+export interface WrittenBoard {
+  bytes: Uint8Array;
+  report: BoardReport;
+}
+
+/** One line of laid out text, in the object's own units before rotation. */
+export interface BoardTextLine {
+  text: string;
+  x: number;
+  /** The top of the line's box. */
+  y: number;
+  baseline: number;
+  width: number;
+}
+
+/** A text broken into lines and set at the size that fits: draw each line where it says. */
+export interface BoardTextLayout {
+  fontFamily: BoardFontFamily;
+  /** The bundled font: Liberation Sans, Liberation Serif or Liberation Mono. */
+  fontName: string;
+  /** A CSS font-family with the bundled font first. */
+  cssFontFamily: string;
+  bold: boolean;
+  italic: boolean;
+  fontSize: number;
+  lineHeight: number;
+  lines: BoardTextLine[];
+  /** The text does not fit even at the smallest step and runs past its area. */
+  overflows: boolean;
+}
+
+/** The constants of the shared geometry and the limits of the format. */
+export interface BoardGeometryConstants {
+  lineHeight: number;
+  notePadding: number;
+  shapePadding: number;
+  fontSizeStep: number;
+  connectorStub: number;
+  connectorLabelFontSize: number;
+  frameTitleFontSize: number;
+  frameTitleGap: number;
+  inkTolerance: number;
+  maxObjects: number;
+  maxFrames: number;
+  maxObjectTextChars: number;
+  maxBoardTextChars: number;
+  maxLabelChars: number;
+  maxAltTextChars: number;
+  maxCoordinate: number;
+  minSide: number;
+  maxSide: number;
+  maxInkPoints: number;
+  maxConnectorPoints: number;
+  minFontSize: number;
+  maxFontSize: number;
+  maxVotesPerPerson: number;
+  maxImageBytes: number;
+  maxImages: number;
+  maxTotalImageBytes: number;
+  maxFileBytes: number;
+}
+
+/** The text style a text object is measured in. */
+export interface BoardTextStyle {
+  fontFamily?: BoardFontFamily;
+  bold?: boolean;
+  italic?: boolean;
+  fontSize?: number;
+}
+
+/** How `renderBoard` draws a board. */
+export interface BoardRenderOptions {
+  /** The whole board on one page (default), one frame, or every frame on a page of its own. */
+  scope?: 'board' | 'frame' | 'framesAsPages';
+  /** The frame of the `frame` scope. */
+  frameId?: string;
+  /** Default true. */
+  pdf?: boolean;
+  /** A PNG of each page. Default false. */
+  png?: boolean;
+  /** An SVG of each page, text drawn as outlines. Default false. */
+  svg?: boolean;
+  /** PNG pixels per board unit, default 2, lowered so no side passes 8,192 pixels. */
+  pixelsPerUnit?: number;
+}
+
+/** A board drawn by `renderBoard`. */
+export interface RenderedBoard {
+  pageCount: number;
+  pdf: Uint8Array | null;
+  png: Uint8Array[];
+  svg: string[];
+}
+
+/** The board calls, the same in the backend and the frontend package. */
+export interface BoardApi {
+  /** A `.rboard` read strictly: `INVALID_BOARD`, `UNSUPPORTED_VERSION`, `TOO_LARGE`. */
+  readBoard(bytes: DocumentBytes, limits?: Limits): ReadBoardResult;
+  /** A `.rboard` written from a live room's board, normalised, with what was changed. */
+  writeBoard(board: BoardJson, media?: BoardMediaFile[]): WrittenBoard;
+  /** A live room's board normalised as a write would, its images left aside. */
+  normaliseBoard(board: BoardJson): { board: BoardJson; report: BoardReport };
+  /** The text of a board in reading order, one entry per object. */
+  boardText(board: BoardJson): string[];
+  /** The text of a note, shape or text object laid out; null for other objects. */
+  layoutBoardText(object: BoardObject): BoardTextLayout | null;
+  /** A connector's route from the objects its ends name; null when one is missing. */
+  routeBoardConnector(connector: BoardConnector, ends: BoardObject[]): BoardPoint[] | null;
+  /** Every connector of a board routed again, and the ids of those that changed. */
+  rerouteBoard(board: BoardJson): { board: BoardJson; changed: string[] };
+  /** Where an anchor of an object lies on the board; null for an object without bounds. */
+  boardAnchorPoint(object: BoardObject, anchor: BoardAnchor): BoardPoint | null;
+  /** The side anchor nearest to a point: where a dropped connector end snaps. */
+  nearestBoardAnchor(object: BoardObject, point: BoardPoint): BoardAnchor;
+  /** A freehand stroke simplified to at most 2,000 points. */
+  simplifyBoardStroke(points: BoardPoint[], tolerance?: number): BoardPoint[];
+  /** The bounds of a stroke drawn with a line `width` wide; null for no point. */
+  boardStrokeBounds(points: BoardPoint[], width: number): BoardBounds | null;
+  /** How tall a text object `width` wide must be to hold its text unshrunk. */
+  boardTextHeight(text: string, style: BoardTextStyle, width: number): number;
+  /** The box an object covers, rotation, route, label and title included. */
+  boardObjectExtent(object: BoardObject): BoardBounds | null;
+  /** The box every object of a board covers; null for an empty board. */
+  boardExtent(board: BoardJson): BoardBounds | null;
+  /** The constants of the shared geometry and the format's limits. */
+  boardGeometry(): BoardGeometryConstants;
+}

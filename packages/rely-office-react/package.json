@@ -38,9 +38,15 @@
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
-      "runtime": ["./dist/runtime/index.d.ts"],
-      "collab": ["./dist/collab/index.d.ts"],
-      "collab-editor": ["./dist/collab/document-extensions.d.ts"]
+      "runtime": [
+        "./dist/runtime/index.d.ts"
+      ],
+      "collab": [
+        "./dist/collab/index.d.ts"
+      ],
+      "collab-editor": [
+        "./dist/collab/document-extensions.d.ts"
+      ]
     }
   },
   "exports": {
@@ -97,17 +103,39 @@
     "react-dom": ">=18"
   },
   "peerDependenciesMeta": {
-    "@tiptap/core": { "optional": true },
-    "@tiptap/extension-collaboration": { "optional": true },
-    "@tiptap/extension-collaboration-caret": { "optional": true },
-    "@tiptap/extension-image": { "optional": true },
-    "@tiptap/extension-table": { "optional": true },
-    "@tiptap/pm": { "optional": true },
-    "@tiptap/react": { "optional": true },
-    "@tiptap/starter-kit": { "optional": true },
-    "@tiptap/y-tiptap": { "optional": true },
-    "react": { "optional": true },
-    "react-dom": { "optional": true }
+    "@tiptap/core": {
+      "optional": true
+    },
+    "@tiptap/extension-collaboration": {
+      "optional": true
+    },
+    "@tiptap/extension-collaboration-caret": {
+      "optional": true
+    },
+    "@tiptap/extension-image": {
+      "optional": true
+    },
+    "@tiptap/extension-table": {
+      "optional": true
+    },
+    "@tiptap/pm": {
+      "optional": true
+    },
+    "@tiptap/react": {
+      "optional": true
+    },
+    "@tiptap/starter-kit": {
+      "optional": true
+    },
+    "@tiptap/y-tiptap": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=18"
@@ -128,6 +156,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.5.2",
+    "ajv": "^8.17.1",
     "jsdom": "^27.4.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",

@@ -28,7 +28,13 @@ every object type, anchor, route, frames, an image and ended votes. A test check
 corpus board is valid, routed as the geometry routes it and written back unchanged, and that the
 schema's limits and palette are the library's.
 
-The WebAssembly and Node bindings and the renderer do not cover boards yet.
+Both npm packages carry the same board calls (`BoardApi` in `model.d.ts`): `readBoard`,
+`writeBoard`, `normaliseBoard`, `boardText`, and the geometry (`layoutBoardText`,
+`routeBoardConnector`, `rerouteBoard`, `boardAnchorPoint`, `nearestBoardAnchor`,
+`simplifyBoardStroke`, `boardStrokeBounds`, `boardTextHeight`, `boardObjectExtent`, `boardExtent`,
+`boardGeometry`). The backend package also draws a board with `renderBoard`, and `render` previews
+a `.rboard` like any document. A board crosses as its `board.json`, an object as the JSON of one
+object of it, images as bytes under the paths the board names them by.
 
 ## Container
 
@@ -277,6 +283,34 @@ neighbours (Ramer-Douglas-Peucker), and doubles the tolerance until at most 2,00
 label and a frame's title included; `objects_extent` is the box of many, for fitting the view and
 for an export. `frame_at` names the frontmost frame holding a point, where an object whose centre
 is dropped there belongs.
+
+## Drawing
+
+`render_board` in `rely-office-render` (`renderBoard` in the backend package) draws a board to
+PDF, PNG and SVG from the JSON a live room holds, normalised first, or from a file read with
+`read_board`:
+
+| Scope | Pages |
+| --- | --- |
+| `board` (default) | One page fitted to every object |
+| `frame` | One page fitted to the frame, its members and the connectors whose ends are on them |
+| `framesAsPages` | One page per frame, in reading order; the whole board when it has none |
+
+- A page shows its objects with 40 units of margin, on white. 1 unit is 0.75 pt; a page longer
+  than 14,400 pt on a side is scaled down to fit, the limit of common PDF readers.
+- A PNG has 2 pixels per unit by default, lowered so no side passes 8,192 pixels.
+- An SVG draws text as outlines, so it shows the same without the fonts.
+- Frames are drawn first: a 1-unit outline in `#C9CED6`, rounded by 4 units, filled with their
+  palette colour at 30% opacity (white with no fill), their title above them.
+- A note is its palette colour with corners rounded by 2 units; a shape its outline (a rounded
+  rectangle's corner is 15% of its shorter side, at most 24 units), filled or not, stroked with
+  its stroke; an image is stretched over its bounds, a missing one drawn as a grey box.
+- Text is drawn line by line where the shared geometry laid it out: the text of a note or a
+  filled shape in the colour the palette gives for text on its colour, of a text object in its
+  own colour, of an unfilled shape, a label and a title in `#1F2328`.
+- A connector is a polyline, or one cubic curve for a curved route; an arrow is a filled triangle
+  `8 + 2 × width` units long along the last piece of the route. Its label sits on a white box.
+- A stroke is a polyline with round caps and joins; a stroke of one point is a dot.
 
 ## Reading order
 
