@@ -20,6 +20,7 @@ workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+rely-office-core = { path = "../rely-office-core", version = "0.14.0" }
 rely-office-render = { path = "../rely-office-render", version = "0.14.0" }
 rely-office-wasm = { path = "../rely-office-wasm" }
 serde = { version = "1.0.228", features = ["derive"] }

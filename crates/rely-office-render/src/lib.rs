@@ -16,6 +16,7 @@
 //! - doc is laid out from its document tree as docx is, ppt drawn slide by slide as pptx is;
 //!   one whose structure cannot be read is set as its text, on A4 ([`Fidelity::Text`]).
 
+mod board;
 mod docx;
 mod fonts;
 mod markup;
@@ -39,6 +40,9 @@ use typst_layout::PagedDocument;
 
 use metrics::FontLines;
 
+pub use board::{
+    BoardScope, FRAME_FILL_OPACITY, FRAME_OUTLINE, MAX_PAGE_POINTS, PAGE_MARGIN, POINTS_PER_UNIT,
+};
 pub use fonts::bundled_font_families;
 
 /// The widest thumbnail made, in pixels.
@@ -240,10 +244,24 @@ fn source_with(
                 fonts: Vec::new(),
             })
         }
-        // A board is no paged document, and this crate does not draw boards yet.
-        DocumentFormat::Unknown | DocumentFormat::Board => {
-            Err(RenderError::UnsupportedFormat(format))
+        // A board is drawn whole on one page fitted to its objects: its preview.
+        DocumentFormat::Board => {
+            let read = rely_office_core::read_board(bytes, limits)?;
+            let (source, files) = board::board_source(
+                &read.board,
+                if with_images { &read.media } else { &[] },
+                &BoardScope::Board,
+            );
+            Ok(TypstSource {
+                format,
+                fidelity: Fidelity::Layout,
+                source,
+                files,
+                truncated: false,
+                fonts: Vec::new(),
+            })
         }
+        DocumentFormat::Unknown => Err(RenderError::UnsupportedFormat(format)),
     }
 }
 
@@ -280,6 +298,46 @@ fn text_only(
         truncated: extracted.truncated,
         fonts: Vec::new(),
     })
+}
+
+/// The longest side of a board's PNG, in pixels: the scale is lowered to fit.
+pub const MAX_BOARD_PNG_PIXELS: u32 = 8_192;
+
+/// What to draw a board as.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoardRenderRequest {
+    pub scope: BoardScope,
+    pub pdf: bool,
+    /// A PNG of each page.
+    pub png: bool,
+    /// An SVG of each page, its text drawn as outlines.
+    pub svg: bool,
+    /// Pixels of a PNG per board unit, lowered so no side passes [`MAX_BOARD_PNG_PIXELS`].
+    pub pixels_per_unit: f64,
+}
+
+impl Default for BoardRenderRequest {
+    /// The whole board as a PDF; a PNG at two pixels per unit when asked for.
+    fn default() -> Self {
+        Self {
+            scope: BoardScope::Board,
+            pdf: true,
+            png: false,
+            svg: false,
+            pixels_per_unit: 2.0,
+        }
+    }
+}
+
+/// A board drawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedBoard {
+    pub page_count: usize,
+    pub pdf: Option<Vec<u8>>,
+    /// PNG bytes, one per page.
+    pub png: Vec<Vec<u8>>,
+    /// SVG documents, one per page.
+    pub svg: Vec<String>,
 }
 
 /// Typesets documents with a fixed set of fonts; build it once and reuse it, since reading the
@@ -351,6 +409,83 @@ impl Renderer {
         limits: &Limits,
     ) -> Result<TypstSource, RenderError> {
         source_with(bytes, file_name, limits, true, &self.lines)
+    }
+
+    /// Draw a board, from the JSON a live room holds or a file read with `read_board`, with its
+    /// images under the paths its image objects name.
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError::Office`] with `INVALID_BOARD` for a frame scope naming no frame;
+    /// [`RenderError::Typeset`] and [`RenderError::Export`] as for a document.
+    pub fn render_board(
+        &self,
+        board: &rely_office_core::board::Board,
+        media: &[rely_office_core::BoardMedia],
+        request: &BoardRenderRequest,
+    ) -> Result<RenderedBoard, RenderError> {
+        if let BoardScope::Frame(id) = &request.scope {
+            let found = board.objects.iter().any(|object| {
+                &object.id == id
+                    && matches!(
+                        object.kind,
+                        rely_office_core::board::ObjectKind::Frame { .. }
+                    )
+            });
+            if !found {
+                return Err(RenderError::Office(OfficeError::InvalidBoard(format!(
+                    "no frame {id}"
+                ))));
+            }
+        }
+        let (source, files) = board::board_source(board, media, &request.scope);
+        let world =
+            world::OfficeWorld::new(&self.library, &self.book, &self.fonts, &source, &files);
+        let document = compile::<PagedDocument>(&world)
+            .output
+            .map_err(|errors| RenderError::Typeset(describe(&errors)));
+        comemo::evict(0);
+        let document = document?;
+        let pdf = if request.pdf {
+            Some(
+                typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())
+                    .map_err(|errors| RenderError::Export(describe(&errors)))?,
+            )
+        } else {
+            None
+        };
+        let pages = document.pages();
+        let png = if request.png {
+            pages
+                .iter()
+                .map(|page| {
+                    let longest = page.frame.width().to_pt().max(page.frame.height().to_pt());
+                    let wanted = request.pixels_per_unit.clamp(0.1, 8.0) / POINTS_PER_UNIT;
+                    let fitting = f64::from(MAX_BOARD_PNG_PIXELS) / longest.max(1.0);
+                    page_png(page, wanted.min(fitting))
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
+        let svg = if request.svg {
+            let options = typst_svg::SvgOptions {
+                render_bleed: false,
+                pretty: false,
+            };
+            pages
+                .iter()
+                .map(|page| typst_svg::svg(page, &options))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(RenderedBoard {
+            page_count: pages.len(),
+            pdf,
+            png,
+            svg,
+        })
     }
 
     /// Typeset Typst source written by [`typst_source`].

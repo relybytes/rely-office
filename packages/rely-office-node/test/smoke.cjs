@@ -647,6 +647,99 @@ test('fills, sorts, filters and freezes a sheet, and keeps the filter and the pa
   }
 });
 
+test('reads, writes, normalises and lays out a board', () => {
+  const corpus = path.join(__dirname, '..', '..', '..', 'corpus', 'boards');
+  const board = JSON.parse(fs.readFileSync(path.join(corpus, 'every-object.board.json'), 'utf8'));
+  const media = fs.readdirSync(path.join(corpus, 'media')).map((name) => ({
+    path: `media/${name}`,
+    bytes: new Uint8Array(fs.readFileSync(path.join(corpus, 'media', name))),
+  }));
+
+  const written = office.writeBoard(board, media);
+  assert.deepEqual(written.report.issues, []);
+  assert.equal(office.detectFormat(written.bytes), 'rboard');
+  const read = office.readBoard(written.bytes);
+  assert.equal(read.formatVersion, '1.0');
+  assert.equal(read.board.objects.length, board.objects.length);
+  assert.equal(read.media.length, 1);
+  assert.deepEqual(read.media[0].bytes, media[0].bytes);
+  // A board written again from what was read is the same file.
+  assert.deepEqual(office.writeBoard(read.board, read.media).bytes, written.bytes);
+  assert.ok(office.extractText(written.bytes).text.includes('Newsletter mensile'));
+  assert.ok(office.boardText(board).includes('Idee'));
+
+  // A room's board is normalised and the changes reported.
+  const room = {
+    formatVersion: '1.0',
+    objects: [
+      { id: 'n1', type: 'note', x: 0, y: 0, width: 100, height: 100, color: '#ff0000', text: 'a\u0007b' },
+      { id: 'bad id!', type: 'note', x: 0, y: 0, width: 100, height: 100 },
+    ],
+  };
+  const normalised = office.normaliseBoard(room);
+  assert.equal(normalised.board.objects.length, 1);
+  assert.equal(normalised.board.objects[0].color, 'yellow');
+  assert.equal(normalised.board.objects[0].text, 'ab');
+  assert.deepEqual(
+    normalised.report.issues.map((issue) => issue.action).sort(),
+    ['adjusted', 'adjusted', 'dropped'],
+  );
+  const { report } = office.writeBoard(room);
+  assert.equal(report.issues.length, 3);
+
+  assert.throws(() => office.readBoard(new Uint8Array([1, 2, 3])), { name: 'RelyOfficeError' });
+  assert.throws(() => office.writeBoard({ formatVersion: '2.0' }), { code: 'UNSUPPORTED_VERSION' });
+
+  // The shared geometry.
+  const note = board.objects.find((object) => object.id === 'n3');
+  const layout = office.layoutBoardText(note);
+  assert.equal(layout.fontName, 'Liberation Sans');
+  assert.ok(layout.fontSize < 24 && layout.lines.length > 1 && !layout.overflows);
+  assert.equal(office.layoutBoardText(board.objects.find((object) => object.type === 'frame')), null);
+
+  const a = { id: 'a', type: 'note', x: 0, y: 0, width: 100, height: 100 };
+  const b = { id: 'b', type: 'note', x: 300, y: 200, width: 100, height: 100 };
+  const connector = {
+    id: 'c',
+    type: 'connector',
+    from: { objectId: 'a', anchor: 'right' },
+    to: { objectId: 'b', anchor: 'left' },
+    route: 'straight',
+  };
+  assert.deepEqual(office.routeBoardConnector(connector, [a, b]), [[100, 50], [300, 250]]);
+  assert.equal(office.routeBoardConnector(connector, [a]), null);
+  const rerouted = office.rerouteBoard({ formatVersion: '1.0', objects: [a, b, connector] });
+  assert.deepEqual(rerouted.changed, ['c']);
+  assert.deepEqual(office.boardAnchorPoint(a, 'bottom'), [50, 100]);
+  assert.equal(office.nearestBoardAnchor(a, [130, 40]), 'right');
+
+  const line = Array.from({ length: 50 }, (_, step) => [step, 0]);
+  assert.deepEqual(office.simplifyBoardStroke(line), [[0, 0], [49, 0]]);
+  assert.deepEqual(office.boardStrokeBounds([[0, 0], [10, 10]], 2), { x: -1, y: -1, width: 12, height: 12 });
+  assert.equal(office.boardTextHeight('a\nb', { fontSize: 20 }, 300), 50);
+  assert.deepEqual(office.boardObjectExtent(a), { x: 0, y: 0, width: 100, height: 100 });
+  const extent = office.boardExtent(board);
+  assert.ok(extent.width >= 2000);
+  assert.equal(office.boardExtent({ formatVersion: '1.0' }), null);
+  assert.equal(office.boardGeometry().maxObjects, 5000);
+  assert.ok(Object.isFrozen(office.boardGeometry()));
+
+  const drawn = office.renderBoard(board, media, { png: true, svg: true });
+  assert.equal(drawn.pageCount, 1);
+  assert.equal(Buffer.from(drawn.pdf.subarray(0, 4)).toString(), '%PDF');
+  assert.equal(drawn.png.length, 1);
+  assert.ok(drawn.svg[0].includes('<svg'));
+  const frames = office.renderBoard(board, media, { scope: 'framesAsPages' });
+  assert.equal(frames.pageCount, 2);
+  assert.equal(office.renderBoard(board, media, { scope: 'frame', frameId: 'f2', pdf: false }).pdf, null);
+  assert.throws(() => office.renderBoard(board, media, { scope: 'frame' }), { code: 'INVALID_OPTIONS' });
+  assert.throws(() => office.renderBoard(board, [], { scope: 'frame', frameId: 'n1' }), { code: 'INVALID_BOARD' });
+  // A .rboard previews like any document.
+  const preview = office.render(written.bytes, 'board.rboard', { thumbnailWidth: 200 });
+  assert.equal(preview.format, 'rboard');
+  assert.ok(preview.thumbnail);
+});
+
 test('survives many calls without leaking handles', () => {
   for (let round = 0; round < 200; round += 1) {
     office.readDocumentTree(docx);

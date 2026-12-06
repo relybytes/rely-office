@@ -9,7 +9,8 @@
 //! and a failure throws an `Error` whose message starts with its stable code.
 
 use rely_office_render::{
-    Fidelity, PageImages, RenderError, RenderRequest, Rendered, Renderer, render_limits,
+    BoardRenderRequest, BoardScope, Fidelity, PageImages, RenderError, RenderRequest, Rendered,
+    RenderedBoard, Renderer, render_limits,
 };
 use rely_office_wasm::{Failure, parse_limits_over};
 use serde::{Deserialize, Serialize};
@@ -93,11 +94,71 @@ pub fn render_request(
 
 /// A renderer for JavaScript: fonts are added one file at a time, and the typesetter is set up
 /// on the first render after the last font.
+/// How a board is drawn: `{ scope: "board" | "frame" | "framesAsPages", frameId, pdf, png, svg,
+/// pixelsPerUnit }`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BoardRenderOptions {
+    scope: Option<String>,
+    frame_id: Option<String>,
+    pdf: Option<bool>,
+    png: Option<bool>,
+    svg: Option<bool>,
+    pixels_per_unit: Option<f64>,
+}
+
+fn invalid_options(message: String) -> Failure {
+    Failure {
+        code: "INVALID_OPTIONS",
+        message,
+    }
+}
+
+/// The request of a board render from its options JSON.
+///
+/// # Errors
+///
+/// `INVALID_OPTIONS` for options it cannot read, or a frame scope without a frame.
+pub fn board_render_request(options_json: Option<&str>) -> Result<BoardRenderRequest, Failure> {
+    let options: BoardRenderOptions =
+        match options_json.map(str::trim).filter(|json| !json.is_empty()) {
+            Some(json) => serde_json::from_str::<Option<BoardRenderOptions>>(json)
+                .map_err(|error| invalid_options(format!("invalid board render options: {error}")))?
+                .unwrap_or_default(),
+            None => BoardRenderOptions::default(),
+        };
+    let scope = match (options.scope.as_deref(), options.frame_id) {
+        (None | Some("board"), _) => BoardScope::Board,
+        (Some("framesAsPages"), _) => BoardScope::FramesAsPages,
+        (Some("frame"), Some(id)) => BoardScope::Frame(id),
+        (Some("frame"), None) => {
+            return Err(invalid_options("a frame scope needs frameId".to_owned()));
+        }
+        (Some(other), _) => {
+            return Err(invalid_options(format!(
+                "scope is board, frame or framesAsPages, not {other}"
+            )));
+        }
+    };
+    let defaults = BoardRenderRequest::default();
+    Ok(BoardRenderRequest {
+        scope,
+        pdf: options.pdf.unwrap_or(defaults.pdf),
+        png: options.png.unwrap_or(defaults.png),
+        svg: options.svg.unwrap_or(defaults.svg),
+        pixels_per_unit: options
+            .pixels_per_unit
+            .filter(|value| value.is_finite())
+            .unwrap_or(defaults.pixels_per_unit),
+    })
+}
+
 #[wasm_bindgen(js_name = Renderer)]
 #[derive(Default)]
 pub struct RendererHandle {
     font_files: Vec<Vec<u8>>,
     renderer: Option<Renderer>,
+    board_media: Vec<rely_office_core::BoardMedia>,
 }
 
 #[wasm_bindgen(js_class = Renderer)]
@@ -116,6 +177,32 @@ impl RendererHandle {
     }
 
     /// How many font faces the renderer holds once set up.
+    /// Add an image of the next board drawn, under the path its image objects name.
+    #[wasm_bindgen(js_name = addBoardMedia)]
+    pub fn add_board_media(&mut self, path: String, bytes: Vec<u8>) {
+        self.board_media
+            .push(rely_office_core::BoardMedia { path, bytes });
+    }
+
+    /// Draw a board from its `board.json`; the images added with `addBoardMedia` go with it.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = renderBoard)]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen hands an optional string over owned; it has no Option<&str>"
+    )]
+    pub fn render_board(
+        &mut self,
+        board_json: &str,
+        options_json: Option<String>,
+    ) -> Result<RenderedBoardHandle, JsError> {
+        self.render_board_json(board_json, options_json.as_deref())
+            .map_err(|failure| JsError::new(&failure.error_message()))
+    }
+
     #[wasm_bindgen(js_name = fontCount)]
     pub fn font_count(&mut self) -> usize {
         self.renderer().font_count()
@@ -149,6 +236,26 @@ impl RendererHandle {
 }
 
 impl RendererHandle {
+    /// Draw a live room's board, normalised first, with the images added since the last board.
+    ///
+    /// # Errors
+    ///
+    /// `INVALID_BOARD`, `UNSUPPORTED_VERSION`, `INVALID_OPTIONS`, or a failure to typeset.
+    pub fn render_board_json(
+        &mut self,
+        board_json: &str,
+        options_json: Option<&str>,
+    ) -> Result<RenderedBoardHandle, Failure> {
+        let media = std::mem::take(&mut self.board_media);
+        let request = board_render_request(options_json)?;
+        let (board, _) = rely_office_core::board::normalise_board(board_json.as_bytes())?;
+        let rendered = self
+            .renderer()
+            .render_board(&board, &media, &request)
+            .map_err(render_failure)?;
+        Ok(RenderedBoardHandle::new(rendered))
+    }
+
     fn renderer(&mut self) -> &Renderer {
         self.renderer
             .get_or_insert_with(|| Renderer::new(self.font_files.iter().cloned()))
@@ -239,6 +346,67 @@ impl RenderedHandle {
             .get_mut(index)
             .map(std::mem::take)
             .filter(|image| !image.is_empty())
+    }
+}
+
+/// A board drawn, its outputs kept here until they are taken.
+#[wasm_bindgen]
+pub struct RenderedBoardHandle {
+    json: String,
+    pdf: Option<Vec<u8>>,
+    png: Vec<Vec<u8>>,
+    svg: Vec<String>,
+}
+
+impl RenderedBoardHandle {
+    fn new(rendered: RenderedBoard) -> Self {
+        let json = serde_json::json!({
+            "pageCount": rendered.page_count,
+            "hasPdf": rendered.pdf.is_some(),
+            "pngCount": rendered.png.len(),
+            "svgCount": rendered.svg.len(),
+        })
+        .to_string();
+        Self {
+            json,
+            pdf: rendered.pdf,
+            png: rendered.png,
+            svg: rendered.svg,
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl RenderedBoardHandle {
+    /// `{ pageCount, hasPdf, pngCount, svgCount }`.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn json(&self) -> String {
+        self.json.clone()
+    }
+
+    /// The PDF, moved out of the handle.
+    #[wasm_bindgen(js_name = takePdf)]
+    pub fn take_pdf(&mut self) -> Option<Vec<u8>> {
+        self.pdf.take()
+    }
+
+    /// The PNG of page `index`, moved out of the handle.
+    #[wasm_bindgen(js_name = takePng)]
+    pub fn take_png(&mut self, index: usize) -> Option<Vec<u8>> {
+        self.png
+            .get_mut(index)
+            .map(std::mem::take)
+            .filter(|image| !image.is_empty())
+    }
+
+    /// The SVG of page `index`, moved out of the handle.
+    #[wasm_bindgen(js_name = takeSvg)]
+    pub fn take_svg(&mut self, index: usize) -> Option<String> {
+        self.svg
+            .get_mut(index)
+            .map(std::mem::take)
+            .filter(|svg| !svg.is_empty())
     }
 }
 

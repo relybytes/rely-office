@@ -14,6 +14,7 @@ WebAssembly included.
 | xlsx, ods | `layout` | every sheet with its print settings and its cells' formats: orientation, margins, column widths and row heights, hidden rows and columns, header and footer, grid lines, number formats, fonts, fills, borders, alignment and wrapping, merged cells, conditional formats (fills, fonts, data bars, icon sets); its pictures and charts over the cells they are anchored in |
 | xls, csv, tsv | `layout` | the sheets with Excel's print defaults (portrait A4, 0.7 and 0.75 inch margins, 8.43 character columns, no grid) |
 | pptx, odp, ppt | `layout` | one page per slide at the slide's size: background, the shapes of the master and layout behind the slide's own, placeholders placed and styled as their layout and master say, text frames, every `DrawingML` preset shape, custom and free-form outlines, lines, groups, rotations, solid, gradient and picture fills, tables, pictures, charts and SmartArt |
+| rboard | `layout` | the whole board on one page fitted to its objects, as [the board format](board-format.md#drawing) describes; `render_board` also draws one frame, or every frame on a page of its own, to PDF, PNG and SVG |
 | doc, ppt that cannot be read | `text` | the extracted text, one paragraph per line, on A4 |
 
 `Rendered::fidelity` says which of the two a render had, so a viewer can tell a laid-out preview
@@ -161,6 +162,16 @@ each shape gives its frame (mapped through the groups it is in), its type, which
 vertex can name, its fill, line, rotation, picture and text. Text is styled by its paragraph and
 character runs over the master's text styles, and colours that name the scheme take the slide's or
 the master's.
+
+## How a board is drawn
+
+A board (`board.rs`) is written out as Typst source page by page: frames first, then every other
+object in the board's order, each placed in board units scaled to points (0.75 pt a unit). Text is
+never wrapped by Typst: every line is placed at its baseline where the shared geometry of the core
+laid it out (`board::geometry`), in the bundled Liberation fonts with kerning and ligatures off, so
+the page breaks lines where the editor breaks them. Text enters the source only as string
+literals. [board-format.md](board-format.md#drawing) gives the scopes, page and PNG limits and
+colours.
 
 ## How a metafile is drawn
 

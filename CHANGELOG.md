@@ -11,14 +11,21 @@ below 1.0, a minor version may change the API.
   specified in `docs/board-format.md`: `read_board` reads a board strictly, `write_board` writes
   one from a live room's JSON and reports what it dropped or adjusted, `detect_format` recognises
   it as `DocumentFormat::Board`, and `extract_text` gives its text in reading order. New error
-  codes `INVALID_BOARD` and `UNSUPPORTED_VERSION`; a new `board` fuzz target. The renderer refuses
-  a board as an unsupported format for now.
+  codes `INVALID_BOARD` and `UNSUPPORTED_VERSION`; a new `board` fuzz target.
 - The JSON Schema of a board's `board.json` (`schemas/board-1.schema.json`) and a board corpus
   (`corpus/boards`) checked against the library.
 - The shared geometry of boards, `board::geometry`: anchors, straight, elbow and curved connector
   routes, text broken and fitted with the bundled Liberation fonts' widths, stroke
   simplification and object extents, so the editor, the render and the server's writes compute
   the same shapes. The `board` fuzz target lays out and routes every board it writes.
+- Boards in both npm packages: `readBoard`, `writeBoard`, `normaliseBoard`, `boardText` and the
+  shared geometry (`layoutBoardText`, `routeBoardConnector`, `rerouteBoard`, `boardAnchorPoint`,
+  `nearestBoardAnchor`, `simplifyBoardStroke`, `boardStrokeBounds`, `boardTextHeight`,
+  `boardObjectExtent`, `boardExtent`, `boardGeometry`), typed in `model.d.ts`; `normalise_board`
+  in the core.
+- Boards drawn to PDF, PNG and SVG: `render_board` in `rely-office-render` and `renderBoard` in
+  the backend package, for the whole board, one frame, or every frame on a page of its own; `render`
+  previews a `.rboard` as one page fitted to its objects.
 
 ### Changed
 

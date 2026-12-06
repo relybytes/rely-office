@@ -176,8 +176,9 @@ autosave, and where an inserted image goes, all through the components' props.
     search, the `board` fuzz target ([board-format.md](board-format.md));
   - done: the JSON Schema of `board.json`, the board corpus, and the shared geometry (anchors,
     connector routing, text breaking and fitting, stroke simplification);
-  - next: the WebAssembly and Node calls (`readBoard`, `writeBoard`, the geometry), drawing a
-    board to PDF, PNG and SVG, then `WhiteboardEditor` and its `SharedBoard` binding.
+  - done: the WebAssembly and Node calls (`readBoard`, `writeBoard`, the geometry) in both
+    packages, and drawing a board to PDF, PNG and SVG (`renderBoard`, and `.rboard` previews);
+  - next: `WhiteboardEditor` and its `SharedBoard` binding.
 - A real Word 6 or 95 sample in the tests, beside the synthetic ones: LibreOffice still reads the
   format but no longer writes it, so one has to come from Word itself.
 - A doc whose fonts Word compressed with MicroType Express, to check the decoder against Word's

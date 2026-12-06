@@ -178,6 +178,24 @@ class, PowerPoint's preset number, its trigger, delay and duration). A shape dra
 layout or the master is resolved onto the slide and marked `inherited`. A pptx, an odp or a ppt
 reads the same way; `writePptx` writes a pptx and `writeOdp` an odp.
 
+## Boards
+
+A Rely Board (`.rboard`) is a whiteboard file, specified in `docs/board-format.md` of the
+repository. A board crosses as its `board.json`, images as bytes.
+
+```js
+const { board, media } = office.readBoard(readFileSync('idee.rboard'));   // strict
+const { bytes, report } = office.writeBoard(board, media);              // normalised
+report.issues;                       // [{ objectId, action: 'dropped' | 'adjusted', reason }]
+office.layoutBoardText(board.objects[0]);   // lines, positions and the fitted font size
+const { pdf, png } = office.renderBoard(board, media, { scope: 'framesAsPages', png: true });
+```
+
+`normaliseBoard` cleans what a live room holds without writing a file, `boardText` gives its text
+in reading order, and the geometry calls (`routeBoardConnector`, `rerouteBoard`,
+`nearestBoardAnchor`, `simplifyBoardStroke`, `boardExtent` and the rest) are the ones the editor
+uses, so the server lays a board out as the browser does.
+
 ## Spreadsheets
 
 ```js

@@ -212,6 +212,28 @@ function render(bytes, fileName, options) {
   }
 }
 
+function renderBoard(board, media, options) {
+  const typesetter = renderer();
+  for (const item of media ?? []) {
+    typesetter.addBoardMedia(String(item.path), toBytes(item.bytes));
+  }
+  const handle = call(() => typesetter.renderBoard(JSON.stringify(board), JSON.stringify(options ?? {})));
+  try {
+    const summary = JSON.parse(handle.json);
+    const png = [];
+    for (let index = 0; index < summary.pngCount; index += 1) {
+      png.push(handle.takePng(index));
+    }
+    const svg = [];
+    for (let index = 0; index < summary.svgCount; index += 1) {
+      svg.push(handle.takeSvg(index));
+    }
+    return { pageCount: summary.pageCount, pdf: handle.takePdf() ?? null, png, svg };
+  } finally {
+    handle.free();
+  }
+}
+
 function writeDocx(tree) {
   return withTreeWriter(tree, (writer, json) => writer.write(json), true);
 }
@@ -708,6 +730,116 @@ function openSheet(bytes, fileName, options) {
   );
 }
 
+// Boards (docs/board-format.md): the board crosses as its board.json text, images as bytes.
+
+function readBoard(bytes, limits) {
+  const handle = call(() => wasm.readBoardHandle(toBytes(bytes), toLimitsJson(limits)));
+  try {
+    const parsed = JSON.parse(handle.json);
+    const media = parsed.media.map((item) => ({
+      path: item.path,
+      bytes: handle.takeMediaBytes(item.index) ?? new Uint8Array(),
+    }));
+    return { board: parsed.board, formatVersion: parsed.formatVersion, media };
+  } finally {
+    handle.free();
+  }
+}
+
+function writeBoard(board, media) {
+  const writer = new wasm.BoardWriter();
+  try {
+    for (const item of media ?? []) {
+      writer.addMedia(String(item.path), toBytes(item.bytes));
+    }
+    const bytes = call(() => writer.write(JSON.stringify(board)));
+    return { bytes, report: JSON.parse(writer.report) };
+  } finally {
+    writer.free();
+  }
+}
+
+function normaliseBoard(board) {
+  return JSON.parse(call(() => wasm.normaliseBoardJson(JSON.stringify(board))));
+}
+
+function boardText(board) {
+  return JSON.parse(call(() => wasm.boardTextJson(JSON.stringify(board))));
+}
+
+function layoutBoardText(object) {
+  return JSON.parse(call(() => wasm.layoutBoardObjectText(JSON.stringify(object))));
+}
+
+function routeBoardConnector(connector, ends) {
+  return JSON.parse(
+    call(() => wasm.routeBoardConnector(JSON.stringify(connector), JSON.stringify(ends ?? []))),
+  );
+}
+
+function rerouteBoard(board) {
+  return JSON.parse(call(() => wasm.rerouteBoardJson(JSON.stringify(board))));
+}
+
+function boardAnchorPoint(object, anchor) {
+  return JSON.parse(call(() => wasm.boardAnchorPoint(JSON.stringify(object), String(anchor))));
+}
+
+function nearestBoardAnchor(object, point) {
+  return call(() => wasm.nearestBoardAnchor(JSON.stringify(object), point[0], point[1]));
+}
+
+function flatten(points) {
+  const flat = new Float64Array(points.length * 2);
+  points.forEach((point, index) => {
+    flat[index * 2] = point[0];
+    flat[index * 2 + 1] = point[1];
+  });
+  return flat;
+}
+
+function simplifyBoardStroke(points, tolerance) {
+  const flat = wasm.simplifyBoardStroke(
+    flatten(points),
+    tolerance ?? boardGeometry().inkTolerance,
+  );
+  const simplified = [];
+  for (let index = 0; index + 1 < flat.length; index += 2) {
+    simplified.push([flat[index], flat[index + 1]]);
+  }
+  return simplified;
+}
+
+function boardStrokeBounds(points, width) {
+  return JSON.parse(wasm.boardStrokeBounds(flatten(points), width));
+}
+
+function boardTextHeight(text, style, width) {
+  return wasm.boardTextHeight(
+    String(text),
+    style?.fontFamily ?? 'sans',
+    Boolean(style?.bold),
+    Boolean(style?.italic),
+    style?.fontSize ?? 24,
+    width,
+  );
+}
+
+function boardObjectExtent(object) {
+  return JSON.parse(call(() => wasm.boardObjectExtent(JSON.stringify(object))));
+}
+
+function boardExtent(board) {
+  return JSON.parse(call(() => wasm.boardExtentJson(JSON.stringify(board))));
+}
+
+let geometryConstants;
+
+function boardGeometry() {
+  geometryConstants ??= Object.freeze(JSON.parse(wasm.boardGeometryConstants()));
+  return geometryConstants;
+}
+
 module.exports = {
   RelyOfficeError,
   detectFormat,
@@ -728,5 +860,21 @@ module.exports = {
   writePptx,
   createSheet,
   openSheet,
+  readBoard,
+  writeBoard,
+  normaliseBoard,
+  boardText,
+  layoutBoardText,
+  routeBoardConnector,
+  rerouteBoard,
+  boardAnchorPoint,
+  nearestBoardAnchor,
+  simplifyBoardStroke,
+  boardStrokeBounds,
+  boardTextHeight,
+  boardObjectExtent,
+  boardExtent,
+  boardGeometry,
+  renderBoard,
   version: wasm.version(),
 };

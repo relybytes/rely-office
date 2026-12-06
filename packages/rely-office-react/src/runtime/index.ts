@@ -19,6 +19,24 @@ export {
   writeOdt,
   writePptx,
 } from './documents.js';
+export {
+  boardAnchorPoint,
+  boardExtent,
+  boardGeometry,
+  boardObjectExtent,
+  boardStrokeBounds,
+  boardText,
+  boardTextHeight,
+  boards,
+  layoutBoardText,
+  nearestBoardAnchor,
+  normaliseBoard,
+  readBoard,
+  rerouteBoard,
+  routeBoardConnector,
+  simplifyBoardStroke,
+  writeBoard,
+} from './boards.js';
 export { RelyOfficeError, WorkbookTooLargeToEditError, type WasmSource } from './shared.js';
 export {
   DEFAULT_MAX_EDITABLE_CELLS,
