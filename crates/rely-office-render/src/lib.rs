@@ -240,7 +240,10 @@ fn source_with(
                 fonts: Vec::new(),
             })
         }
-        DocumentFormat::Unknown => Err(RenderError::UnsupportedFormat(format)),
+        // A board is no paged document, and this crate does not draw boards yet.
+        DocumentFormat::Unknown | DocumentFormat::Board => {
+            Err(RenderError::UnsupportedFormat(format))
+        }
     }
 }
 

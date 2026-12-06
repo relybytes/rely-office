@@ -22,6 +22,7 @@ export type DocumentFormat =
   | 'tsv'
   | 'md'
   | 'html'
+  | 'rboard'
   | 'unknown';
 
 /** Bounds applied while reading; a field left out keeps its default. */
@@ -53,6 +54,8 @@ export type ErrorCode =
   | 'UNREADABLE_WORKBOOK'
   | 'UNREADABLE_DOCUMENT'
   | 'ENCRYPTED'
+  | 'INVALID_BOARD'
+  | 'UNSUPPORTED_VERSION'
   | 'INVALID_LIMITS'
   | 'INVALID_OPTIONS'
   | 'TYPESET_FAILED'

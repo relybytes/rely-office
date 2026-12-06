@@ -5,6 +5,20 @@ below 1.0, a minor version may change the API.
 
 ## Unreleased
 
+### Added
+
+- The Rely Board format (`.rboard`, `application/vnd.relybytes.board+zip`) in `rely-office-core`,
+  specified in `docs/board-format.md`: `read_board` reads a board strictly, `write_board` writes
+  one from a live room's JSON and reports what it dropped or adjusted, `detect_format` recognises
+  it as `DocumentFormat::Board`, and `extract_text` gives its text in reading order. New error
+  codes `INVALID_BOARD` and `UNSUPPORTED_VERSION`; a new `board` fuzz target. The renderer refuses
+  a board as an unsupported format for now.
+
+### Changed
+
+- `OfficeError` and `DocumentFormat` have new variants: a caller that matches every variant needs
+  an arm for them.
+
 ### Security
 
 - `calamine` 0.39.0 (RUSTSEC-2026-0628): its `.xls`, `.xlsb` and `.ods` readers could panic or
