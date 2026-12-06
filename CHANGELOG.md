@@ -13,6 +13,12 @@ below 1.0, a minor version may change the API.
   it as `DocumentFormat::Board`, and `extract_text` gives its text in reading order. New error
   codes `INVALID_BOARD` and `UNSUPPORTED_VERSION`; a new `board` fuzz target. The renderer refuses
   a board as an unsupported format for now.
+- The JSON Schema of a board's `board.json` (`schemas/board-1.schema.json`) and a board corpus
+  (`corpus/boards`) checked against the library.
+- The shared geometry of boards, `board::geometry`: anchors, straight, elbow and curved connector
+  routes, text broken and fitted with the bundled Liberation fonts' widths, stroke
+  simplification and object extents, so the editor, the render and the server's writes compute
+  the same shapes. The `board` fuzz target lays out and routes every board it writes.
 
 ### Changed
 

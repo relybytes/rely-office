@@ -1,0 +1,423 @@
+{
+  "canvas": {
+    "background": "dots"
+  },
+  "formatVersion": "1.0",
+  "objects": [
+    {
+      "fill": "none",
+      "height": 800,
+      "id": "f1",
+      "title": "Idee",
+      "type": "frame",
+      "width": 1200,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "fill": "green",
+      "height": 800,
+      "id": "f2",
+      "title": "Da approfondire",
+      "type": "frame",
+      "width": 700,
+      "x": 1300,
+      "y": 0
+    },
+    {
+      "color": "yellow",
+      "fontSize": 24,
+      "frameId": "f1",
+      "height": 200,
+      "id": "n1",
+      "rotation": 0,
+      "text": "Newsletter mensile",
+      "textAlign": "center",
+      "type": "note",
+      "width": 200,
+      "x": 40,
+      "y": 80
+    },
+    {
+      "color": "blue",
+      "fontSize": 28,
+      "frameId": "f1",
+      "height": 200,
+      "id": "n2",
+      "rotation": 0,
+      "text": "Webinar per i clienti\ncon demo dal vivo",
+      "textAlign": "left",
+      "type": "note",
+      "width": 200,
+      "x": 400,
+      "y": 300
+    },
+    {
+      "color": "pink",
+      "fontSize": 24,
+      "frameId": "f1",
+      "height": 240,
+      "id": "n3",
+      "rotation": 12,
+      "text": "Un caso di studio per ogni settore: manifattura, servizi professionali, commercio al dettaglio e pubblica amministrazione, con numeri e citazioni dei clienti.",
+      "textAlign": "center",
+      "type": "note",
+      "width": 240,
+      "x": 800,
+      "y": 80
+    },
+    {
+      "fill": "none",
+      "fontSize": 24,
+      "frameId": "f2",
+      "geometry": "rectangle",
+      "height": 100,
+      "id": "s1",
+      "rotation": 0,
+      "stroke": {
+        "color": "black",
+        "style": "solid",
+        "width": 2
+      },
+      "text": "Budget",
+      "type": "shape",
+      "width": 180,
+      "x": 1340,
+      "y": 60
+    },
+    {
+      "fill": "lightBlue",
+      "fontSize": 24,
+      "frameId": "f2",
+      "geometry": "roundedRectangle",
+      "height": 100,
+      "id": "s2",
+      "rotation": 0,
+      "stroke": {
+        "color": "blue",
+        "style": "solid",
+        "width": 3
+      },
+      "text": "Tempi",
+      "type": "shape",
+      "width": 180,
+      "x": 1580,
+      "y": 60
+    },
+    {
+      "fill": "none",
+      "fontSize": 20,
+      "frameId": "f2",
+      "geometry": "ellipse",
+      "height": 140,
+      "id": "s3",
+      "rotation": 0,
+      "stroke": {
+        "color": "black",
+        "style": "dashed",
+        "width": 2
+      },
+      "text": "Chi se ne occupa?",
+      "type": "shape",
+      "width": 200,
+      "x": 1340,
+      "y": 260
+    },
+    {
+      "fill": "yellow",
+      "fontSize": 24,
+      "frameId": "f2",
+      "geometry": "diamond",
+      "height": 200,
+      "id": "s4",
+      "rotation": 0,
+      "stroke": {
+        "color": "orange",
+        "style": "dotted",
+        "width": 2
+      },
+      "text": "Si parte?",
+      "type": "shape",
+      "width": 200,
+      "x": 1600,
+      "y": 240
+    },
+    {
+      "fill": "purple",
+      "fontSize": 24,
+      "frameId": "f2",
+      "geometry": "triangle",
+      "height": 180,
+      "id": "s5",
+      "rotation": 30,
+      "stroke": {
+        "color": "black",
+        "style": "solid",
+        "width": 2
+      },
+      "text": "Rischi",
+      "type": "shape",
+      "width": 220,
+      "x": 1400,
+      "y": 500
+    },
+    {
+      "bold": true,
+      "color": "black",
+      "fontFamily": "serif",
+      "fontSize": 40,
+      "frameId": "f1",
+      "height": 60,
+      "id": "t1",
+      "italic": true,
+      "rotation": 0,
+      "text": "Campagna d'autunno",
+      "type": "text",
+      "width": 500,
+      "x": 40,
+      "y": 620
+    },
+    {
+      "bold": false,
+      "color": "gray",
+      "fontFamily": "mono",
+      "fontSize": 18,
+      "frameId": "f1",
+      "height": 30,
+      "id": "t2",
+      "italic": false,
+      "rotation": 0,
+      "text": "budget = 12.000 €",
+      "type": "text",
+      "width": 500,
+      "x": 40,
+      "y": 700
+    },
+    {
+      "endMarker": "arrow",
+      "from": {
+        "anchor": "right",
+        "objectId": "n1"
+      },
+      "id": "c1",
+      "label": "",
+      "points": [
+        [
+          240,
+          180
+        ],
+        [
+          320,
+          180
+        ],
+        [
+          320,
+          400
+        ],
+        [
+          400,
+          400
+        ]
+      ],
+      "route": "elbow",
+      "startMarker": "none",
+      "stroke": {
+        "color": "black",
+        "style": "solid",
+        "width": 2
+      },
+      "to": {
+        "anchor": "left",
+        "objectId": "n2"
+      },
+      "type": "connector"
+    },
+    {
+      "endMarker": "arrow",
+      "from": {
+        "anchor": "bottom",
+        "objectId": "n2"
+      },
+      "id": "c2",
+      "label": "dopo l'estate",
+      "points": [
+        [
+          500,
+          500
+        ],
+        [
+          500,
+          600
+        ]
+      ],
+      "route": "straight",
+      "startMarker": "none",
+      "stroke": {
+        "color": "blue",
+        "style": "dashed",
+        "width": 2
+      },
+      "to": {
+        "point": [
+          500,
+          600
+        ]
+      },
+      "type": "connector"
+    },
+    {
+      "endMarker": "arrow",
+      "from": {
+        "anchor": "center",
+        "objectId": "s1"
+      },
+      "id": "c3",
+      "label": "",
+      "points": [
+        [
+          1432.27,
+          160
+        ],
+        [
+          1433.79,
+          193.33
+        ],
+        [
+          1435.3,
+          226.67
+        ],
+        [
+          1436.82,
+          260
+        ]
+      ],
+      "route": "curved",
+      "startMarker": "arrow",
+      "stroke": {
+        "color": "black",
+        "style": "solid",
+        "width": 2
+      },
+      "to": {
+        "anchor": "center",
+        "objectId": "s3"
+      },
+      "type": "connector"
+    },
+    {
+      "endMarker": "none",
+      "from": {
+        "point": [
+          1050,
+          500
+        ]
+      },
+      "id": "c4",
+      "label": "",
+      "points": [
+        [
+          1050,
+          500
+        ],
+        [
+          1150,
+          700
+        ]
+      ],
+      "route": "straight",
+      "startMarker": "none",
+      "stroke": {
+        "color": "black",
+        "style": "dotted",
+        "width": 1
+      },
+      "to": {
+        "point": [
+          1150,
+          700
+        ]
+      },
+      "type": "connector"
+    },
+    {
+      "color": "blue",
+      "frameId": "f1",
+      "height": 110,
+      "id": "i1",
+      "points": [
+        [
+          705,
+          665
+        ],
+        [
+          740,
+          600
+        ],
+        [
+          780,
+          570
+        ],
+        [
+          820,
+          600
+        ],
+        [
+          860,
+          640
+        ],
+        [
+          905,
+          565
+        ]
+      ],
+      "strokeWidth": 4,
+      "type": "ink",
+      "width": 210,
+      "x": 700,
+      "y": 560
+    },
+    {
+      "altText": "Il logo della campagna, un riquadro blu",
+      "frameId": "f2",
+      "height": 120,
+      "id": "im1",
+      "media": "media/f13931f4841ee0adde6d712edd1e440abaa9e9888deb624bd7f2093646943847.png",
+      "rotation": 0,
+      "type": "image",
+      "width": 160,
+      "x": 1700,
+      "y": 560
+    }
+  ],
+  "votes": [
+    {
+      "endedAt": "2026-11-05T10:30:00Z",
+      "endedAutomatically": false,
+      "frameId": "f1",
+      "id": "v1",
+      "totals": [
+        {
+          "count": 4,
+          "objectId": "n1"
+        },
+        {
+          "count": 1,
+          "objectId": "n2"
+        }
+      ],
+      "votesPerPerson": 3
+    },
+    {
+      "endedAt": "2026-11-06T16:05:12.500+01:00",
+      "endedAutomatically": true,
+      "id": "v2",
+      "totals": [
+        {
+          "count": 2,
+          "objectId": "n3"
+        }
+      ],
+      "votesPerPerson": 1
+    }
+  ]
+}

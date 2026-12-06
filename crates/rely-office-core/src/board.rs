@@ -12,6 +12,8 @@
 //! - [`write_board`] normalises: it keeps what it can of a board coming from a live room, and its
 //!   [`BoardReport`] lists what it dropped or adjusted.
 
+mod font_metrics;
+pub mod geometry;
 pub mod limits;
 mod model;
 mod parse;

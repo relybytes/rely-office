@@ -19,6 +19,14 @@ The Rust core implements it in `crates/rely-office-core/src/board.rs`:
   rather than refuses, and returns a report of what it dropped or adjusted.
 - `detect_format` recognises a board from its bytes as `DocumentFormat::Board` (`"rboard"`).
 - `extract_text` returns a board's text in reading order, for search.
+- `board::geometry` is the shared geometry: anchors, connector routes, text breaking and
+  fitting, stroke simplification ([below](#shared-geometry)).
+
+[`schemas/board-1.schema.json`](../schemas/board-1.schema.json) is the JSON Schema of
+`board.json` for format 1.x, and [`corpus/boards`](../corpus/boards) holds boards that cover
+every object type, anchor, route, frames, an image and ended votes. A test checks that every
+corpus board is valid, routed as the geometry routes it and written back unchanged, and that the
+schema's limits and palette are the library's.
 
 The WebAssembly and Node bindings and the renderer do not cover boards yet.
 
@@ -105,8 +113,11 @@ Positions and sizes are in board units: 1 unit is 1 CSS pixel at 100% zoom and 0
   with `anchor` among `top`, `right`, `bottom`, `left` and `center` (default `center`), or
   `{ "point": [x, y] }`, a free point.
 - **`points`** is a list of `[x, y]` pairs: the route of a connector as the shared geometry laid
-  it out (at most 1,000 points), or the simplified points of a stroke (at most 2,000).
-- **`fontSize`** is from 4 to 400 units.
+  it out (at most 1,000 points), or the simplified points of a stroke (at most 2,000). A
+  straight or elbow route is a polyline; a curved route is four points, the ends and the two
+  control points of one cubic Bézier curve.
+- **`fontSize`** is from 4 to 400 units: the largest size the text is set at. The shared
+  geometry sets it smaller when it does not fit.
 - **An ink object's stroke width** is `strokeWidth`, because `width` is the side of its bounds.
 
 ### Text
@@ -214,6 +225,58 @@ The result reads back with `read_board`, and writing it again gives the same byt
 fuzz target checks both on arbitrary input. `write_board` refuses only what is no board at all: a
 `board.json` that is not a JSON object, has no valid `formatVersion` or declares another major, or
 a normalised `board.json` past 8 MB.
+
+## Shared geometry
+
+Every reader draws a board from the same shapes: the editor calls `board::geometry` through the
+WebAssembly runtime, and the server's render and writes call it natively.
+
+**Text.** Each family is set in a bundled font: `sans` in Liberation Sans, `serif` in Liberation
+Serif, `mono` in Liberation Mono. Text is measured with their advance widths
+(`scripts/board-font-metrics.py` writes the table), with no kerning, and broken at line breaks,
+then before a word that does not fit, then inside a word wider than the line; a hyphen ends a
+word, and spaces at the end of a line do not count. A line is 1.25 times the font size tall.
+
+| Object | Area of its text | Alignment |
+| --- | --- | --- |
+| Note | The note less 12 units on each side | `textAlign`, centred from top to bottom |
+| Shape | The largest rectangle its outline holds (an ellipse's inscribed rectangle, the middle half of a diamond, the lower middle of a triangle), less 6 units | Centred both ways |
+| Text | The object | Left, from the top |
+
+The text is set at `fontSize`, or at the largest step of 0.25 units below it that fits the area
+both ways. A text that does not fit even at 0.25 is set at 0.25 and marked as overflowing: it is
+never cut. `object_text_layout` returns each line with its position, baseline and width in the
+object's own units, before rotation; a renderer draws the lines where it says and never wraps
+them again. A connector's label is set at 14 units, one line per paragraph, centred on the
+middle of the route; a frame's title in bold at 16 units, on one line, its bottom 6 units above
+the frame's top left corner.
+
+**Anchors.** `top`, `right`, `bottom` and `left` are the middles of the sides, `center` the
+centre, all turned with the object about its centre. A connector dropped on an object snaps to
+the nearest side anchor (`nearest_anchor`). A connector to a centre starts where the line toward
+the other end leaves the object's outline.
+
+**Routes** (`route_connector`, `reroute_connectors`):
+
+- `straight`: the two ends.
+- `elbow`: out of each side anchor straight for 24 units, then turning at right angles: through
+  the middle between the two stubs when both leave along the same axis, at one corner when they
+  do not. Repeated points and points in a line are dropped.
+- `curved`: the ends and two control points, each 0.4 times the distance between the ends (at
+  least 24 units) out of its side, or a third of the way toward the other end from a free end or
+  a centre.
+
+Route coordinates are rounded to a hundredth of a unit and kept within ±1,000,000, so two
+runtimes never disagree on the last bit of a sine.
+
+**Strokes.** `simplify_stroke` drops the points within 0.5 units of the line through their
+neighbours (Ramer-Douglas-Peucker), and doubles the tolerance until at most 2,000 points remain.
+`stroke_bounds` gives the bounds of the stroke, its width included.
+
+**Extents.** `object_extent` is the box an object covers, its rotation, a connector's route and
+label and a frame's title included; `objects_extent` is the box of many, for fitting the view and
+for an export. `frame_at` names the frontmost frame holding a point, where an object whose centre
+is dropped there belongs.
 
 ## Reading order
 

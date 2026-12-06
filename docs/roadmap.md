@@ -174,9 +174,10 @@ autosave, and where an inserted image goes, all through the components' props.
 - The whiteboard ("Lavagna" in the Rely Drive), in steps:
   - done: the Rely Board format in the core: strict read, normalising write, detection, text for
     search, the `board` fuzz target ([board-format.md](board-format.md));
-  - next: the JSON Schema of `board.json`, the shared geometry (anchors, connector routing, text
-    fitting, stroke simplification), the WebAssembly and Node calls (`readBoard`, `writeBoard`),
-    drawing a board to PDF, PNG and SVG, then `WhiteboardEditor` and its `SharedBoard` binding.
+  - done: the JSON Schema of `board.json`, the board corpus, and the shared geometry (anchors,
+    connector routing, text breaking and fitting, stroke simplification);
+  - next: the WebAssembly and Node calls (`readBoard`, `writeBoard`, the geometry), drawing a
+    board to PDF, PNG and SVG, then `WhiteboardEditor` and its `SharedBoard` binding.
 - A real Word 6 or 95 sample in the tests, beside the synthetic ones: LibreOffice still reads the
   format but no longer writes it, so one has to come from Word itself.
 - A doc whose fonts Word compressed with MicroType Express, to check the decoder against Word's
