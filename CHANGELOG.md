@@ -26,6 +26,11 @@ below 1.0, a minor version may change the API.
 - Boards drawn to PDF, PNG and SVG: `render_board` in `rely-office-render` and `renderBoard` in
   the backend package, for the whole board, one frame, or every frame on a page of its own; `render`
   previews a `.rboard` as one page fitted to its objects.
+- `WhiteboardEditor` in `@relybytes/rely-office-react`: notes, shapes, text, connectors, freehand
+  strokes, images and frames on an infinite canvas, with keyboard paths, a contents list, a view
+  mode for phones, and Italian and English labels. `SharedBoard` in `/collab` and the collaboration
+  kind `whiteboard`: the board edited together over Yjs, with presence, per-person undo, a vote and
+  a shared timer.
 
 ### Changed
 

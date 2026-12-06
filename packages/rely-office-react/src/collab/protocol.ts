@@ -20,8 +20,8 @@ export const CollabFrame = {
 /** The most clients a room gives a slot of its own; past it, slots repeat. */
 export const MAX_SLOTS = 64;
 
-/** What a room edits: the three editors share a Yjs document, a spreadsheet an operation log. */
-export type CollabKind = 'document' | 'presentation' | 'text' | 'spreadsheet';
+/** What a room edits: the editors share a Yjs document, a spreadsheet an operation log. */
+export type CollabKind = 'document' | 'presentation' | 'text' | 'spreadsheet' | 'whiteboard';
 
 /** Whether a kind is kept as a Yjs document rather than as a log of operations. */
 export function isSharedDocumentKind(kind: CollabKind): boolean {

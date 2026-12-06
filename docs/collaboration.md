@@ -119,6 +119,40 @@ key for the same reason. `matchKeys` tells, after an edit, which items kept thei
 changed. A slide's background, notes, hidden flag and transition are replaced whole. Undo and
 redo take back this client's changes only.
 
+## Whiteboards
+
+A room of kind `whiteboard` holds a board as `SharedBoard` keeps it (`board-collab.ts`), in these
+shared types of the document (`BOARD_SHARED_TYPES`):
+
+| Type | Holds |
+| --- | --- |
+| `board` (map) | `formatVersion` and `background` |
+| `boardOrder` (array) | The object ids in drawing order |
+| `boardObjects` (map of maps) | Each object by id, one entry per field; the `text` of a note, shape or text object is a `Y.Text` |
+| `boardMedia` (map) | Image bytes by member path |
+| `boardVotes` (array) | The ended vote sessions, totals only |
+| `workshop` (map) | The running vote (`vote`) and the timer (`timer`) |
+| `ballots` (map) | The notes each voter put votes on, while a vote runs |
+
+- Each field of an object is its own value, the last writer winning per field, so two people
+  editing different fields of a note keep both; text typed in one note by two people is merged by
+  character. A delete wins over an edit, and the deleter's undo brings the object back.
+- Undo and redo take back this client's changes to `board`, `boardOrder`, `boardObjects` and
+  `boardMedia` only; votes and the timer are nobody's undo.
+- `seed(board, media)` puts a whole board in, outside any undo: the server seeds a room from the
+  current version, so a reader alone sees the board. `read()` gives the board's `board.json`, an
+  unchanged object keeping its identity, and `mediaFiles()` its images, for `writeBoard`.
+- A vote: `startVote(frameId, votesPerPerson, now)`, `castVote(voter, noteId)`,
+  `retractVote`, and `endVote(automatically)`, which moves the totals per note into `boardVotes`
+  and clears the ballots, so the file never holds who voted. The voter is the session key.
+- The timer runs on the server's clock: `startTimer(durationMs, now)`, `pauseTimer`,
+  `resumeTimer`, `resetTimer` and `timerRemaining(now)`, `now` being the server's time.
+- Presence carries a `board` field: the pointer, the selection and the last reaction
+  (`{ kind, at, point }`), shown for 3 seconds and never stored.
+
+`SharedBoard` needs neither React nor a browser, so a server uses it to seed, read and change a
+live room.
+
 ## Plain text
 
 `TextEditor` takes `collaboration: { text }`, a `Y.Text`: the file's own text is ignored, and what
@@ -197,6 +231,8 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
 
 - A room lives in one process: the host routes every connection of a file to it.
 - `SlideEditor` shares no presence: the others' selections are not drawn on a slide.
+- A vote's ballots are not checked by the room: a modified client can cast more votes than its
+  allowance. The interface enforces it.
 
 ## Testing
 

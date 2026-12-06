@@ -34,3 +34,12 @@ export {
 } from './sheet-collab.js';
 export { DOCUMENT_CONTENT_FIELD, SharedDocumentAside, slotIndex } from './document-collab.js';
 export { SharedPresentation, applyKeyChanges, matchKeys } from './slides-collab.js';
+export {
+  BOARD_SHARED_TYPES,
+  MAX_TIMER_MS,
+  SharedBoard,
+  replaceSharedText,
+  type BoardObjectPatch,
+  type BoardTimer,
+  type RunningVote,
+} from './board-collab.js';

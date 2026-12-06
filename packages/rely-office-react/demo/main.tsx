@@ -9,6 +9,8 @@ import { createRoot } from 'react-dom/client';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { documentCollaborationExtensions } from '../src/collab/document-extensions.js';
+import { SharedBoard } from '../src/collab/board-collab.js';
+import type { BoardJson } from '../src/model.js';
 import type { CollabSession } from '../src/collab/session.js';
 import {
   DocumentEditor,
@@ -17,6 +19,8 @@ import {
   ITALIAN_SLIDE_EDITOR_LABELS,
   SheetGrid,
   SlideEditor,
+  WhiteboardEditor,
+  ITALIAN_WHITEBOARD_EDITOR_LABELS,
   createSheet,
   initDocuments,
   newGeometryShape,
@@ -36,7 +40,7 @@ import {
 } from '../src/index.js';
 import '../src/styles.css';
 
-type View = 'document' | 'sheet' | 'slides' | 'together';
+type View = 'document' | 'sheet' | 'slides' | 'together' | 'board' | 'boards';
 
 const cell = (text: string): TableCell => ({
   colSpan: 1,
@@ -271,6 +275,53 @@ function Together({ document }: { document: EditorDocument }) {
   );
 }
 
+const SAMPLE_BOARD: BoardJson = {
+  formatVersion: '1.0',
+  canvas: { background: 'dots' },
+  objects: [
+    { id: 'f1', type: 'frame', x: 0, y: 0, width: 760, height: 460, title: 'Idee per la campagna' },
+    { id: 'n1', type: 'note', x: 40, y: 60, width: 200, height: 200, frameId: 'f1', color: 'yellow', text: 'Newsletter mensile' },
+    { id: 'n2', type: 'note', x: 300, y: 60, width: 200, height: 200, frameId: 'f1', color: 'pink', text: 'Webinar per i clienti con demo dal vivo e domande' },
+    { id: 'n3', type: 'note', x: 540, y: 220, width: 200, height: 200, frameId: 'f1', color: 'blue', rotation: 6, text: 'Caso di studio' },
+    { id: 's1', type: 'shape', x: 860, y: 80, width: 200, height: 120, geometry: 'ellipse', fill: 'green', text: 'Obiettivo' },
+    { id: 'c1', type: 'connector', from: { objectId: 'n1', anchor: 'right' }, to: { objectId: 'n2', anchor: 'left' }, route: 'elbow', endMarker: 'arrow', points: [[240, 160], [300, 160]] },
+    { id: 'c2', type: 'connector', from: { objectId: 'n2', anchor: 'right' }, to: { objectId: 's1', anchor: 'left' }, route: 'curved', endMarker: 'arrow', label: 'porta a', points: [[500, 160], [680, 160], [680, 140], [860, 140]] },
+  ],
+};
+
+/** Two people on one board, their documents linked in the page. */
+function Boards() {
+  const [boards] = useState(() => {
+    const docs = [new Y.Doc(), new Y.Doc()];
+    docs[0]!.on('update', (update: Uint8Array, origin: unknown) => origin !== 'remote' && Y.applyUpdate(docs[1]!, update, 'remote'));
+    docs[1]!.on('update', (update: Uint8Array, origin: unknown) => origin !== 'remote' && Y.applyUpdate(docs[0]!, update, 'remote'));
+    const shared = docs.map((doc) => new SharedBoard(doc));
+    shared[0]!.seed(SAMPLE_BOARD);
+    const awareness = docs.map((doc, index) => {
+      const presence = new Awareness(doc);
+      presence.setLocalStateField('user', PEOPLE[index]!);
+      return presence;
+    });
+    awareness[0]!.on('update', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
+      if (origin !== 'remote') applyAwarenessUpdate(awareness[1]!, encodeAwarenessUpdate(awareness[0]!, [...added, ...updated, ...removed]), 'remote');
+    });
+    awareness[1]!.on('update', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
+      if (origin !== 'remote') applyAwarenessUpdate(awareness[0]!, encodeAwarenessUpdate(awareness[1]!, [...added, ...updated, ...removed]), 'remote');
+    });
+    return shared.map((board, index) => ({ shared: board, awareness: awareness[index]! }));
+  });
+  return (
+    <div className="together">
+      {boards.map((board, index) => (
+        <section key={PEOPLE[index]!.name}>
+          <header style={{ borderColor: PEOPLE[index]!.color }}>{PEOPLE[index]!.name}</header>
+          <WhiteboardEditor labels={ITALIAN_WHITEBOARD_EDITOR_LABELS} viewMode="edit" collaboration={{ shared: board.shared, awareness: board.awareness, voter: PEOPLE[index]!.name }} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function Demo() {
   const [view, setView] = useState<View>((new URLSearchParams(location.search).get('view') as View | null) ?? 'document');
   const [document, setDocument] = useState<EditorDocument | null>(null);
@@ -289,9 +340,9 @@ function Demo() {
   return (
     <>
       <nav>
-        {(['document', 'sheet', 'slides', 'together'] as View[]).map((each) => (
+        {(['document', 'sheet', 'slides', 'together', 'board', 'boards'] as View[]).map((each) => (
           <button key={each} type="button" aria-pressed={view === each} onClick={() => setView(each)}>
-            {{ document: 'Documento', sheet: 'Foglio', slides: 'Presentazione', together: 'Insieme' }[each]}
+            {{ document: 'Documento', sheet: 'Foglio', slides: 'Presentazione', together: 'Insieme', board: 'Lavagna', boards: 'Lavagna insieme' }[each]}
           </button>
         ))}
       </nav>
@@ -300,6 +351,8 @@ function Demo() {
         {view === 'sheet' && sheet ? <SheetGrid sheet={sheet} labels={ITALIAN_SHEET_GRID_LABELS} /> : null}
         {view === 'slides' && presentation ? <SlideEditor presentation={presentation} labels={ITALIAN_SLIDE_EDITOR_LABELS} /> : null}
         {view === 'together' && document ? <Together document={document} /> : null}
+        {view === 'board' && document ? <WhiteboardEditor board={{ board: SAMPLE_BOARD }} labels={ITALIAN_WHITEBOARD_EDITOR_LABELS} /> : null}
+        {view === 'boards' && document ? <Boards /> : null}
       </main>
     </>
   );

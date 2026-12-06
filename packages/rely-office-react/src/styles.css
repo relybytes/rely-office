@@ -9,7 +9,8 @@
 .rely-document-editor,
 .rely-sheet-grid,
 .rely-slide-editor,
-.rely-text-editor {
+.rely-text-editor,
+.rely-whiteboard-editor {
   --rely-surface: #ffffff;
   --rely-canvas: #f3f4f6;
   --rely-text: #1f2328;
@@ -2475,4 +2476,242 @@
 
 .rely-powered-by a:hover {
   text-decoration: underline;
+}
+
+/* Whiteboard ------------------------------------------------------------------------------- */
+
+.rely-whiteboard-editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 420px;
+  background: var(--rely-surface);
+  outline: none;
+}
+
+.rely-whiteboard-editor:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--rely-accent);
+}
+
+.rely-board-properties {
+  border-top: 1px solid var(--rely-border);
+}
+
+.rely-board-swatch {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--rely-border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.rely-board-swatch[aria-pressed='true'] {
+  outline: 2px solid var(--rely-accent);
+  outline-offset: 2px;
+}
+
+.rely-board-swatch:focus-visible {
+  outline: 2px solid var(--rely-accent);
+  outline-offset: 2px;
+}
+
+.rely-board-field {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.rely-board-workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.rely-board-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.rely-board-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  user-select: none;
+  cursor: default;
+}
+
+.rely-board-tool-hand,
+.rely-board-tool-panning {
+  cursor: grab;
+}
+
+.rely-board-tool-note,
+.rely-board-tool-shape,
+.rely-board-tool-text,
+.rely-board-tool-frame,
+.rely-board-tool-connector,
+.rely-board-tool-pen {
+  cursor: crosshair;
+}
+
+.rely-board-tool-eraser {
+  cursor: cell;
+}
+
+.rely-board-text-editor {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  border: 2px solid var(--rely-accent);
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  transform-origin: center;
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+
+.rely-board-banner,
+.rely-board-notice {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--rely-border);
+  background: var(--rely-accent-soft);
+}
+
+.rely-board-notice {
+  background: #fff4e5;
+  color: var(--rely-text);
+}
+
+.rely-board-empty {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  color: var(--rely-muted);
+  pointer-events: none;
+}
+
+.rely-board-panel {
+  width: 280px;
+  flex: none;
+  padding: 8px 12px;
+  border-left: 1px solid var(--rely-border);
+  overflow: auto;
+  background: var(--rely-surface);
+}
+
+.rely-board-panel h3 {
+  margin: 4px 0 8px;
+  font-size: 14px;
+}
+
+.rely-board-panel form,
+.rely-board-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.rely-board-contents ul {
+  margin: 0;
+  padding-left: 12px;
+  list-style: none;
+}
+
+.rely-board-entry {
+  width: 100%;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rely-board-entry[aria-current='true'] {
+  background: var(--rely-accent-soft);
+}
+
+.rely-board-entry-kind {
+  color: var(--rely-muted);
+  font-size: 12px;
+}
+
+.rely-board-timer {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rely-board-timer-set {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+}
+
+.rely-board-check {
+  flex-direction: row !important;
+  align-items: center;
+}
+
+.rely-board-dialog {
+  position: absolute;
+  top: 80px;
+  left: 50%;
+  z-index: 5;
+  min-width: 300px;
+  max-width: 90%;
+  max-height: 70%;
+  padding: 16px;
+  overflow: auto;
+  transform: translateX(-50%);
+  border: 1px solid var(--rely-border);
+  border-radius: var(--rely-radius);
+  background: var(--rely-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.rely-board-dialog dl div {
+  display: flex;
+  gap: 12px;
+}
+
+.rely-board-dialog dt {
+  min-width: 160px;
+  font-weight: 600;
+}
+
+.rely-board-dialog dd {
+  margin: 0;
+}
+
+.rely-board-shown-text {
+  white-space: pre-wrap;
+}
+
+.rely-board-reaction {
+  animation: rely-board-rise 3s ease-out forwards;
+}
+
+@keyframes rely-board-rise {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-40px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rely-board-reaction {
+    animation: none;
+  }
 }
