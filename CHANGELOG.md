@@ -3,7 +3,7 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
-## Unreleased
+## 0.15.0
 
 ### Added
 
@@ -36,6 +36,8 @@ below 1.0, a minor version may change the API.
 
 - `OfficeError` and `DocumentFormat` have new variants: a caller that matches every variant needs
   an arm for them.
+- `CollabKind` has a new value, `whiteboard`: a host that switches over every kind handles it, and
+  a server that checks a room's content knows its shared types (`BOARD_SHARED_TYPES`).
 
 ### Security
 
