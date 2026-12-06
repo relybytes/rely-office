@@ -1235,12 +1235,17 @@ pub(crate) fn calls_external(expression: &Expr) -> bool {
 
 /// The English name of a function typed in Italian or English, in capitals.
 /// A name as a formula keeps it: as typed, without the `_xlpm.` files put before the names a
-/// `LET` or a `LAMBDA` binds.
+/// `LET` or a `LAMBDA` binds. The prefix stays when what follows it would not read back as the
+/// same name, as with `_xlpm.` alone or `_xlpm.A1`, so the formula prints back to itself.
 fn canonical_name(name: &str) -> String {
-    let lower = name.to_ascii_lowercase();
-    match lower.strip_prefix("_xlpm.") {
-        Some(_) => name["_xlpm.".len()..].to_owned(),
-        None => name.to_owned(),
+    if !name.to_ascii_lowercase().starts_with("_xlpm.") {
+        return name.to_owned();
+    }
+    let rest = &name["_xlpm.".len()..];
+    if parse_formula(rest).is_ok_and(|expression| expression == Expr::Name(rest.to_owned())) {
+        rest.to_owned()
+    } else {
+        name.to_owned()
     }
 }
 
