@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" width="960" height="300" role="img" aria-labelledby="title desc">
   <title id="title">rely-office roadmap</title>
-  <desc id="desc">Releases 0.1 to 0.10: read and index, render and write, fidelity, layout, draw and edit, editor components, complete editing, editing together, and the finished library with pivot layouts, charts drawn in the grid, formula references moved in shared edits and the fonts embedded in a doc.</desc>
+  <desc id="desc">Releases 0.1 to 0.10: read and index, render and write, fidelity, layout, draw and edit, editor components, complete editing, editing together, and the finished library with pivot layouts, charts drawn in the grid, formula references moved in shared edits and the fonts embedded in a doc; then 0.15 and 0.16 add the Rely Board whiteboard with its editor, render and shared rooms, at most 1,000 objects, emoji drawn in its exports.</desc>
   <defs>
     <linearGradient id="line" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2563eb"/><stop offset="0.7" stop-color="#4f46e5"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
     <style>
@@ -14,7 +14,7 @@
   </defs>
   <rect x="0.5" y="0.5" width="959" height="299" rx="16" fill="#ffffff" stroke="#d0d7de"/>
   <text x="32" y="44" font-size="18" font-weight="700">Roadmap</text>
-  <text x="128" y="44" class="small muted" font-size="12">ten releases, from reading a file to a suite people edit together</text>
+  <text x="128" y="44" class="small muted" font-size="12">ten releases to a suite people edit together, then the whiteboard</text>
   <line x1="64" y1="122" x2="896" y2="122" stroke="url(#line)" stroke-width="3"/>
   <g text-anchor="middle">
     <text x="64" y="98" class="version muted">0.1 - 0.2</text>
@@ -58,9 +58,9 @@
   <text x="48" y="224" class="name" style="fill:#1e40af">0.7 Editors</text>
   <text x="48" y="245" class="card muted">DocumentEditor, SheetGrid, SlideEditor</text><text x="48" y="264" class="card muted">in a frontend package of their own</text>
   <rect x="335" y="200" width="291" height="78" rx="12" fill="#eef2ff" stroke="#4f46e5"/>
-  <text x="351" y="224" class="name" style="fill:#3730a3">0.8 - 0.9 Complete, together</text>
-  <text x="351" y="245" class="card muted">every format saved as itself, 502 functions,</text><text x="351" y="264" class="card muted">pivots, threads, real-time editing</text>
+  <text x="351" y="224" class="name" style="fill:#3730a3">0.8 - 0.10 Complete, together</text>
+  <text x="351" y="245" class="card muted">every format saved as itself, 502 functions,</text><text x="351" y="264" class="card muted">real-time editing, charts in the grid</text>
   <rect x="637" y="200" width="291" height="78" rx="12" fill="#f5f3ff" stroke="#7c3aed"/>
-  <text x="653" y="224" class="name" style="fill:#5b21b6">0.10 Finished</text>
-  <text x="653" y="245" class="card muted">pivot layouts, charts drawn in the grid,</text><text x="653" y="264" class="card muted">references moved, the fonts of a .doc</text>
+  <text x="653" y="224" class="name" style="fill:#5b21b6">0.15 - 0.16 Whiteboard</text>
+  <text x="653" y="245" class="card muted">the Rely Board: editor, render, rooms,</text><text x="653" y="264" class="card muted">1,000 objects, emoji in the exports</text>
 </svg>

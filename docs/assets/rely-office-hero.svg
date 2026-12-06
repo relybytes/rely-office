@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-labelledby="title desc">
   <title id="title">rely-office</title>
-  <desc id="desc">rely-office reads, draws, edits and writes Word, Excel, PowerPoint and OpenDocument files in safe Rust compiled to WebAssembly, with React editors that several people can use together.</desc>
+  <desc id="desc">rely-office reads, draws, edits and writes Word, Excel, PowerPoint and OpenDocument files in safe Rust compiled to WebAssembly, with React editors, the whiteboard among them, that several people can use together.</desc>
   <defs>
     <linearGradient id="ground" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0b1437"/>
@@ -35,22 +35,23 @@
   <text x="56" y="212" class="tag">Safe Rust, WebAssembly, in process: read, draw, edit, save, together.</text>
 
   <g transform="translate(56 248)">
-    <text x="0" y="28" class="stat">17</text><text x="0" y="50" class="unit">FORMATS</text>
+    <text x="0" y="28" class="stat">18</text><text x="0" y="50" class="unit">FORMATS</text>
     <text x="118" y="28" class="stat">502</text><text x="118" y="50" class="unit">SHEET FUNCTIONS</text>
-    <text x="268" y="28" class="stat">4</text><text x="268" y="50" class="unit">REACT EDITORS</text>
+    <text x="268" y="28" class="stat">5</text><text x="268" y="50" class="unit">REACT EDITORS</text>
     <text x="398" y="28" class="stat">17/17</text><text x="398" y="50" class="unit">PAGES MATCH LIBREOFFICE</text>
   </g>
   <g transform="translate(56 330)" class="chip" text-anchor="middle">
-    <rect x="0" y="0" width="70" height="26" rx="13" fill="#1d4ed8"/><text x="35" y="18" fill="#dbeafe">docx</text>
-    <rect x="78" y="0" width="70" height="26" rx="13" fill="#1d4ed8"/><text x="113" y="18" fill="#dbeafe">doc</text>
-    <rect x="156" y="0" width="70" height="26" rx="13" fill="#1d4ed8"/><text x="191" y="18" fill="#dbeafe">odt</text>
-    <rect x="234" y="0" width="70" height="26" rx="13" fill="#15803d"/><text x="269" y="18" fill="#dcfce7">xlsx</text>
-    <rect x="312" y="0" width="70" height="26" rx="13" fill="#15803d"/><text x="347" y="18" fill="#dcfce7">ods</text>
-    <rect x="390" y="0" width="70" height="26" rx="13" fill="#15803d"/><text x="425" y="18" fill="#dcfce7">csv</text>
-    <rect x="468" y="0" width="70" height="26" rx="13" fill="#c2410c"/><text x="503" y="18" fill="#ffedd5">pptx</text>
-    <rect x="546" y="0" width="70" height="26" rx="13" fill="#c2410c"/><text x="581" y="18" fill="#ffedd5">odp</text>
-    <rect x="624" y="0" width="70" height="26" rx="13" fill="#475569"/><text x="659" y="18" fill="#e2e8f0">md</text>
-    <rect x="702" y="0" width="70" height="26" rx="13" fill="#475569"/><text x="737" y="18" fill="#e2e8f0">txt</text>
+    <rect x="0" y="0" width="64" height="26" rx="13" fill="#1d4ed8"/><text x="32" y="18" fill="#dbeafe">docx</text>
+    <rect x="70" y="0" width="64" height="26" rx="13" fill="#1d4ed8"/><text x="102" y="18" fill="#dbeafe">doc</text>
+    <rect x="140" y="0" width="64" height="26" rx="13" fill="#1d4ed8"/><text x="172" y="18" fill="#dbeafe">odt</text>
+    <rect x="210" y="0" width="64" height="26" rx="13" fill="#15803d"/><text x="242" y="18" fill="#dcfce7">xlsx</text>
+    <rect x="280" y="0" width="64" height="26" rx="13" fill="#15803d"/><text x="312" y="18" fill="#dcfce7">ods</text>
+    <rect x="350" y="0" width="64" height="26" rx="13" fill="#15803d"/><text x="382" y="18" fill="#dcfce7">csv</text>
+    <rect x="420" y="0" width="64" height="26" rx="13" fill="#c2410c"/><text x="452" y="18" fill="#ffedd5">pptx</text>
+    <rect x="490" y="0" width="64" height="26" rx="13" fill="#c2410c"/><text x="522" y="18" fill="#ffedd5">odp</text>
+    <rect x="560" y="0" width="64" height="26" rx="13" fill="#475569"/><text x="592" y="18" fill="#e2e8f0">md</text>
+    <rect x="630" y="0" width="64" height="26" rx="13" fill="#475569"/><text x="662" y="18" fill="#e2e8f0">txt</text>
+    <rect x="700" y="0" width="64" height="26" rx="13" fill="#7c3aed"/><text x="732" y="18" fill="#ede9fe">rboard</text>
   </g>
 
   <!-- three pages, fanned -->

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-labelledby="title desc">
   <title id="title">How rely-office is built</title>
-  <desc id="desc">Three Rust crates, core, sheet and render, are compiled to three WebAssembly fronts. They make two npm packages: @relybytes/rely-office for Node, which uses all three, and @relybytes/rely-office-react for the browser, which uses core and sheet and carries the editors. Pages exchange WebSocket frames with a CollabRoom that runs in the host server.</desc>
+  <desc id="desc">Three Rust crates, core, sheet and render, are compiled to three WebAssembly fronts. They make two npm packages: @relybytes/rely-office for Node, which uses all three, and @relybytes/rely-office-react for the browser, which uses core and sheet and carries the editors, the whiteboard editor among them. Pages exchange WebSocket frames with a CollabRoom that runs in the host server.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 z" fill="#57606a"/>
@@ -50,12 +50,13 @@
   <text x="548" y="156" class="small muted">Node 18+, synchronous</text>
   <text x="548" y="173" class="small muted">previews, search text,</text>
   <text x="548" y="190" class="small muted">conversions</text>
-  <rect x="532" y="256" width="218" height="114" rx="12" fill="#f5f3ff" stroke="#7c3aed"/>
+  <rect x="532" y="256" width="218" height="131" rx="12" fill="#f5f3ff" stroke="#7c3aed"/>
   <text x="548" y="282" class="name" style="fill:#6d28d9">@relybytes/rely-office-react</text>
   <text x="548" y="302" class="small muted">the browser runtime</text>
   <text x="548" y="319" class="small muted">DocumentEditor, SheetGrid,</text>
-  <text x="548" y="336" class="small muted">SlideEditor, TextEditor</text>
-  <text x="548" y="353" class="small muted">the collaboration channel</text>
+  <text x="548" y="336" class="small muted">SlideEditor, TextEditor,</text>
+  <text x="548" y="353" class="small muted">WhiteboardEditor</text>
+  <text x="548" y="370" class="small muted">the collaboration channel</text>
   <path class="flow" d="M500 140 C516 140 516 158 530 158" marker-end="url(#arrow)"/>
   <path class="flow" d="M500 240 C516 240 516 158 530 158" marker-end="url(#arrow)"/>
   <path class="flow" d="M500 340 C516 340 516 158 530 158" marker-end="url(#arrow)"/>

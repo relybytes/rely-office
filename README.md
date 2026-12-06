@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/rely-office-hero.svg" width="100%" alt="rely-office: Office files without an office suite. Safe Rust, WebAssembly, in process: read, draw, edit, save, together. 17 formats, 502 sheet functions, 4 React editors, 17 of 17 pages matching LibreOffice.">
+  <img src="docs/assets/rely-office-hero.svg" width="100%" alt="rely-office: Office files without an office suite. Safe Rust, WebAssembly, in process: read, draw, edit, save, together. 18 formats, 502 sheet functions, 5 React editors, 17 of 17 pages matching LibreOffice.">
 </p>
 
 <p align="center">
@@ -59,6 +59,13 @@ one condition, a visible credit to RelyBytes S.r.l.
 | **Slides** | **Together** |
 | <img src="docs/assets/editor-slides.png" alt="The slide editor with the slide thumbnails, a slide with a title, three bullet points, a blue badge and two circles, and the speaker notes"> | <img src="docs/assets/editor-together.png" alt="Two document editors side by side on one shared document: on Anna's side, Marco's caret and selection appear with his name"> |
 
+<p align="center">
+  <img src="docs/assets/editor-whiteboard.png" width="100%" alt="The whiteboard editor with a frame titled Idee per la campagna holding a yellow and a pink note joined by an arrow, a connector labelled porta a leading to a green ellipse, Obiettivo, and a blue rotated square, Caso di studio, under the toolbar of tools, zoom, background and the list of contents">
+</p>
+
+**Whiteboard**: notes, shapes, connectors that follow what they join, frames, freehand and
+images on an endless canvas, with a vote, a timer and reactions when people work on it together.
+
 Every picture is the demo of the frontend package, `npm run demo` in
 [`packages/rely-office-react`](packages/rely-office-react): the files it opens are made in the page
 itself.
@@ -80,11 +87,11 @@ knows which format it opened.
 
 | Layer | What it gives | Where it runs |
 | --- | --- | --- |
-| `rely-office-core` | format detection from the bytes, text for search, the document tree, the slide model, the docx, odt, Markdown, HTML, pptx and odp writers | Rust, Node, browser |
+| `rely-office-core` | format detection from the bytes, text for search, the document tree, the slide model, the Rely Board and its shared geometry, the docx, odt, Markdown, HTML, pptx, odp and rboard writers | Rust, Node, browser |
 | `rely-office-sheet` | the editable spreadsheet: 502 functions, names, `LET` and `LAMBDA`, comments and threads, charts, pivot tables, conditional formats, validation; xlsx, ods and csv out | Rust, Node, browser |
-| `rely-office-render` | pages typeset through Typst into PDF and PNG | Rust, Node |
+| `rely-office-render` | pages typeset through Typst into PDF and PNG, and boards into PDF, PNG and SVG | Rust, Node |
 | `@relybytes/rely-office` | every call above, synchronous, no native addon | Node 18 or later |
-| `@relybytes/rely-office-react` | reading and writing in the browser, `DocumentEditor`, `SheetGrid`, `SlideEditor`, `TextEditor`, and the collaboration channel | the browser, and the room on any JavaScript server |
+| `@relybytes/rely-office-react` | reading and writing in the browser, `DocumentEditor`, `SheetGrid`, `SlideEditor`, `TextEditor`, `WhiteboardEditor`, and the collaboration channel | the browser, and the room on any JavaScript server |
 
 **Safe on untrusted files.** The format comes from the bytes, never from the name alone; every
 input is capped by [`Limits`](crates/rely-office-core/src/limits.rs) (input size, each decompressed
@@ -129,7 +136,8 @@ const { document } = openDocument(bytes, { fileName }); // docx, doc, odt, Markd
 ```
 
 `SheetGrid` edits a workbook from `openSheet`, `SlideEditor` a presentation from
-`readPresentation` and `TextEditor` a text file from `openTextFile` the same way. The package
+`readPresentation`, `TextEditor` a text file from `openTextFile` and `WhiteboardEditor` a
+`.rboard` from `readBoard` the same way. The package
 READMEs, [backend](packages/rely-office-node/README.md) and
 [frontend](packages/rely-office-react/README.md), have the whole API.
 
@@ -150,6 +158,8 @@ let bytes = std::fs::read("contratto.docx")?;
 let text = extract_text(&bytes, Some("contratto.docx"), &Limits::default())?;
 let copy = write_docx(&read_document_tree(&bytes, &Limits::default())?)?;
 
+let board = rely_office_core::read_board(&std::fs::read("idee.rboard")?, &Limits::default())?;
+
 let mut workbook = Workbook::new();
 workbook.set_input(0, CellRef::new(0, 0), "=SOMMA(B1:B9)", Locale::Italian)?;
 let xlsx = write_xlsx(&workbook)?;
@@ -162,6 +172,7 @@ cargo run -p rely-office-cli -- pdf contract.docx       # writes contract.docx.p
 cargo run -p rely-office-cli -- png sales.xlsx          # one PNG per page
 cargo run -p rely-office-cli -- rewrite relazione.doc   # a doc converted to docx
 cargo run -p rely-office-cli -- ods sales.xlsx          # a spreadsheet saved as ods
+cargo run -p rely-office-cli -- pdf idee.rboard         # a whiteboard on one page
 ```
 
 ## Editing together
