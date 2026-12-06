@@ -218,7 +218,10 @@ impl Reader {
                     self.text(&String::from_utf8_lossy(&text.value));
                 }
             }
-            Token::Comment(_) | Token::Doctype(_) | Token::Error(_) => {}
+            Token::Comment(_)
+            | Token::Doctype(_)
+            | Token::ProcessingInstruction(_)
+            | Token::Error(_) => {}
         }
     }
 

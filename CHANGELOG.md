@@ -13,6 +13,11 @@ below 1.0, a minor version may change the API.
 - `url` 2.5.9 (RUSTSEC-2026-0592): `Url::origin()` overflowed the stack on nested `blob:` URLs.
 - `pin-project-lite` 0.2.19, replacing the yanked 0.2.17.
 
+### Fixed
+
+- `rely-office-core` builds again with `html5gum` 0.9.2, which added a processing-instruction
+  token: the HTML reader ignores it like a comment. The fuzz targets failed to compile since then.
+
 ## 0.14.0
 
 ### Changed
