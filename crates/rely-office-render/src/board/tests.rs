@@ -239,10 +239,10 @@ fn text_never_becomes_markup() {
 
 #[test]
 fn an_emoji_in_a_note_falls_back_to_noto_emoji() {
-    let json = r##"{ "formatVersion": "1.0", "objects": [
+    let json = r#"{ "formatVersion": "1.0", "objects": [
         { "id": "n", "type": "note", "x": 0, "y": 0, "width": 300, "height": 300,
           "text": "Ottimo lavoro 🎉" }
-    ] }"##;
+    ] }"#;
     let (board, _) = rely_office_core::board::normalise_board(json.as_bytes()).unwrap();
     let (source, _) = board_source(&board, &[], &BoardScope::Board);
     assert!(
