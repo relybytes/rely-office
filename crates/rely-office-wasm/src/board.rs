@@ -425,12 +425,11 @@ pub fn nearest_anchor_js(object_json: &str, x: f64, y: f64) -> Result<String, Js
 }
 
 fn points_of(flat: &[f64]) -> Vec<Point> {
-    flat.chunks_exact(2)
-        .filter(|pair| pair[0].is_finite() && pair[1].is_finite())
-        .map(|pair| Point {
-            x: pair[0],
-            y: pair[1],
-        })
+    let (pairs, _) = flat.as_chunks::<2>();
+    pairs
+        .iter()
+        .filter(|[x, y]| x.is_finite() && y.is_finite())
+        .map(|&[x, y]| Point { x, y })
         .collect()
 }
 
