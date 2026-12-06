@@ -1,0 +1,271 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/relybytes/rely-office/blob/main/schemas/board-1.schema.json",
+  "title": "Rely Board board.json, format 1.x",
+  "description": "The board.json member of a Rely Board (.rboard) file, as docs/board-format.md specifies it. Fields a reader does not know are allowed and ignored. What a schema cannot say is checked by read_board: ids unique, references pointing at an object of the right type, a frame belonging to no frame, an image naming a member of the file, and the board-wide limits on frames and text.",
+  "type": "object",
+  "required": ["formatVersion"],
+  "properties": {
+    "formatVersion": {
+      "description": "major.minor; a reader refuses a major other than its own.",
+      "type": "string",
+      "pattern": "^0{0,3}1\\.[0-9]{1,4}$"
+    },
+    "canvas": {
+      "type": ["object", "null"],
+      "properties": {
+        "background": {
+          "enum": ["dots", "squares", "plain", null]
+        }
+      }
+    },
+    "objects": {
+      "type": ["array", "null"],
+      "maxItems": 5000,
+      "items": { "$ref": "#/$defs/object" }
+    },
+    "votes": {
+      "type": ["array", "null"],
+      "maxItems": 1000,
+      "items": { "$ref": "#/$defs/voteSession" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "coordinate": {
+      "type": "number",
+      "minimum": -1000000,
+      "maximum": 1000000
+    },
+    "side": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 100000
+    },
+    "rotation": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "exclusiveMaximum": 360
+    },
+    "fontSize": {
+      "type": ["number", "null"],
+      "minimum": 4,
+      "maximum": 400
+    },
+    "color": {
+      "enum": ["yellow", "orange", "pink", "purple", "blue", "lightBlue", "green", "gray", "black"]
+    },
+    "optionalColor": {
+      "enum": ["yellow", "orange", "pink", "purple", "blue", "lightBlue", "green", "gray", "black", null]
+    },
+    "fill": {
+      "enum": ["none", "yellow", "orange", "pink", "purple", "blue", "lightBlue", "green", "gray", "black", null]
+    },
+    "text": {
+      "description": "Plain text: line breaks and tabs are kept, no other control character.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u0008\\u000B-\\u001F\\u007F-\\u009F]*$"
+    },
+    "objectText": {
+      "anyOf": [{ "$ref": "#/$defs/text", "maxLength": 5000 }, { "type": "null" }]
+    },
+    "label": {
+      "anyOf": [{ "$ref": "#/$defs/text", "maxLength": 200 }, { "type": "null" }]
+    },
+    "point": {
+      "type": "array",
+      "prefixItems": [{ "$ref": "#/$defs/coordinate" }, { "$ref": "#/$defs/coordinate" }],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "stroke": {
+      "type": ["object", "null"],
+      "properties": {
+        "color": { "$ref": "#/$defs/optionalColor" },
+        "width": { "type": ["number", "null"], "minimum": 1, "maximum": 16 },
+        "style": { "enum": ["solid", "dashed", "dotted", null] }
+      }
+    },
+    "endpoint": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["objectId"],
+          "properties": {
+            "objectId": { "$ref": "#/$defs/id" },
+            "anchor": { "enum": ["top", "right", "bottom", "left", "center", null] }
+          },
+          "not": { "required": ["point"] }
+        },
+        {
+          "type": "object",
+          "required": ["point"],
+          "properties": {
+            "point": { "$ref": "#/$defs/point" }
+          },
+          "not": { "required": ["objectId"] }
+        }
+      ]
+    },
+    "boxed": {
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": { "$ref": "#/$defs/coordinate" },
+        "y": { "$ref": "#/$defs/coordinate" },
+        "width": { "$ref": "#/$defs/side" },
+        "height": { "$ref": "#/$defs/side" }
+      }
+    },
+    "object": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "enum": ["note", "shape", "text", "connector", "ink", "image", "frame"] },
+        "frameId": {
+          "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }]
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "note" } } },
+          "then": {
+            "$ref": "#/$defs/boxed",
+            "properties": {
+              "rotation": { "$ref": "#/$defs/rotation" },
+              "text": { "$ref": "#/$defs/objectText" },
+              "color": { "$ref": "#/$defs/optionalColor" },
+              "fontSize": { "$ref": "#/$defs/fontSize" },
+              "textAlign": { "enum": ["left", "center", "right", null] }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "shape" } } },
+          "then": {
+            "$ref": "#/$defs/boxed",
+            "properties": {
+              "rotation": { "$ref": "#/$defs/rotation" },
+              "geometry": {
+                "enum": ["rectangle", "roundedRectangle", "ellipse", "diamond", "triangle", null]
+              },
+              "fill": { "$ref": "#/$defs/fill" },
+              "stroke": { "$ref": "#/$defs/stroke" },
+              "text": { "$ref": "#/$defs/objectText" },
+              "fontSize": { "$ref": "#/$defs/fontSize" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "text" } } },
+          "then": {
+            "$ref": "#/$defs/boxed",
+            "properties": {
+              "rotation": { "$ref": "#/$defs/rotation" },
+              "text": { "$ref": "#/$defs/objectText" },
+              "fontFamily": { "enum": ["sans", "serif", "mono", null] },
+              "fontSize": { "$ref": "#/$defs/fontSize" },
+              "bold": { "type": ["boolean", "null"] },
+              "italic": { "type": ["boolean", "null"] },
+              "color": { "$ref": "#/$defs/optionalColor" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "connector" } } },
+          "then": {
+            "required": ["from", "to"],
+            "properties": {
+              "from": { "$ref": "#/$defs/endpoint" },
+              "to": { "$ref": "#/$defs/endpoint" },
+              "route": { "enum": ["straight", "elbow", "curved", null] },
+              "points": {
+                "type": ["array", "null"],
+                "maxItems": 1000,
+                "items": { "$ref": "#/$defs/point" }
+              },
+              "startMarker": { "enum": ["none", "arrow", null] },
+              "endMarker": { "enum": ["none", "arrow", null] },
+              "stroke": { "$ref": "#/$defs/stroke" },
+              "label": { "$ref": "#/$defs/label" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "ink" } } },
+          "then": {
+            "$ref": "#/$defs/boxed",
+            "required": ["points"],
+            "properties": {
+              "points": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2000,
+                "items": { "$ref": "#/$defs/point" }
+              },
+              "color": { "$ref": "#/$defs/optionalColor" },
+              "strokeWidth": { "type": ["number", "null"], "minimum": 1, "maximum": 32 }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "image" } } },
+          "then": {
+            "$ref": "#/$defs/boxed",
+            "required": ["media"],
+            "properties": {
+              "rotation": { "$ref": "#/$defs/rotation" },
+              "media": {
+                "type": "string",
+                "pattern": "^media/[0-9a-f]{64}\\.(png|jpg|gif|webp)$"
+              },
+              "altText": {
+                "anyOf": [{ "$ref": "#/$defs/text", "maxLength": 500 }, { "type": "null" }]
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "frame" } } },
+          "then": {
+            "$ref": "#/$defs/boxed",
+            "properties": {
+              "title": { "$ref": "#/$defs/label" },
+              "fill": { "$ref": "#/$defs/fill" }
+            }
+          }
+        }
+      ]
+    },
+    "voteSession": {
+      "type": "object",
+      "required": ["id", "endedAt", "votesPerPerson"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "endedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+        },
+        "endedAutomatically": { "type": ["boolean", "null"] },
+        "votesPerPerson": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "frameId": {
+          "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }]
+        },
+        "totals": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "required": ["objectId", "count"],
+            "properties": {
+              "objectId": { "$ref": "#/$defs/id" },
+              "count": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

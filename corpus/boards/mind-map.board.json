@@ -1,0 +1,235 @@
+{
+  "canvas": {
+    "background": "squares"
+  },
+  "formatVersion": "1.0",
+  "objects": [
+    {
+      "fill": "yellow",
+      "fontSize": 28,
+      "geometry": "ellipse",
+      "height": 140,
+      "id": "centre",
+      "rotation": 0,
+      "stroke": {
+        "color": "black",
+        "style": "solid",
+        "width": 2
+      },
+      "text": "Tema centrale",
+      "type": "shape",
+      "width": 240,
+      "x": 400,
+      "y": 300
+    },
+    {
+      "color": "orange",
+      "fontSize": 24,
+      "height": 180,
+      "id": "b1",
+      "rotation": 0,
+      "text": "Ramo 1",
+      "textAlign": "center",
+      "type": "note",
+      "width": 180,
+      "x": 60,
+      "y": 60
+    },
+    {
+      "color": "green",
+      "fontSize": 24,
+      "height": 180,
+      "id": "b2",
+      "rotation": 0,
+      "text": "Ramo 2",
+      "textAlign": "center",
+      "type": "note",
+      "width": 180,
+      "x": 800,
+      "y": 60
+    },
+    {
+      "color": "purple",
+      "fontSize": 24,
+      "height": 180,
+      "id": "b3",
+      "rotation": 0,
+      "text": "Ramo 3",
+      "textAlign": "center",
+      "type": "note",
+      "width": 180,
+      "x": 60,
+      "y": 520
+    },
+    {
+      "color": "lightBlue",
+      "fontSize": 24,
+      "height": 180,
+      "id": "b4",
+      "rotation": 0,
+      "text": "Ramo 4",
+      "textAlign": "center",
+      "type": "note",
+      "width": 180,
+      "x": 800,
+      "y": 520
+    },
+    {
+      "endMarker": "none",
+      "from": {
+        "anchor": "left",
+        "objectId": "centre"
+      },
+      "id": "l1",
+      "label": "",
+      "points": [
+        [
+          400,
+          370
+        ],
+        [
+          291.19,
+          370
+        ],
+        [
+          348.81,
+          150
+        ],
+        [
+          240,
+          150
+        ]
+      ],
+      "route": "curved",
+      "startMarker": "none",
+      "stroke": {
+        "color": "black",
+        "style": "solid",
+        "width": 2
+      },
+      "to": {
+        "anchor": "right",
+        "objectId": "b1"
+      },
+      "type": "connector"
+    },
+    {
+      "endMarker": "none",
+      "from": {
+        "anchor": "right",
+        "objectId": "centre"
+      },
+      "id": "l2",
+      "label": "",
+      "points": [
+        [
+          640,
+          370
+        ],
+        [
+          748.81,
+          370
+        ],
+        [
+          691.19,
+          150
+        ],
+        [
+          800,
+          150
+        ]
+      ],
+      "route": "curved",
+      "startMarker": "none",
+      "stroke": {
+        "color": "black",
+        "style": "solid",
+        "width": 2
+      },
+      "to": {
+        "anchor": "left",
+        "objectId": "b2"
+      },
+      "type": "connector"
+    },
+    {
+      "endMarker": "none",
+      "from": {
+        "anchor": "left",
+        "objectId": "centre"
+      },
+      "id": "l3",
+      "label": "",
+      "points": [
+        [
+          400,
+          370
+        ],
+        [
+          284.62,
+          370
+        ],
+        [
+          355.38,
+          610
+        ],
+        [
+          240,
+          610
+        ]
+      ],
+      "route": "curved",
+      "startMarker": "none",
+      "stroke": {
+        "color": "black",
+        "style": "solid",
+        "width": 2
+      },
+      "to": {
+        "anchor": "right",
+        "objectId": "b3"
+      },
+      "type": "connector"
+    },
+    {
+      "endMarker": "none",
+      "from": {
+        "anchor": "right",
+        "objectId": "centre"
+      },
+      "id": "l4",
+      "label": "",
+      "points": [
+        [
+          640,
+          370
+        ],
+        [
+          755.38,
+          370
+        ],
+        [
+          684.62,
+          610
+        ],
+        [
+          800,
+          610
+        ]
+      ],
+      "route": "curved",
+      "startMarker": "none",
+      "stroke": {
+        "color": "black",
+        "style": "solid",
+        "width": 2
+      },
+      "to": {
+        "anchor": "left",
+        "objectId": "b4"
+      },
+      "type": "connector"
+    }
+  ],
+  "votes": []
+}
