@@ -6,6 +6,7 @@
 | [document-tree.md](document-tree.md) | the document tree of docx, doc, odt, Markdown and HTML: blocks, inline content, marks, the looks of tables and paragraphs, floating images, comments, tracked changes, equations, media, embedded objects, the import report, an example |
 | [rendering.md](rendering.md) | documents to PDF and PNG through Typst: what each format becomes, the layout rules, fonts, the corpus comparison with LibreOffice, fuzzing |
 | [editing.md](editing.md) | writing a docx, an odt, Markdown and HTML from the tree and a pptx and an odp from the slides, Markdown and HTML read, images and styles pasted into the document editor, and the editable spreadsheet and its editable limit: typing, formulas, names and functions, comments, charts, edits, conditional formats and validation, xlsx, ods and csv out, the JavaScript API |
+| [board-format.md](board-format.md) | the Rely Board format (`.rboard`): the container, `board.json`, the palette, the limits, versioning, errors, what a write from a live room normalises, the reading order of its text |
 | [collaboration.md](collaboration.md) | several people editing one file at once: the channel, the room a server runs, the session a page opens and when it stops reconnecting, the document, presentation, text and spreadsheet bindings |
 | [roadmap.md](roadmap.md) | the steps and their status, known risks |
 | [ci.md](ci.md) | the workflows, and the safeguards of a public repository: fork pull requests skipped, approval for outside collaborators, read-only token, rulesets |

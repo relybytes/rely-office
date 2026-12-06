@@ -47,6 +47,15 @@ pub fn extract_text(
             extract_opendocument_text(bytes, format, limits, &mut buffer)?;
         }
         DocumentFormat::Doc => extract_doc_text(bytes, limits, &mut buffer)?,
+        DocumentFormat::Board => {
+            let board = crate::read_board(bytes, limits)?.board;
+            for line in crate::board::board_text(&board) {
+                if !buffer.ends_with_newline() {
+                    buffer.push('\n');
+                }
+                buffer.push_str(&line);
+            }
+        }
         DocumentFormat::Ppt => extract_ppt_text(bytes, limits, &mut buffer)?,
         DocumentFormat::Xlsx
         | DocumentFormat::Xls

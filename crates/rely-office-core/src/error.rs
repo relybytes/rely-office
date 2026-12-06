@@ -34,6 +34,14 @@ pub enum OfficeError {
     /// The document is password protected; its content is encrypted.
     #[error("the document is encrypted")]
     Encrypted,
+
+    /// A board breaks the Rely Board format: its members, its schema, a reference or an image.
+    #[error("invalid board: {0}")]
+    InvalidBoard(String),
+
+    /// A board declares a major version of the format this library does not read.
+    #[error("unsupported version: {0}")]
+    UnsupportedVersion(String),
 }
 
 impl OfficeError {
@@ -48,6 +56,8 @@ impl OfficeError {
             Self::UnreadableWorkbook(_) => "UNREADABLE_WORKBOOK",
             Self::UnreadableDocument(_) => "UNREADABLE_DOCUMENT",
             Self::Encrypted => "ENCRYPTED",
+            Self::InvalidBoard(_) => "INVALID_BOARD",
+            Self::UnsupportedVersion(_) => "UNSUPPORTED_VERSION",
         }
     }
 }
@@ -70,6 +80,8 @@ mod tests {
             OfficeError::UnreadableWorkbook(String::new()).code(),
             OfficeError::UnreadableDocument(String::new()).code(),
             OfficeError::Encrypted.code(),
+            OfficeError::InvalidBoard(String::new()).code(),
+            OfficeError::UnsupportedVersion(String::new()).code(),
         ];
         assert_eq!(
             codes,
@@ -81,6 +93,8 @@ mod tests {
                 "UNREADABLE_WORKBOOK",
                 "UNREADABLE_DOCUMENT",
                 "ENCRYPTED",
+                "INVALID_BOARD",
+                "UNSUPPORTED_VERSION",
             ]
         );
     }

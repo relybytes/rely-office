@@ -32,6 +32,8 @@ pub enum DocumentFormat {
     Markdown,
     /// An HTML page (`.html`, `.htm`).
     Html,
+    /// A Rely Board (`.rboard`), a zip whose `mimetype` is [`crate::BOARD_MIME_TYPE`].
+    Board,
     /// Anything else.
     Unknown,
 }
@@ -55,6 +57,7 @@ impl DocumentFormat {
             Self::Tsv => "tsv",
             Self::Markdown => "md",
             Self::Html => "html",
+            Self::Board => "rboard",
             Self::Unknown => "unknown",
         }
     }
@@ -114,6 +117,7 @@ fn detect_zip_format(bytes: &[u8]) -> DocumentFormat {
             "application/vnd.oasis.opendocument.text" => DocumentFormat::Odt,
             "application/vnd.oasis.opendocument.spreadsheet" => DocumentFormat::Ods,
             "application/vnd.oasis.opendocument.presentation" => DocumentFormat::Odp,
+            crate::BOARD_MIME_TYPE => DocumentFormat::Board,
             _ => DocumentFormat::Unknown,
         };
     }
@@ -275,6 +279,7 @@ mod tests {
         assert_eq!(detect_format(b"<HTML><body>x", None), DocumentFormat::Html);
         assert_eq!(DocumentFormat::Markdown.as_str(), "md");
         assert_eq!(DocumentFormat::Html.as_str(), "html");
+        assert_eq!(DocumentFormat::Board.as_str(), "rboard");
     }
 
     #[test]

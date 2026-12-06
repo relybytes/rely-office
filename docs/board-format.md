@@ -1,0 +1,223 @@
+# Rely Board format (`.rboard`)
+
+Rely Board is an open format for a whiteboard: notes, shapes, text, connectors, freehand strokes,
+images and frames, plus the results of ended votes. A board is meant to be usable without Rely:
+everything needed to draw it is in the file, and nothing in it points outside the file.
+
+| | |
+| --- | --- |
+| Extension | `.rboard` |
+| MIME type | `application/vnd.relybytes.board+zip` |
+| Version | `1.0` |
+| Licence of this specification | Apache-2.0, as the rest of the repository |
+
+The Rust core implements it in `crates/rely-office-core/src/board.rs`:
+
+- `read_board(bytes, limits)` reads a file strictly and refuses anything that breaks this
+  specification.
+- `write_board(board_json, media)` writes a file from the JSON a live room holds. It normalises
+  rather than refuses, and returns a report of what it dropped or adjusted.
+- `detect_format` recognises a board from its bytes as `DocumentFormat::Board` (`"rboard"`).
+- `extract_text` returns a board's text in reading order, for search.
+
+The WebAssembly and Node bindings and the renderer do not cover boards yet.
+
+## Container
+
+A board is a zip archive with these members, in this order:
+
+| Member | Content |
+| --- | --- |
+| `mimetype` | `application/vnd.relybytes.board+zip`, exactly, as the **first** member and **stored** (not compressed), so the first bytes of the file identify it as with OpenDocument |
+| `board.json` | The board, UTF-8 JSON |
+| `media/<sha256>.<png\|jpg\|gif\|webp>` | One member per distinct image. The name is the SHA-256 of the bytes in lowercase hexadecimal, and the extension is the type the bytes prove |
+
+A reader refuses a file with any other member, a name that appears twice, a name that leaves the
+archive (it fails the patterns above), a `mimetype` that is not first, compressed or exact, or no
+`board.json`.
+
+**Images.** Only PNG, JPEG, GIF and WebP are accepted, recognised by their first bytes, never by
+their name. SVG and every other type are refused. A reader refuses an image whose member name is
+not its SHA-256 and proven extension, and an image object whose `media` names no member. A member
+no object names is allowed; a writer leaves it out.
+
+## `board.json`
+
+```json
+{
+  "formatVersion": "1.0",
+  "canvas": { "background": "dots" },
+  "objects": [
+    { "id": "f1", "type": "frame", "x": 0, "y": 0, "width": 1200, "height": 800, "title": "Idee" },
+    { "id": "n1", "type": "note", "x": 40, "y": 80, "width": 200, "height": 200, "frameId": "f1",
+      "color": "yellow", "text": "Newsletter mensile", "fontSize": 24 },
+    { "id": "c1", "type": "connector", "from": { "objectId": "n1", "anchor": "right" },
+      "to": { "point": [600, 300] }, "route": "elbow", "endMarker": "arrow",
+      "points": [[240, 180], [420, 180], [420, 300], [600, 300]] }
+  ],
+  "votes": [
+    { "id": "v1", "endedAt": "2026-11-05T10:30:00Z", "endedAutomatically": false,
+      "votesPerPerson": 3, "frameId": "f1", "totals": [{ "objectId": "n1", "count": 4 }] }
+  ]
+}
+```
+
+| Field | Content |
+| --- | --- |
+| `formatVersion` | Required, `"major.minor"` as text, each part 1 to 4 digits |
+| `canvas.background` | `dots` (default), `squares` or `plain` |
+| `objects` | The objects in drawing order, the first drawn at the back. A frame is drawn below every other object whatever its place |
+| `votes` | The ended vote sessions |
+
+Fields a reader does not know are ignored. Optional fields take the default given below when they
+are missing or `null`.
+
+### Units
+
+Positions and sizes are in board units: 1 unit is 1 CSS pixel at 100% zoom and 0.75 pt in a PDF.
+`x` and `y` are the top left corner. Every number must be finite.
+
+### Common fields
+
+| Field | Content |
+| --- | --- |
+| `id` | Required, unique in the board, 1 to 64 characters among `A-Z a-z 0-9 . _ -` |
+| `type` | Required: `note`, `shape`, `text`, `connector`, `ink`, `image` or `frame` |
+| `x`, `y`, `width`, `height` | Required for every type except `connector`. `x` and `y` within ±1,000,000; `width` and `height` from 1 to 100,000 |
+| `rotation` | Degrees clockwise, from 0 up to 360, for `note`, `shape`, `text` and `image`. Default 0 |
+| `frameId` | The frame the object belongs to, or none. It must name a frame, and a frame belongs to no frame |
+
+### Types
+
+| Type | Own fields (default) |
+| --- | --- |
+| `note` | `text` (`""`), `color` (`yellow`), `fontSize` (24), `textAlign` (`center`; or `left`, `right`) |
+| `shape` | `geometry` (`rectangle`; or `roundedRectangle`, `ellipse`, `diamond`, `triangle`), `fill` (`none` or a palette colour; default `none`), `stroke`, `text` (`""`), `fontSize` (24) |
+| `text` | `text` (`""`), `fontFamily` (`sans`; or `serif`, `mono`), `fontSize` (24), `bold` (false), `italic` (false), `color` (`black`) |
+| `connector` | `from` and `to` (required), `route` (`straight`; or `elbow`, `curved`), `points` (`[]`), `startMarker` (`none`), `endMarker` (`arrow`), `stroke`, `label` (`""`) |
+| `ink` | `points` (required, at least one), `color` (`black`), `strokeWidth` (3, from 1 to 32) |
+| `image` | `media` (required, the member path), `altText` (`""`) |
+| `frame` | `title` (`""`), `fill` (`none` or a palette colour; default `none`) |
+
+- **`stroke`** is `{ "color", "width", "style" }`: a palette colour (`black`), a width from 1 to 16
+  (2), and `solid`, `dashed` or `dotted` (`solid`).
+- **A connector end** is either `{ "objectId", "anchor" }`, attached to an object that has bounds,
+  with `anchor` among `top`, `right`, `bottom`, `left` and `center` (default `center`), or
+  `{ "point": [x, y] }`, a free point.
+- **`points`** is a list of `[x, y]` pairs: the route of a connector as the shared geometry laid
+  it out (at most 1,000 points), or the simplified points of a stroke (at most 2,000).
+- **`fontSize`** is from 4 to 400 units.
+- **An ink object's stroke width** is `strokeWidth`, because `width` is the side of its bounds.
+
+### Text
+
+Text is plain: line breaks (`\n`) and tabs are kept, and no other control character is allowed. A
+reader draws it as text, never as markup.
+
+| Text | Limit |
+| --- | --- |
+| A note, shape or text object | 5,000 characters |
+| A connector label, a frame title | 200 characters |
+| An image's `altText` | 500 characters |
+| The whole board | 1,000,000 characters |
+
+### Palette
+
+Colours are keys, never free values, so every reader draws a board alike and every text keeps a
+contrast of at least 4.5:1 on its colour (WCAG 2.2 SC 1.4.3).
+
+| Key | Name (it) | Colour | Text on it |
+| --- | --- | --- | --- |
+| `yellow` | Giallo | `#FFE27A` | `#1F2328` |
+| `orange` | Arancione | `#FFC08A` | `#1F2328` |
+| `pink` | Rosa | `#FFB3CF` | `#1F2328` |
+| `purple` | Viola | `#D7BDFF` | `#1F2328` |
+| `blue` | Blu | `#2F6FDB` | `#FFFFFF` |
+| `lightBlue` | Azzurro | `#A8DBFF` | `#1F2328` |
+| `green` | Verde | `#B5E8B0` | `#1F2328` |
+| `gray` | Grigio | `#DDE1E6` | `#1F2328` |
+| `black` | Nero | `#1F2328` | `#FFFFFF` |
+
+The eight note colours are the first eight; `black` is for lines, strokes and text.
+
+### Votes
+
+A vote session records only the result of a vote that ended:
+
+| Field | Content |
+| --- | --- |
+| `id` | Required, an id as for objects |
+| `endedAt` | Required, RFC 3339 (`2026-11-05T10:30:00Z`) |
+| `endedAutomatically` | true when it ended because the last person left (default false) |
+| `votesPerPerson` | Required, 1 to 20 |
+| `frameId` | The frame the vote covered, or none for the whole board |
+| `totals` | `[{ "objectId", "count" }]`, one per note that received votes; `objectId` names a note |
+
+A board keeps at most 1,000 sessions.
+
+### What a board never holds
+
+Who wrote an object, who voted, a running timer, reactions, presence, or links to anything outside
+the file.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Objects | 5,000 |
+| Frames | 500 |
+| `board.json`, uncompressed | 8 MB |
+| One image | 5 MB |
+| Images | 100, and 20 MB together |
+| The whole file | 25 MB |
+
+They are part of the format: a file past them is invalid.
+
+## Versioning
+
+`formatVersion` is `major.minor`.
+
+- A minor version only adds optional fields. A reader of the same major opens the file and
+  ignores what it does not know. `read_board` returns the version the file declared, so an editor
+  can open a board of a later minor read only rather than drop fields it would not keep.
+- A new major changes meaning. A reader refuses a higher major with `UNSUPPORTED_VERSION`.
+- `write_board` always writes the version this library implements, `1.0`.
+
+## Errors
+
+| Code | When |
+| --- | --- |
+| `INVALID_BOARD` | The file breaks this specification: members, `board.json`, a field, a reference, an image |
+| `UNSUPPORTED_VERSION` | `formatVersion` has a major other than 1 |
+| `DAMAGED_CONTAINER` | The bytes are not a zip archive that opens |
+| `TOO_LARGE` | The file, `board.json` or the images are past their limits |
+
+## Writing from a live room
+
+A room is edited by browsers nobody vouches for, so `write_board` keeps what it can and reports
+each change as `Dropped` or `Adjusted`, with the object's id when there is one:
+
+- an object of an unknown type, with a missing required field, an invalid id, a position off the
+  board or text that is not text is **dropped**, as is a second object with an id already used;
+- the objects past 5,000 and the frames past 500 are **dropped**;
+- a size or number out of range is **brought into range**, an unknown option takes its default,
+  and a rotation is brought between 0 and 360;
+- control characters are **removed** from text, and text past its limit is **cut**;
+- a `frameId` that names no frame, or one on a frame, is **removed**;
+- a connector end attached to an object that is gone **becomes a free point** at the end of its
+  route; with no route to place it, the connector is **dropped**;
+- an image whose bytes are missing, not PNG, JPEG, GIF or WebP, over 5 MB, past the 100th image or
+  past 20 MB of images is **dropped**; identical images share one member;
+- a vote total that names no note is **dropped**.
+
+The result reads back with `read_board`, and writing it again gives the same bytes. The `board`
+fuzz target checks both on arbitrary input. `write_board` refuses only what is no board at all: a
+`board.json` that is not a JSON object, has no valid `formatVersion` or declares another major, or
+a normalised `board.json` past 8 MB.
+
+## Reading order
+
+`extract_text` gives, line by line: each frame from top to bottom then left to right, with its
+title and then its members in the same order; then the objects outside any frame in the same
+order. It takes the text of notes, shapes and text objects, connector labels, frame titles and
+image alternative text. A connector is placed by the first point of its route.
