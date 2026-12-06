@@ -169,7 +169,8 @@ A board (`board.rs`) is written out as Typst source page by page: frames first, 
 object in the board's order, each placed in board units scaled to points (0.75 pt a unit). Text is
 never wrapped by Typst: every line is placed at its baseline where the shared geometry of the core
 laid it out (`board::geometry`), in the bundled Liberation fonts with kerning and ligatures off, so
-the page breaks lines where the editor breaks them. Text enters the source only as string
+the page breaks lines where the editor breaks them. Each text names Noto Emoji after its face,
+so an emoji the face lacks is drawn in one colour instead of a missing glyph. Text enters the source only as string
 literals. [board-format.md](board-format.md#drawing) gives the scopes, page and PNG limits and
 colours.
 
@@ -204,10 +205,10 @@ sheet.
 
 ## Fonts
 
-The npm package ships 19 faces, in `fonts/` with their licence texts: under the SIL Open Font
+The npm package ships 20 faces, in `fonts/` with their licence texts: under the SIL Open Font
 License 1.1, Carlito and Caladea (four styles each), Liberation Sans and Liberation Serif (four
-styles each) and Liberation Mono (regular and bold); under the licence of Bitstream Vera Fonts,
-DejaVu Math TeX Gyre for equations. `Renderer::new` takes any TrueType or OpenType files;
+styles each), Liberation Mono (regular and bold) and Noto Emoji (one colour, for the emoji the
+text faces lack); under the licence of Bitstream Vera Fonts, DejaVu Math TeX Gyre for equations. `Renderer::new` takes any TrueType or OpenType files;
 the CLI reads the folder `RELY_OFFICE_FONTS` names, by default `./fonts`.
 
 ## The corpus and the pixel comparison

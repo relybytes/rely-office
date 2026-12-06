@@ -263,7 +263,7 @@ SOFFICE=soffice node scripts/corpus.mjs             # pages compared with LibreO
 | [`packages/rely-office-node`](packages/rely-office-node) | the backend package, and `model.d.ts`, the model both packages declare |
 | [`packages/rely-office-react`](packages/rely-office-react) | the frontend package: the browser runtime, the editors, the collaboration channel and the demo |
 | [`corpus/`](corpus) | the Italian documents of the comparison |
-| [`fonts/`](fonts) | metric-compatible faces under the SIL Open Font License 1.1, and DejaVu Math TeX Gyre for equations |
+| [`fonts/`](fonts) | metric-compatible faces and Noto Emoji under the SIL Open Font License 1.1, and DejaVu Math TeX Gyre for equations |
 | [`fuzz/`](fuzz) | cargo-fuzz targets |
 
 The design is in [docs/](docs/README.md): [architecture](docs/architecture.md),
