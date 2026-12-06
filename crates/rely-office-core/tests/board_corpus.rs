@@ -90,7 +90,10 @@ fn every_corpus_board_is_valid_routed_and_stable() {
 }
 
 #[test]
-#[expect(clippy::float_cmp, reason = "the limits are whole numbers written alike in both")]
+#[expect(
+    clippy::float_cmp,
+    reason = "the limits are whole numbers written alike in both"
+)]
 fn the_schema_agrees_with_the_library() {
     use rely_office_core::board::PaletteColor;
     use rely_office_core::board::limits;
