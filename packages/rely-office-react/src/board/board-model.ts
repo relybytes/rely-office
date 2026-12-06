@@ -1,0 +1,477 @@
+// Copyright 2026 RelyBytes S.r.l. <https://relybytes.com>
+// SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
+
+// What the whiteboard editor computes without a browser: the palette, new objects, hit tests,
+// reading order, moving and resizing, pasting and copying. The shapes themselves (text layout,
+// routes, anchors) come from the core's shared geometry through the runtime.
+
+import type {
+  BoardBounds,
+  BoardConnector,
+  BoardEndpoint,
+  BoardFrame,
+  BoardJson,
+  BoardNote,
+  BoardObject,
+  BoardPaletteColor,
+  BoardPoint,
+  BoardShapeGeometry,
+  BoardText,
+} from '../model.js';
+
+/** The palette of the format: each colour and the colour of text on it. */
+export const BOARD_PALETTE: Readonly<Record<BoardPaletteColor, { hex: string; text: string }>> = {
+  yellow: { hex: '#FFE27A', text: '#1F2328' },
+  orange: { hex: '#FFC08A', text: '#1F2328' },
+  pink: { hex: '#FFB3CF', text: '#1F2328' },
+  purple: { hex: '#D7BDFF', text: '#1F2328' },
+  blue: { hex: '#2F6FDB', text: '#FFFFFF' },
+  lightBlue: { hex: '#A8DBFF', text: '#1F2328' },
+  green: { hex: '#B5E8B0', text: '#1F2328' },
+  gray: { hex: '#DDE1E6', text: '#1F2328' },
+  black: { hex: '#1F2328', text: '#FFFFFF' },
+};
+
+/** The note colours, in the order the picker lists them. */
+export const NOTE_COLORS: readonly BoardPaletteColor[] = [
+  'yellow',
+  'orange',
+  'pink',
+  'purple',
+  'blue',
+  'lightBlue',
+  'green',
+  'gray',
+];
+
+/** Every palette colour, the note colours then black. */
+export const PALETTE_COLORS: readonly BoardPaletteColor[] = [...NOTE_COLORS, 'black'];
+
+export const SHAPE_GEOMETRIES: readonly BoardShapeGeometry[] = [
+  'rectangle',
+  'roundedRectangle',
+  'ellipse',
+  'diamond',
+  'triangle',
+];
+
+/** The outline of a selection: a contrast of at least 3:1 on the canvas and on white. */
+export const SELECTION_COLOR = '#2563EB';
+/** The background of the canvas around the objects. */
+export const CANVAS_COLOR = '#F6F7F9';
+/** A frame's outline and title, as the renderer draws them. */
+export const FRAME_OUTLINE = '#C9CED6';
+export const INK = '#1F2328';
+export const FRAME_FILL_OPACITY = 0.3;
+export const FRAME_TITLE_FONT_SIZE = 16;
+export const FRAME_TITLE_GAP = 6;
+export const CONNECTOR_LABEL_FONT_SIZE = 14;
+export const LINE_HEIGHT = 1.25;
+/** Liberation Sans's ascent and descent per em, for lines the editor sets on its own. */
+export const SANS_ASCENT = 1854 / 2048;
+export const SANS_DESCENT = 434 / 2048;
+
+export const MIN_ZOOM = 0.01;
+export const MAX_ZOOM = 4;
+/** The zoom steps the menu and the keys go through. */
+export const ZOOM_STEPS = [0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+
+/** WCAG relative luminance of `#rrggbb`. */
+export function luminance(hex: string): number {
+  const channel = (offset: number) => {
+    const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.039_28 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+/** WCAG contrast ratio of two `#rrggbb` colours. */
+export function contrast(first: string, second: string): number {
+  const [light, dark] = [luminance(first), luminance(second)].sort((left, right) => right - left) as [number, number];
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/** A new id, unique in practice: `o` and 12 hexadecimal digits. */
+export function newObjectId(): string {
+  const bytes = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(bytes);
+  return `o${[...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Whether an object has bounds of its own (all but a connector). */
+export function isBoxed(object: BoardObject): object is Exclude<BoardObject, BoardConnector> {
+  return object.type !== 'connector';
+}
+
+/** Whether an object turns. */
+export function rotates(object: BoardObject): boolean {
+  return object.type === 'note' || object.type === 'shape' || object.type === 'text' || object.type === 'image';
+}
+
+export function rotationOf(object: BoardObject): number {
+  return rotates(object) ? ((object as { rotation?: number }).rotation ?? 0) : 0;
+}
+
+export function boundsOf(object: BoardObject): BoardBounds | null {
+  if (!isBoxed(object)) return null;
+  return { x: object.x, y: object.y, width: object.width, height: object.height };
+}
+
+export function centreOf(bounds: BoardBounds): BoardPoint {
+  return [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2];
+}
+
+/** `point` turned by `degrees` clockwise about `about`. */
+export function turn(point: BoardPoint, about: BoardPoint, degrees: number): BoardPoint {
+  if (degrees === 0) return point;
+  const radians = (degrees * Math.PI) / 180;
+  const [dx, dy] = [point[0] - about[0], point[1] - about[1]];
+  return [
+    about[0] + dx * Math.cos(radians) - dy * Math.sin(radians),
+    about[1] + dx * Math.sin(radians) + dy * Math.cos(radians),
+  ];
+}
+
+function distanceToSegment(point: BoardPoint, start: BoardPoint, end: BoardPoint): number {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const length = dx * dx + dy * dy;
+  const share = length === 0 ? 0 : Math.max(0, Math.min(1, ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / length));
+  return Math.hypot(point[0] - (start[0] + share * dx), point[1] - (start[1] + share * dy));
+}
+
+/** The points a route is drawn through: a curved route sampled along its curve. */
+export function routePolyline(connector: BoardConnector): BoardPoint[] {
+  const points = connector.points ?? [];
+  if (connector.route !== 'curved' || points.length !== 4) return points;
+  const [start, first, second, end] = points as [BoardPoint, BoardPoint, BoardPoint, BoardPoint];
+  const sampled: BoardPoint[] = [];
+  for (let step = 0; step <= 24; step += 1) {
+    const t = step / 24;
+    const u = 1 - t;
+    sampled.push([
+      u * u * u * start[0] + 3 * u * u * t * first[0] + 3 * u * t * t * second[0] + t * t * t * end[0],
+      u * u * u * start[1] + 3 * u * u * t * first[1] + 3 * u * t * t * second[1] + t * t * t * end[1],
+    ]);
+  }
+  return sampled;
+}
+
+/** The middle of a route, where its label sits: along its length, or the middle of its curve. */
+export function routeMiddle(connector: BoardConnector): BoardPoint | null {
+  const points = routePolyline(connector);
+  if (points.length === 0) return null;
+  if (connector.route === 'curved' && points.length > 2) return points[12] ?? points[0]!;
+  let total = 0;
+  for (let index = 1; index < points.length; index += 1) total += Math.hypot(points[index]![0] - points[index - 1]![0], points[index]![1] - points[index - 1]![1]);
+  let left = total / 2;
+  for (let index = 1; index < points.length; index += 1) {
+    const [start, end] = [points[index - 1]!, points[index]!];
+    const length = Math.hypot(end[0] - start[0], end[1] - start[1]);
+    if (length >= left && length > 0) return [start[0] + ((end[0] - start[0]) * left) / length, start[1] + ((end[1] - start[1]) * left) / length];
+    left -= length;
+  }
+  return points[points.length - 1]!;
+}
+
+/** Whether `point` is on `object`, `slack` units around lines included. */
+export function hits(object: BoardObject, point: BoardPoint, slack: number): boolean {
+  if (object.type === 'connector') {
+    const points = routePolyline(object);
+    for (let index = 1; index < points.length; index += 1) {
+      if (distanceToSegment(point, points[index - 1]!, points[index]!) <= slack + (object.stroke?.width ?? 2) / 2) return true;
+    }
+    return false;
+  }
+  if (object.type === 'ink') {
+    const reach = slack + (object.strokeWidth ?? 3) / 2;
+    if (object.points.length === 1) return Math.hypot(point[0] - object.points[0]![0], point[1] - object.points[0]![1]) <= reach;
+    for (let index = 1; index < object.points.length; index += 1) {
+      if (distanceToSegment(point, object.points[index - 1]!, object.points[index]!) <= reach) return true;
+    }
+    return false;
+  }
+  const bounds = boundsOf(object)!;
+  const local = turn(point, centreOf(bounds), -rotationOf(object));
+  if (object.type === 'frame') {
+    // A frame is taken by its title, its edge, or anywhere inside when nothing else is there.
+    const titleTop = bounds.y - FRAME_TITLE_GAP - FRAME_TITLE_FONT_SIZE * LINE_HEIGHT;
+    if (local[0] >= bounds.x && local[0] <= bounds.x + Math.max(120, bounds.width / 2) && local[1] >= titleTop && local[1] < bounds.y) return true;
+  }
+  return (
+    local[0] >= bounds.x - slack &&
+    local[0] <= bounds.x + bounds.width + slack &&
+    local[1] >= bounds.y - slack &&
+    local[1] <= bounds.y + bounds.height + slack
+  );
+}
+
+/** The frontmost object at `point`: frames only when no other object is there. */
+export function objectAt(objects: readonly BoardObject[], point: BoardPoint, slack: number): BoardObject | null {
+  for (let index = objects.length - 1; index >= 0; index -= 1) {
+    const object = objects[index]!;
+    if (object.type !== 'frame' && hits(object, point, slack)) return object;
+  }
+  for (let index = objects.length - 1; index >= 0; index -= 1) {
+    const object = objects[index]!;
+    if (object.type === 'frame' && hits(object, point, slack)) return object;
+  }
+  return null;
+}
+
+/** The axis-aligned box an object covers, its rotation included; a connector's route. */
+export function extentOf(object: BoardObject): BoardBounds | null {
+  if (object.type === 'connector') {
+    const points = object.points ?? [];
+    if (points.length === 0) return null;
+    return boxOf(points);
+  }
+  const bounds = boundsOf(object)!;
+  const rotation = rotationOf(object);
+  if (rotation === 0) return bounds;
+  const centre = centreOf(bounds);
+  return boxOf(
+    [
+      [bounds.x, bounds.y],
+      [bounds.x + bounds.width, bounds.y],
+      [bounds.x + bounds.width, bounds.y + bounds.height],
+      [bounds.x, bounds.y + bounds.height],
+    ].map((corner) => turn(corner as BoardPoint, centre, rotation)),
+  );
+}
+
+export function boxOf(points: readonly BoardPoint[]): BoardBounds {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+export function unionOf(boxes: readonly BoardBounds[]): BoardBounds | null {
+  if (boxes.length === 0) return null;
+  return boxOf(boxes.flatMap((box) => [[box.x, box.y] as BoardPoint, [box.x + box.width, box.y + box.height] as BoardPoint]));
+}
+
+export function intersects(first: BoardBounds, second: BoardBounds): boolean {
+  return first.x <= second.x + second.width && second.x <= first.x + first.width && first.y <= second.y + second.height && second.y <= first.y + first.height;
+}
+
+export function contains(outer: BoardBounds, inner: BoardBounds): boolean {
+  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
+}
+
+/** The objects a marquee holds whole. */
+export function objectsInside(objects: readonly BoardObject[], marquee: BoardBounds): string[] {
+  return objects.filter((object) => {
+    const extent = extentOf(object);
+    return extent !== null && contains(marquee, extent);
+  }).map((object) => object.id);
+}
+
+/** The frontmost frame holding `point`, other than `except`. */
+export function frameAt(objects: readonly BoardObject[], point: BoardPoint, except?: string): BoardFrame | null {
+  for (let index = objects.length - 1; index >= 0; index -= 1) {
+    const object = objects[index]!;
+    if (object.type !== 'frame' || object.id === except) continue;
+    if (point[0] >= object.x && point[0] <= object.x + object.width && point[1] >= object.y && point[1] <= object.y + object.height) return object;
+  }
+  return null;
+}
+
+function position(object: BoardObject): [number, number] {
+  if (object.type === 'connector') {
+    const first = object.points?.[0] ?? ('point' in object.from ? object.from.point : null);
+    return first ? [first[1], first[0]] : [0, 0];
+  }
+  return [object.y, object.x];
+}
+
+function sorted(objects: BoardObject[]): BoardObject[] {
+  return objects.sort((left, right) => {
+    const [leftY, leftX] = position(left);
+    const [rightY, rightX] = position(right);
+    return leftY - rightY || leftX - rightX;
+  });
+}
+
+/**
+ * The reading order of a board: each frame from top to bottom then left to right, with its
+ * members in the same order, then the objects outside any frame.
+ */
+export function readingOrder(objects: readonly BoardObject[]): { frame: BoardFrame | null; members: BoardObject[] }[] {
+  const frames = sorted(objects.filter((object) => object.type === 'frame')) as BoardFrame[];
+  const frameIds = new Set(frames.map((frame) => frame.id));
+  const groups = frames.map((frame) => ({
+    frame: frame as BoardFrame | null,
+    members: sorted(objects.filter((object) => object.type !== 'frame' && object.frameId === frame.id)),
+  }));
+  const loose = sorted(objects.filter((object) => object.type !== 'frame' && !(object.frameId && frameIds.has(object.frameId))));
+  return [...groups, { frame: null, members: loose }];
+}
+
+/** The ids of a board in reading order, frames included before their members. */
+export function readingIds(objects: readonly BoardObject[]): string[] {
+  return readingOrder(objects).flatMap((group) => [...(group.frame ? [group.frame.id] : []), ...group.members.map((object) => object.id)]);
+}
+
+/** The visible text of an object, for the contents list and the clipboard. */
+export function textOf(object: BoardObject): string {
+  switch (object.type) {
+    case 'note':
+    case 'shape':
+    case 'text':
+      return object.text ?? '';
+    case 'connector':
+      return object.label ?? '';
+    case 'image':
+      return object.altText ?? '';
+    case 'frame':
+      return object.title ?? '';
+    default:
+      return '';
+  }
+}
+
+/** A new note centred on `at`. */
+export function newNote(at: BoardPoint, color: BoardPaletteColor = 'yellow', text = ''): BoardNote {
+  return { id: newObjectId(), type: 'note', x: Math.round(at[0] - 100), y: Math.round(at[1] - 100), width: 200, height: 200, color, text, fontSize: 24, textAlign: 'center' };
+}
+
+/** The notes or text object plain text pastes as: one note per line up to 50 lines, else one text. */
+export function pastedText(text: string, at: BoardPoint): BoardObject[] {
+  const lines = text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) return [];
+  if (lines.length <= 50) {
+    return lines.map((line, index) => {
+      const note = newNote([at[0], at[1] + index * 220], 'yellow', line.slice(0, 5000));
+      return note;
+    });
+  }
+  const object: BoardText = {
+    id: newObjectId(),
+    type: 'text',
+    x: Math.round(at[0]),
+    y: Math.round(at[1]),
+    width: 600,
+    height: 400,
+    text: text.replace(/\r\n?/g, '\n').slice(0, 5000),
+    fontFamily: 'sans',
+    fontSize: 18,
+    color: 'black',
+  };
+  return [object];
+}
+
+/** The text of HTML, for a paste of rich text. */
+export function htmlText(html: string): string {
+  if (typeof DOMParser === 'undefined') return html.replace(/<[^>]*>/g, ' ');
+  const document = new DOMParser().parseFromString(html, 'text/html');
+  for (const block of document.querySelectorAll('p, div, li, br, h1, h2, h3, h4, h5, h6, tr')) {
+    block.append('\n');
+  }
+  return document.body.textContent ?? '';
+}
+
+/** The MIME type a copy of board objects travels under. */
+export const BOARD_CLIPBOARD_TYPE = 'application/x-rely-board';
+
+/**
+ * Objects copied from a board, given new ids and moved by `offset`: connectors between copies
+ * stay attached to the copies, an end on an object left behind becomes a free point, and a
+ * member whose frame was not copied leaves it.
+ */
+export function copiesOf(objects: readonly BoardObject[], offset: BoardPoint, newId: () => string = newObjectId): BoardObject[] {
+  const ids = new Map(objects.map((object) => [object.id, newId()]));
+  const move = (point: BoardPoint): BoardPoint => [point[0] + offset[0], point[1] + offset[1]];
+  const endpoint = (end: BoardEndpoint, fallback: BoardPoint | undefined): BoardEndpoint => {
+    if ('point' in end) return { point: move(end.point) };
+    const copy = ids.get(end.objectId);
+    if (copy) return { objectId: copy, ...(end.anchor ? { anchor: end.anchor } : {}) };
+    return { point: move(fallback ?? [0, 0]) };
+  };
+  return objects.map((object) => {
+    const frameId = object.frameId ? ids.get(object.frameId) : undefined;
+    const base = { ...object, id: ids.get(object.id)!, frameId: frameId ?? null } as BoardObject;
+    if (base.type === 'connector') {
+      const points = base.points ?? [];
+      return {
+        ...base,
+        from: endpoint(base.from, points[0]),
+        to: endpoint(base.to, points[points.length - 1]),
+        points: points.map(move),
+      };
+    }
+    if (base.type === 'ink') {
+      return { ...base, x: base.x + offset[0], y: base.y + offset[1], points: base.points.map(move) };
+    }
+    return { ...base, x: base.x + offset[0], y: base.y + offset[1] } as BoardObject;
+  });
+}
+
+/** A copy of objects for the clipboard, with the images they show. */
+export interface BoardClipboard {
+  format: 'rely-board';
+  objects: BoardObject[];
+  media: { path: string; base64: string }[];
+}
+
+export function parseClipboard(text: string): BoardClipboard | null {
+  try {
+    const value = JSON.parse(text) as BoardClipboard;
+    if (value?.format !== 'rely-board' || !Array.isArray(value.objects)) return null;
+    return { format: 'rely-board', objects: value.objects, media: Array.isArray(value.media) ? value.media : [] };
+  } catch {
+    return null;
+  }
+}
+
+/** The connectors attached to any of `ids`. */
+export function connectorsOf(objects: readonly BoardObject[], ids: ReadonlySet<string>): BoardConnector[] {
+  return objects.filter(
+    (object): object is BoardConnector =>
+      object.type === 'connector' &&
+      (('objectId' in object.from && ids.has(object.from.objectId)) || ('objectId' in object.to && ids.has(object.to.objectId))),
+  );
+}
+
+/** The ends of a connector as objects, for routing. */
+export function connectorEnds(connector: BoardConnector, byId: ReadonlyMap<string, BoardObject>): BoardObject[] {
+  const ends: BoardObject[] = [];
+  for (const end of [connector.from, connector.to]) {
+    if ('objectId' in end) {
+      const object = byId.get(end.objectId);
+      if (object) ends.push(object);
+    }
+  }
+  return ends;
+}
+
+/** A board's objects by id. */
+export function indexObjects(board: BoardJson): Map<string, BoardObject> {
+  return new Map((board.objects ?? []).map((object) => [object.id, object]));
+}
+
+/** `value` within [`low`, `high`]. */
+export function clamp(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value));
+}
+
+/** A zoom step above or below `zoom`. */
+export function nextZoom(zoom: number, direction: 1 | -1): number {
+  if (direction > 0) return ZOOM_STEPS.find((step) => step > zoom + 1e-9) ?? MAX_ZOOM;
+  return [...ZOOM_STEPS].reverse().find((step) => step < zoom - 1e-9) ?? MIN_ZOOM;
+}
+
+/** `m:ss` of milliseconds, rounded up to the second. */
+export function formatTimer(milliseconds: number): string {
+  const seconds = Math.ceil(Math.max(0, milliseconds) / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}

@@ -216,6 +216,32 @@ over the whole screen: a click, the space bar or an arrow runs the next animatio
 next slide in with its transition, hidden slides are skipped and Escape leaves. `SlideShow` plays
 a presentation by itself, for a host's own player.
 
+## A whiteboard
+
+```tsx
+import { WhiteboardEditor, ITALIAN_WHITEBOARD_EDITOR_LABELS, readBoard, writeBoard, type WhiteboardEditorHandle } from '@relybytes/rely-office-react';
+
+const read = readBoard(bytes); // a .rboard
+const board = useRef<WhiteboardEditorHandle>(null);
+
+<WhiteboardEditor ref={board} board={read} labels={ITALIAN_WHITEBOARD_EDITOR_LABELS} />;
+
+const { bytes: saved } = writeBoard(board.current!.board(), board.current!.media());
+```
+
+The tools are select, hand, note, shape, text, connector, pen, eraser, image and frame (V, H, N,
+S, T, C, P, E, I, F). A double click on the canvas adds a note; a drag moves, the handles resize
+and rotate; a connector dropped on an object snaps to its nearest side and follows it. An object
+whose centre is dropped in a frame belongs to it, and a frame moves its members. Text is laid out
+by the core's shared geometry, so it breaks where the PDF breaks it. The view pans with the hand,
+the wheel or Space and a drag, and zooms from 1% to 400% with Ctrl and the wheel, a pinch or the
+menu. Every action has a key (`?` lists them), Tab follows the reading order and "Elenco contenuti"
+lists the board as text. Below 768 pixels of width the board opens to view. Images are checked by
+their bytes and drawn again without their EXIF data, at most 4,096 pixels on a side. Given
+`collaboration: { shared, awareness, voter, serverOffset }`, the editor edits a room's
+`SharedBoard`, shows the others' pointers and selections, and offers the vote, the timer and
+reactions.
+
 ## Editing together
 
 Each editor takes a `collaboration` prop and edits a shared copy instead of its own: documents,

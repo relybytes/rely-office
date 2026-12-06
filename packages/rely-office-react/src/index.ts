@@ -123,3 +123,43 @@ export {
   type TextEncodingName,
   type TextFile,
 } from './text/text-files.js';
+
+export {
+  ENGLISH_WHITEBOARD_EDITOR_LABELS,
+  ITALIAN_WHITEBOARD_EDITOR_LABELS,
+  BOARD_REACTIONS,
+  type BoardReaction,
+  type WhiteboardEditorLabels,
+} from './board/labels.js';
+export {
+  WhiteboardEditor,
+  type WhiteboardCollaboration,
+  type WhiteboardEditorHandle,
+  type WhiteboardEditorProps,
+  type WhiteboardTool,
+} from './board/whiteboard-editor.js';
+export { BoardObjectView, textLayout, type BoardObjectViewProps } from './board/board-view.js';
+export {
+  BoardImageError,
+  MAX_BOARD_IMAGE_BYTES,
+  MAX_IMAGE_SIDE,
+  prepareBoardImage,
+  sha256Hex,
+  sniffBoardImage,
+  type BoardImageRefusal,
+  type PreparedBoardImage,
+} from './board/board-images.js';
+export {
+  BOARD_CLIPBOARD_TYPE,
+  BOARD_PALETTE,
+  NOTE_COLORS,
+  PALETTE_COLORS,
+  SELECTION_COLOR,
+  CANVAS_COLOR,
+  contrast,
+  copiesOf,
+  pastedText,
+  readingIds,
+  readingOrder,
+  type BoardClipboard,
+} from './board/board-model.js';
