@@ -17,6 +17,9 @@ below 1.0, a minor version may change the API.
 
 - `rely-office-core` builds again with `html5gum` 0.9.2, which added a processing-instruction
   token: the HTML reader ignores it like a comment. The fuzz targets failed to compile since then.
+- A formula with a name made only of the `_xlpm.` prefix, or of the prefix and a word that reads
+  as something else (`_xlpm.A1`, `_xlpm.TRUE`), keeps the prefix: it used to print back to a
+  formula that no longer parsed or meant something else. Found by the `formula` fuzz target.
 
 ## 0.14.0
 

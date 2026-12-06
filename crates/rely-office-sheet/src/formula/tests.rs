@@ -91,6 +91,12 @@ fn reads_references() {
         parse_formula("_xlpm.total").unwrap(),
         Expr::Name("total".to_owned())
     );
+    // A prefix with no name after it, or with a cell after it, stays, so the formula reads back.
+    for kept in ["_xlpm.", "_xlpm.A1", "_xlpm.TRUE"] {
+        let printed = print_formula(&parse_formula(kept).unwrap());
+        assert_eq!(printed, kept);
+        assert_eq!(print_formula(&parse_formula(&printed).unwrap()), printed);
+    }
     assert_eq!(
         print_formula(&parse_formula("Doppio(2)+_xlfn.MiaFunzione(1)").unwrap()),
         "Doppio(2)+MiaFunzione(1)"
