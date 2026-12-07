@@ -217,6 +217,32 @@ describe('sheet operations', () => {
     expect(transformSheetOperation({ ...op('setDefinedName', 'Somma', '=A1'), guarded: true }, op('setDefinedName', 'SOMMA', '=B1'))).toBeNull();
   });
 
+  it('moves indexes, spans and edits past moved rows and columns', () => {
+    // Rows 2 and 3 land before row 7: rows 4 to 6 move up by two.
+    const down = { at: 2, count: 2, inserted: false, to: 7 };
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((row) => shiftIndex(row, down))).toEqual([0, 1, 5, 6, 2, 3, 4, 7]);
+    expect(shiftSpan(3, 5, down)).toEqual([3, 6]);
+    const move = op('moveRows', 0, 2, 2, 7);
+    expect(transformSheetOperation(op('setInput', 0, 2, 1, 'x'), move)!.args).toEqual([0, 5, 1, 'x']);
+    expect(transformSheetOperation(op('setInput', 0, 4, 1, '=A3+A5'), move)!.args).toEqual([0, 2, 1, '=A6+A3']);
+    expect(transformSheetOperation(op('setInput', 1, 0, 0, '=A3'), move)!.args[3]).toBe('=A3');
+    expect(transformSheetOperation(op('setRowsHidden', 0, 4, 2, true), move)!.args).toEqual([0, 2, 2, true]);
+    expect(transformSheetOperation(op('setColumnWidths', 0, 4, 2, 12), move)!.args).toEqual([0, 4, 2, 12]);
+    expect(transformSheetOperation(op('insertRows', 0, 3, 1), move)!.args).toEqual([0, 6, 1]);
+    expect(transformSheetOperation(op('deleteRows', 0, 4, 1), move)!.args).toEqual([0, 2, 1]);
+    // A move past a deletion keeps the rows that stay; past an insertion its place moves.
+    expect(transformSheetOperation(op('moveRows', 0, 5, 2, 0), op('deleteRows', 0, 0, 1))!.args).toEqual([0, 4, 2, 0]);
+    expect(transformSheetOperation(op('moveRows', 0, 5, 2, 0), op('deleteRows', 0, 5, 2))).toBeNull();
+    expect(transformSheetOperation(op('moveColumns', 0, 1, 1, 9), op('insertColumns', 0, 4, 3))!.args).toEqual([0, 1, 1, 12]);
+    expect(transformSheetOperation(op('moveRows', 0, 0, 1, 3), move)!.args).toEqual([0, 0, 1, 6]);
+    // The format painter names a source and a target, each on its sheet.
+    const paint = op('copyStyles', 0, { top: 0, left: 0, bottom: 1, right: 1 }, 1, { top: 4, left: 0, bottom: 5, right: 3 });
+    expect(transformSheetOperation(paint, op('insertRows', 1, 0, 2))!.args[3]).toEqual({ top: 6, left: 0, bottom: 7, right: 3 });
+    expect(transformSheetOperation(paint, op('deleteRows', 0, 0, 2))).toBeNull();
+    expect(transformSheetOperation(paint, op('removeSheet', 0))).toBeNull();
+    expect(transformSheetOperation({ ...paint, args: [1, paint.args[1], 2, paint.args[3]] }, op('removeSheet', 0))!.args[2]).toBe(1);
+  });
+
   it('moves comment threads and pivot tables past structure', () => {
     expect(transformSheetOperation(op('replyToComment', 0, 3, 0, 'ok'), op('insertRows', 0, 0, 2))!.args).toEqual([0, 5, 0, 'ok']);
     const pivot = { sourceSheet: 1, source: { top: 0, left: 0, bottom: 9, right: 2 }, anchor: { row: 4, column: 4 } };
@@ -314,7 +340,9 @@ describe('formulas carried past structure, against the workbook', () => {
   }
 
   const named = (operation: SheetOperation, sheet: Workbook): SheetOperation =>
-    ['insertRows', 'deleteRows', 'insertColumns', 'deleteColumns', 'renameSheet', 'removeSheet'].includes(operation.method)
+    ['insertRows', 'deleteRows', 'insertColumns', 'deleteColumns', 'moveRows', 'moveColumns', 'renameSheet', 'removeSheet'].includes(
+      operation.method,
+    )
       ? { ...operation, sheetName: sheet.sheets()[operation.args[0] as number]!.name }
       : operation;
 
@@ -360,6 +388,11 @@ describe('formulas carried past structure, against the workbook', () => {
     { method: 'insertColumns', args: [sheet, 1, 1], locale: 'en' },
     { method: 'deleteColumns', args: [sheet, 1, 1], locale: 'en' },
     { method: 'deleteColumns', args: [sheet, 0, 3], locale: 'en' },
+    { method: 'moveRows', args: [sheet, 1, 2, 6], locale: 'en' },
+    { method: 'moveRows', args: [sheet, 4, 3, 0], locale: 'en' },
+    { method: 'moveRows', args: [sheet, 19, 3, 2], locale: 'en' },
+    { method: 'moveColumns', args: [sheet, 0, 1, 3], locale: 'en' },
+    { method: 'moveColumns', args: [sheet, 2, 2, 0], locale: 'en' },
   ];
 
   const formulas: Record<'it' | 'en', string[]> = {
@@ -617,6 +650,61 @@ describe('a shared workbook', () => {
     await network.flush();
     expect(contents(a.sheet)).toEqual(contents(b.sheet));
     expect(contents(a.sheet)).toEqual([[0, 3, "=#REF!+A3+'Dati 2026'!B2"]]);
+  });
+
+  it('moves rows and columns, hides, resizes and paints formats together, and undoes each', async () => {
+    const network = new CollabNetwork<SheetOperation>(sheetRoom(), { transform: transformSheetOperation });
+    const a = await client(network);
+    const b = await client(network, bea);
+    a.grid.setInputs(0, [
+      [0, 0, 'uno'],
+      [1, 0, 'due'],
+      [2, 0, 'tre'],
+      [3, 0, '=A2'],
+    ]);
+    await network.flush();
+    a.grid.moveRows(0, 1, 1, 3);
+    b.grid.setInput(0, 1, 1, 'beside due');
+    b.grid.setRowsHidden(0, 0, 1, true);
+    await network.flush();
+    expect(contents(a.sheet)).toEqual(contents(b.sheet));
+    expect(contents(b.sheet)).toEqual([
+      [0, 0, 'uno'],
+      [1, 0, 'tre'],
+      [2, 0, 'due'],
+      [2, 1, 'beside due'],
+      [3, 0, '=A3'],
+    ]);
+    expect(a.sheet.sheets()[0]!.rowHeights).toEqual([[0, 0]]);
+    b.grid.setColumnWidths(0, 0, 2, 20);
+    a.grid.moveColumns(0, 1, 1, 0);
+    a.grid.copyStyles(0, { top: 0, left: 0, bottom: 0, right: 0 }, 0, { top: 5, left: 0, bottom: 5, right: 1 });
+    await network.flush();
+    expect(contents(a.sheet)).toEqual(contents(b.sheet));
+    expect(a.sheet.sheets()[0]!.columnWidths).toEqual(b.sheet.sheets()[0]!.columnWidths);
+    expect(contents(a.sheet).slice(0, 2)).toEqual([
+      [0, 1, 'uno'],
+      [1, 1, 'tre'],
+    ]);
+
+    // Undo puts the columns back, then the rows; the hidden row and the widths are B's.
+    a.grid.undo();
+    a.grid.undo();
+    a.grid.undo();
+    await network.flush();
+    expect(contents(a.sheet)).toEqual(contents(b.sheet));
+    expect(contents(a.sheet)).toEqual([
+      [0, 0, 'uno'],
+      [1, 0, 'due'],
+      [1, 1, 'beside due'],
+      [2, 0, 'tre'],
+      [3, 0, '=A2'],
+    ]);
+    b.grid.undo();
+    b.grid.undo();
+    await network.flush();
+    expect(b.sheet.sheets()[0]!.rowHeights).toEqual([]);
+    expect(a.sheet.sheets()[0]!.columnWidths).toEqual([]);
   });
 
   it('undoes only its own edits', async () => {

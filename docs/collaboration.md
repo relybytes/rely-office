@@ -186,6 +186,18 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
 - The placement a chart is added or moved to follows inserted and deleted rows and columns as the
   workbook moves the corner of a chart it placed: pushed by an insertion at or before its cell,
   moved to the edge of a deletion with no offset into it.
+- `moveRows` and `moveColumns` are structural too, a permutation (`to` on the shift): what another
+  client made before them follows its rows wherever they went (`movedIndex`), a span and each
+  range of a formula take the places of their two ends, put back in order as the workbook writes
+  them, and a place between rows (an insertion, the landing place of another move) stays after
+  the row that was before it. A move made before another's insertion or deletion keeps the rows
+  of its band that are left, as far as they stay together, and moves its landing place as an
+  insertion's place moves; one whose band was deleted is dropped. Two clients moving the same
+  rows at once both apply, in the room's order. Its undo moves the band back from where it landed.
+- `setRowsHidden`, `setColumnsHidden`, `setRowHeights` and `setColumnWidths` act on a band, which
+  follows the others' structure like a range; their undo sets the sizes the band had back, in runs
+  of the same size. `copyStyles` (the format painter) names a source and a target window, each on
+  its sheet, moved like those of `copyRange`; its undo puts the target's region back.
 - Unqualified references belong to the sheet the formula is on (the first sheet for a workbook
   name, which the workbook writes there); a qualified one is matched by name, so an insertion,
   deletion, rename or removal carries the name of its sheet (`sheetName`, set by the binding for
@@ -239,10 +251,11 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
 `test/collab.test.ts` runs rooms and sessions over an in-memory network (`test/collab-network.ts`):
 seeding and its hand-over, readers refused, `dirty` and save claims, concurrent and late sheet
 operations, undo of one's own edits and of deletions with what they broke, past the others' rows
-and cells, a rename at the same time as a row insertion, reconnection, a refusal (close code 4422)
+and cells, moved rows and columns, hidden and resized ones and the format painter with their
+undo, a rename at the same time as a row insertion, reconnection, a refusal (close code 4422)
 that stops it, the back-off of sockets closed right after they open, and formulas and chart ranges
-moved past structure, each checked against what the workbook does to the same formula already in
-place. `test/collab-editors.test.tsx` runs two
+moved past structure (inserted, deleted and moved rows and columns), each checked against what
+the workbook does to the same formula already in place. `test/collab-editors.test.tsx` runs two
 document editors, two grids and two slide editors against one room; the shared `TextEditor` is
 tested in `src/text/text-editor.test.tsx`. Regions and checkpoints are tested on the Rust side in
 `crates/rely-office-sheet-wasm/src/tests.rs`.

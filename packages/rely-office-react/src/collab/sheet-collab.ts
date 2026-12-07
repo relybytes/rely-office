@@ -100,6 +100,22 @@ function windowOf(cells: [number, number][]): CellWindow | null {
   return { top, left, bottom, right };
 }
 
+/**
+ * The sizes a band of rows or columns has, as runs of the same size (`null` for none of its
+ * own), so an undo sets them back in a few calls; none past `MAX_UNDO_AREA` rows or columns.
+ */
+function sizeRuns(at: number, count: number, sizes: Map<number, number>): [number, number, number | null][] {
+  if (count > MAX_UNDO_AREA) return [];
+  const runs: [number, number, number | null][] = [];
+  for (let index = at; index < at + count; index += 1) {
+    const size = sizes.get(index) ?? null;
+    const last = runs[runs.length - 1];
+    if (last && last[2] === size) last[1] += 1;
+    else runs.push([index, 1, size]);
+  }
+  return runs;
+}
+
 function areaOf(window: CellWindow): number {
   return (window.bottom - window.top + 1) * (window.right - window.left + 1);
 }
@@ -426,6 +442,28 @@ export class SheetCollaboration {
           ...this.brokenFormulas(sheet, { ...follows, inserted: false }, band, locale).map((operation) => ({ ...operation, follows })),
         ];
       }
+      case 'moveRows':
+      case 'moveColumns': {
+        // The block lands before `to`: moving it back from where it lands undoes it.
+        const [from, count, to] = [args[1] as number, args[2] as number, args[3] as number];
+        if (to >= from && to <= from + count) return [];
+        const back = to > from ? [sheet, to - count, count, from] : [sheet, to, count, from + count];
+        return [{ method, args: back, locale }];
+      }
+      case 'setRowsHidden':
+      case 'setRowHeights':
+      case 'setColumnsHidden':
+      case 'setColumnWidths': {
+        const rows = method === 'setRowsHidden' || method === 'setRowHeights';
+        const sizes = new Map((rows ? summary()?.rowHeights : summary()?.columnWidths) ?? []);
+        return sizeRuns(args[1] as number, args[2] as number, sizes).map(([at, count, size]) => ({
+          method: rows ? 'setRowHeights' : 'setColumnWidths',
+          args: [sheet, at, count, size],
+          locale,
+        }));
+      }
+      case 'copyStyles':
+        return restore(args[2] as number, args[3] as CellWindow);
       case 'renameSheet': {
         const name = summary()?.name;
         return name === undefined ? [] : [{ method: 'renameSheet', args: [sheet, name], locale }];

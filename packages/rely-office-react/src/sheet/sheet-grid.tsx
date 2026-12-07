@@ -65,6 +65,7 @@ import {
   NamesPanel,
   ValidationPanel,
 } from './sheet-panels.js';
+import { SheetContextMenu, SizePanel, type MenuPosition, type SheetMenuItem } from './sheet-menus.js';
 import { RelyOfficeError, WorkbookTooLargeToEditError } from '../runtime/shared.js';
 
 const DEFAULT_ROW_HEIGHT = rowHeightPixels(15);
@@ -94,6 +95,28 @@ const ICON_COLOURS = ['#c92a2a', '#f08c00', '#2f9e44', '#1971c2', '#6741d9'];
 interface Selection {
   anchor: CellPosition;
   focus: CellPosition;
+  /** Set when whole rows or columns were chosen by their headers, or by Shift+Space and Ctrl+Space. */
+  whole?: 'rows' | 'columns';
+}
+
+type Axis = 'row' | 'column';
+
+/** Selected row or column headers being dragged to another place. */
+interface HeaderDrag {
+  axis: Axis;
+  from: number;
+  count: number;
+  /** The header pressed, chosen alone when the pointer is let go without moving the band. */
+  pressed: number;
+  /** Where the band would land, before this index; null while that would leave it where it is. */
+  to: number | null;
+}
+
+/** The format painter: the look of `source` goes on the next selection, or on every one while `sticky`. */
+interface Painter {
+  sheet: number;
+  source: CellWindow;
+  sticky: boolean;
 }
 
 interface Editing extends CellPosition {
@@ -269,7 +292,13 @@ export const SheetGrid = forwardRef(function SheetGrid(
   const [chartError, setChartError] = useState<string | null>(null);
   const [pivotError, setPivotError] = useState<string | null>(null);
   const [chartDrag, setChartDrag] = useState<ChartDrag | null>(null);
+  const [menu, setMenu] = useState<{ kind: 'row' | 'column' | 'cell'; position: MenuPosition } | null>(null);
+  const [sizing, setSizing] = useState<{ axis: Axis; position: MenuPosition } | null>(null);
+  const [headerDrag, setHeaderDrag] = useState<HeaderDrag | null>(null);
+  const [painter, setPainter] = useState<Painter | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const rowHeaders = useRef<HTMLDivElement>(null);
+  const columnHeaders = useRef<HTMLDivElement>(null);
   const cellEditor = useRef<HTMLInputElement>(null);
   const barEditor = useRef<HTMLInputElement>(null);
   const pendingCaret = useRef<number | null>(null);
@@ -309,17 +338,36 @@ export const SheetGrid = forwardRef(function SheetGrid(
     return new GridAxis(DEFAULT_ROW_HEIGHT, new Map(sizes));
   }, [workbook, resizing]);
   const columns = useMemo(() => {
-    const sizes: [number, number][] = workbook.summary.columnWidths.map(([column, width]) => [column, columnWidthPixels(width)]);
+    // A width of 0 hides the column, where the pixels of a width would leave a sliver of it.
+    const sizes: [number, number][] = workbook.summary.columnWidths.map(([column, width]) => [
+      column,
+      width === 0 ? 0 : columnWidthPixels(width),
+    ]);
     if (resizing?.axis === 'column') sizes.push([resizing.index, resizing.size]);
     return new GridAxis(DEFAULT_COLUMN_WIDTH, new Map(sizes));
   }, [workbook, resizing]);
   const frozenHeight = rows.offset(frozenRows);
   const frozenWidth = columns.offset(frozenColumns);
 
+  // Rows and columns of size 0 are hidden; the rows a filter hides are its own business.
+  const hiddenRows = useMemo(() => {
+    const filtered = new Set(filter?.hiddenRows ?? []);
+    return new Set(workbook.summary.rowHeights.filter(([row, height]) => height === 0 && !filtered.has(row)).map(([row]) => row));
+  }, [workbook, filter]);
+  const hiddenColumns = useMemo(
+    () => new Set(workbook.summary.columnWidths.filter(([, width]) => width === 0).map(([column]) => column)),
+    [workbook],
+  );
+
   const selected = useMemo(
     () => coverMerges(windowBetween(selection.anchor, selection.focus), workbook.merges),
     [selection, workbook.merges],
   );
+  // Read by the window's mouseup, which outlives a render.
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const painterRef = useRef(painter);
+  painterRef.current = painter;
 
   useEffect(() => {
     if (!collaboration) return;
@@ -443,9 +491,27 @@ export const SheetGrid = forwardRef(function SheetGrid(
     [onChange, refusal],
   );
 
+  /** Put the painter's look on a target: a single cell takes the whole source from there. */
+  const paint = useCallback(
+    (target: CellWindow) => {
+      const current = painterRef.current;
+      if (!current) return;
+      const { source } = current;
+      const one = target.top === target.bottom && target.left === target.right;
+      const window = one
+        ? { top: target.top, left: target.left, bottom: target.top + source.bottom - source.top, right: target.left + source.right - source.left }
+        : target;
+      mutate(() => sheet.copyStyles(current.sheet, source, workbook.index, window));
+      if (!current.sticky) setPainter(null);
+    },
+    [mutate, sheet, workbook.index],
+  );
+
   useEffect(() => {
     const release = () => {
+      const selecting = dragging.current;
       dragging.current = false;
+      if (selecting && painterRef.current) paint(selectedRef.current);
       setFilling((current) => {
         if (current) {
           const { source, target } = current;
@@ -460,7 +526,7 @@ export const SheetGrid = forwardRef(function SheetGrid(
     };
     window.addEventListener('mouseup', release);
     return () => window.removeEventListener('mouseup', release);
-  }, [mutate, sheet, workbook.index]);
+  }, [mutate, sheet, workbook.index, paint]);
 
   useEffect(() => {
     if (!resizing) return;
@@ -625,6 +691,184 @@ export const SheetGrid = forwardRef(function SheetGrid(
     mutate(() => sheet.setColumnWidth(workbook.index, column, columnWidthCharacters(Math.ceil(widest) + 12)));
   };
 
+  /** Choose whole rows, from `from` to `to`, keeping the active cell's column as the anchor's. */
+  const selectRows = (from: number, to: number) =>
+    setSelection({ anchor: { row: from, column: 0 }, focus: { row: to, column: columnCount - 1 }, whole: 'rows' });
+  const selectColumns = (from: number, to: number) =>
+    setSelection({ anchor: { row: 0, column: from }, focus: { row: rowCount - 1, column: to }, whole: 'columns' });
+
+  /** The hidden rows or columns inside a band or right beside it, as one run to show again. */
+  const hiddenAround = (hidden: Set<number>, first: number, last: number): [number, number] | null => {
+    let start = first;
+    let end = last;
+    while (start > 0 && hidden.has(start - 1)) start -= 1;
+    while (hidden.has(end + 1)) end += 1;
+    for (let index = start; index <= end; index += 1) if (hidden.has(index)) return [start, end];
+    return null;
+  };
+
+  /** Move a band of rows or columns before `to`, the selection following it. */
+  const moveBand = (axis: Axis, from: number, count: number, to: number) => {
+    if (to >= from && to <= from + count) return;
+    const moved = mutate(() =>
+      axis === 'row' ? sheet.moveRows(workbook.index, from, count, to) : sheet.moveColumns(workbook.index, from, count, to),
+    );
+    if (!moved) return;
+    const delta = (to > from ? to - count : to) - from;
+    setSelection((current) => {
+      const shift = ({ row, column }: CellPosition): CellPosition =>
+        axis === 'row' ? { row: row + delta, column } : { row, column: column + delta };
+      return { ...current, anchor: shift(current.anchor), focus: shift(current.focus) };
+    });
+  };
+
+  /** Sort the sheet's data by a column, as Google Sheets does: the frozen rows, or a heading, stay on top. */
+  const sortSheetBy = (column: number, descending: boolean) => {
+    if (filterWindow && column >= filterWindow.left && column <= filterWindow.right) {
+      mutate(() => sheet.sortRange(workbook.index, filterWindow, [{ column, descending }], true));
+      return;
+    }
+    const window = { ...usedWindow, top: Math.min(frozenRows, usedWindow.bottom), right: Math.max(usedWindow.right, column) };
+    const heading = frozenRows > 0 ? false : hasHeading(window, column);
+    mutate(() => sheet.sortRange(workbook.index, window, [{ column, descending }], heading));
+  };
+
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    viewport.current?.focus();
+  }, []);
+
+  /** Where a menu opened from the keyboard goes: by the selection's top-left cell. */
+  const menuNearSelection = (): MenuPosition => {
+    const box = viewport.current?.getBoundingClientRect();
+    const x = columns.offset(selected.left) - (selected.left >= frozenColumns ? scroll.left : 0);
+    const y = rows.offset(selected.top) + rows.size(selected.top) - (selected.top >= frozenRows ? scroll.top : 0);
+    return { x: (box?.left ?? 0) + Math.max(0, x) + 4, y: (box?.top ?? 0) + Math.max(0, y) + 2 };
+  };
+
+  const rowItems = (): SheetMenuItem[] => {
+    const { top, bottom } = selected;
+    const count = bottom - top + 1;
+    const lastColumn = Math.max(workbook.summary.columns - 1, selected.right, 0);
+    const shown = hiddenAround(hiddenRows, top, bottom);
+    return [
+      { key: 'insertAbove', label: words.insertRowsAbove(count), onSelect: () => mutate(() => sheet.insertRows(workbook.index, top, count)) },
+      { key: 'insertBelow', label: words.insertRowsBelow(count), onSelect: () => mutate(() => sheet.insertRows(workbook.index, bottom + 1, count)) },
+      { key: 'delete', separator: true, label: words.deleteRows(count), onSelect: () => mutate(() => sheet.deleteRows(workbook.index, top, count)) },
+      {
+        key: 'clear',
+        label: words.clearRows(count),
+        onSelect: () => mutate(() => sheet.clearRange(workbook.index, { top, bottom, left: 0, right: lastColumn })),
+      },
+      { key: 'hide', separator: true, label: words.hideRows(count), onSelect: () => mutate(() => sheet.setRowsHidden(workbook.index, top, count, true)) },
+      {
+        key: 'show',
+        label: words.showRows,
+        disabled: shown === null,
+        onSelect: () => shown && mutate(() => sheet.setRowsHidden(workbook.index, shown[0], shown[1] - shown[0] + 1, false)),
+      },
+      { key: 'resize', label: words.resizeRows(count), onSelect: () => setSizing({ axis: 'row', position: menu?.position ?? menuNearSelection() }) },
+      { key: 'up', separator: true, label: words.moveRowsUp(count), disabled: top === 0, onSelect: () => moveBand('row', top, count, top - 1) },
+      { key: 'down', label: words.moveRowsDown(count), onSelect: () => moveBand('row', top, count, bottom + 2) },
+      {
+        key: 'freeze',
+        separator: true,
+        label: words.freezeToRow(bottom + 1),
+        onSelect: () => mutate(() => sheet.setFrozen(workbook.index, bottom + 1, frozenColumns)),
+      },
+      ...(frozenRows > 0
+        ? [{ key: 'unfreeze', label: words.unfreezeRows, onSelect: () => mutate(() => sheet.setFrozen(workbook.index, 0, frozenColumns)) }]
+        : []),
+    ];
+  };
+
+  const columnItems = (): SheetMenuItem[] => {
+    const { left, right } = selected;
+    const count = right - left + 1;
+    const lastRow = Math.max(workbook.summary.rows - 1, 0);
+    const shown = hiddenAround(hiddenColumns, left, right);
+    const name = columnName(left);
+    return [
+      {
+        key: 'insertLeft',
+        label: words.insertColumnsLeft(count),
+        onSelect: () => mutate(() => sheet.insertColumns(workbook.index, left, count)),
+      },
+      {
+        key: 'insertRight',
+        label: words.insertColumnsRight(count),
+        onSelect: () => mutate(() => sheet.insertColumns(workbook.index, right + 1, count)),
+      },
+      {
+        key: 'delete',
+        separator: true,
+        label: words.deleteColumns(count),
+        onSelect: () => mutate(() => sheet.deleteColumns(workbook.index, left, count)),
+      },
+      {
+        key: 'clear',
+        label: words.clearColumns(count),
+        onSelect: () => mutate(() => sheet.clearRange(workbook.index, { top: 0, bottom: lastRow, left, right })),
+      },
+      {
+        key: 'hide',
+        separator: true,
+        label: words.hideColumns(count),
+        onSelect: () => mutate(() => sheet.setColumnsHidden(workbook.index, left, count, true)),
+      },
+      {
+        key: 'show',
+        label: words.showColumns,
+        disabled: shown === null,
+        onSelect: () => shown && mutate(() => sheet.setColumnsHidden(workbook.index, shown[0], shown[1] - shown[0] + 1, false)),
+      },
+      {
+        key: 'resize',
+        label: words.resizeColumns(count),
+        onSelect: () => setSizing({ axis: 'column', position: menu?.position ?? menuNearSelection() }),
+      },
+      { key: 'left', separator: true, label: words.moveColumnsLeft(count), disabled: left === 0, onSelect: () => moveBand('column', left, count, left - 1) },
+      { key: 'right', label: words.moveColumnsRight(count), onSelect: () => moveBand('column', left, count, right + 2) },
+      {
+        key: 'freeze',
+        separator: true,
+        label: words.freezeToColumn(columnName(right)),
+        onSelect: () => mutate(() => sheet.setFrozen(workbook.index, frozenRows, right + 1)),
+      },
+      ...(frozenColumns > 0
+        ? [{ key: 'unfreeze', label: words.unfreezeColumns, onSelect: () => mutate(() => sheet.setFrozen(workbook.index, frozenRows, 0)) }]
+        : []),
+      { key: 'sortAscending', separator: true, label: words.sortSheetAscending(name), onSelect: () => sortSheetBy(left, false) },
+      { key: 'sortDescending', label: words.sortSheetDescending(name), onSelect: () => sortSheetBy(left, true) },
+    ];
+  };
+
+  const cellItems = (): SheetMenuItem[] => {
+    const from = (items: SheetMenuItem[], axis: string) => (key: string): SheetMenuItem => ({
+      ...items.find((item) => item.key === key)!,
+      key: `${key}-${axis}`,
+      separator: false,
+    });
+    const row = from(rowItems(), 'row');
+    const column = from(columnItems(), 'column');
+    return [
+      row('insertAbove'),
+      row('insertBelow'),
+      column('insertLeft'),
+      column('insertRight'),
+      { ...row('delete'), separator: true },
+      column('delete'),
+      { key: 'paint', separator: true, label: words.paintFormat, onSelect: () => setPainter({ sheet: workbook.index, source: selected, sticky: false }) },
+    ];
+  };
+
+  const openMenu = (kind: 'row' | 'column' | 'cell', position: MenuPosition) => {
+    if (!editable) return;
+    if (editing) commit();
+    setSizing(null);
+    setMenu({ kind, position });
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (editing) return;
     const { anchor, focus } = selection;
@@ -647,6 +891,13 @@ export const SheetGrid = forwardRef(function SheetGrid(
     } else if (command && key === 'r' && editable && selected.right > selected.left) {
       const source = { ...selected, right: selected.left };
       mutate(() => sheet.fillRange(workbook.index, source, selected));
+    } else if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
+      const kind = selection.whole === 'rows' ? 'row' : selection.whole === 'columns' ? 'column' : 'cell';
+      openMenu(kind, menuNearSelection());
+    } else if (event.key === ' ' && event.shiftKey && !command) {
+      selectRows(selected.top, selected.bottom);
+    } else if (event.key === ' ' && command) {
+      selectColumns(selected.left, selected.right);
     } else if (event.key in steps) {
       const [rowStep, columnStep] = steps[event.key];
       moveTo({ row: from.row + rowStep, column: from.column + columnStep }, event.shiftKey);
@@ -662,6 +913,8 @@ export const SheetGrid = forwardRef(function SheetGrid(
       mutate(() => sheet.removeChart(workbook.index, index));
     } else if (event.key === 'Escape' && chosenChart !== null) {
       setChosenChart(null);
+    } else if (event.key === 'Escape' && painter) {
+      setPainter(null);
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && editable) {
       mutate(() => sheet.clearRange(workbook.index, selected));
     } else if (command && ['b', 'i', 'u'].includes(key) && editable) {
@@ -871,6 +1124,12 @@ export const SheetGrid = forwardRef(function SheetGrid(
           if (filling) setFilling((current) => (current ? { ...current, target: fillTarget(current.source, { row, column }) } : current));
           else if (dragging.current) setSelection((current) => ({ anchor: current.anchor, focus: { row, column } }));
         }}
+        onContextMenu={(event) => {
+          if (!editable) return;
+          event.preventDefault();
+          if (!contains(selected, { row, column })) moveTo({ row, column });
+          openMenu('cell', { x: event.clientX, y: event.clientY });
+        }}
         onDoubleClick={() => startEditing()}
       >
         {look?.bar ? (
@@ -902,8 +1161,9 @@ export const SheetGrid = forwardRef(function SheetGrid(
   const renderCells = (window: CellWindow): ReactElement[] => {
     const drawn: ReactElement[] = [];
     for (let row = window.top; row <= window.bottom; row += 1) {
+      if (rows.size(row) === 0) continue;
       for (let column = window.left; column <= window.right; column += 1) {
-        if (coveredBy.has(`${row}:${column}`)) continue;
+        if (coveredBy.has(`${row}:${column}`) || columns.size(column) === 0) continue;
         drawn.push(renderCell(row, column));
       }
     }
@@ -1020,6 +1280,16 @@ export const SheetGrid = forwardRef(function SheetGrid(
           </div>
         ))}
         <div className="rely-sheet-selection" style={selectionRectangle} />
+        {pane === 'main' && headerDrag?.to !== null && headerDrag?.to !== undefined ? (
+          <div
+            className="rely-sheet-drop-line"
+            style={
+              headerDrag.axis === 'row'
+                ? { top: rows.offset(headerDrag.to) - 1, left: 0, width: columns.offset(columnCount), height: 3 }
+                : { top: 0, left: columns.offset(headerDrag.to) - 1, width: 3, height: rows.offset(rowCount) }
+            }
+          />
+        ) : null}
         <div className="rely-sheet-active" style={rectangle(activeArea)} />
         {filling ? <div className="rely-sheet-fill-target" style={rectangle(filling.target)} /> : null}
         {handleHere ? (
@@ -1068,76 +1338,177 @@ export const SheetGrid = forwardRef(function SheetGrid(
 
   const canvasSize = { width: columns.offset(columnCount), height: rows.offset(rowCount) };
 
-  const columnHeader = (column: number) => (
-    <div
-      key={column}
-      role="columnheader"
-      className={column >= selected.left && column <= selected.right ? 'rely-sheet-header rely-sheet-header-selected' : 'rely-sheet-header'}
-      style={{ left: columns.offset(column), width: columns.size(column), height: HEADER_HEIGHT }}
-      onMouseDown={(event) => {
-        setSelection((current) => ({ anchor: event.shiftKey ? current.anchor : { row: 0, column }, focus: { row: rowCount - 1, column } }));
-        focusGrid();
-      }}
-    >
-      {columnName(column)}
-      {editable ? (
-        <span
-          className="rely-sheet-resize-column"
-          title={words.resizeColumn}
-          onMouseDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            const size = columns.size(column);
-            setResizing({ axis: 'column', index: column, origin: event.clientX, base: size, size });
-          }}
-          onDoubleClick={(event) => {
-            event.stopPropagation();
-            fitColumn(column);
-          }}
-        />
-      ) : null}
-    </div>
-  );
+  /** Where the pointer is along the row or column headers, in the coordinates of the canvas. */
+  const headerOffset = (axis: Axis, event: { clientX: number; clientY: number }): number => {
+    const box = (axis === 'row' ? rowHeaders : columnHeaders).current?.getBoundingClientRect();
+    const local = axis === 'row' ? event.clientY - (box?.top ?? 0) : event.clientX - (box?.left ?? 0);
+    const frozenSize = axis === 'row' ? frozenHeight : frozenWidth;
+    return local < frozenSize ? local : local + (axis === 'row' ? scroll.top : scroll.left);
+  };
 
-  const rowHeader = (row: number) => (
-    <div
-      key={row}
-      role="rowheader"
-      className={row >= selected.top && row <= selected.bottom ? 'rely-sheet-header rely-sheet-header-selected' : 'rely-sheet-header'}
-      style={{ top: rows.offset(row), height: rows.size(row), width: HEADER_WIDTH }}
-      onMouseDown={(event) => {
-        setSelection((current) => ({
-          anchor: event.shiftKey ? current.anchor : { row, column: 0 },
-          focus: { row, column: columnCount - 1 },
-        }));
-        focusGrid();
-      }}
-    >
-      {row + 1}
-      {editable ? (
-        <span
-          className="rely-sheet-resize-row"
-          title={words.resizeRow}
-          onMouseDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            const size = rows.size(row);
-            setResizing({ axis: 'row', index: row, origin: event.clientY, base: size, size });
-          }}
-          onDoubleClick={(event) => {
-            event.stopPropagation();
-            mutate(() => sheet.setRowHeight(workbook.index, row, null));
-          }}
-        />
-      ) : null}
-    </div>
-  );
+  // A drag of selected headers: the band lands before the row or column the pointer is nearest.
+  useEffect(() => {
+    if (!headerDrag) return;
+    const axis = headerDrag.axis === 'row' ? rows : columns;
+    const move = (event: MouseEvent) => {
+      const offset = Math.max(0, headerOffset(headerDrag.axis, event));
+      const index = axis.indexAt(offset);
+      const before = offset - axis.offset(index) < axis.size(index) / 2 ? index : index + 1;
+      const to = before >= headerDrag.from && before <= headerDrag.from + headerDrag.count ? null : before;
+      setHeaderDrag((current) => (current && current.to !== to ? { ...current, to } : current));
+    };
+    const finish = () => {
+      const { axis: dragged, from, count, pressed, to } = headerDrag;
+      setHeaderDrag(null);
+      if (to !== null) moveBand(dragged, from, count, to);
+      else if (dragged === 'row') selectRows(pressed, pressed);
+      else selectColumns(pressed, pressed);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', finish);
+    return () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', finish);
+    };
+  });
+
+  /** Press a row or column header: a selected band starts a drag, another header is chosen. */
+  const pressHeader = (axis: Axis, index: number, event: ReactMouseEvent) => {
+    const whole = axis === 'row' ? 'rows' : 'columns';
+    const [first, last] = axis === 'row' ? [selected.top, selected.bottom] : [selected.left, selected.right];
+    const inside = selection.whole === whole && index >= first && index <= last;
+    if (editing) commit();
+    if (event.button === 2) {
+      if (!inside) (axis === 'row' ? selectRows : selectColumns)(index, index);
+      return;
+    }
+    if (event.button !== 0) return;
+    focusGrid();
+    if (inside && editable && !event.shiftKey) {
+      event.preventDefault();
+      setHeaderDrag({ axis, from: first, count: last - first + 1, pressed: index, to: null });
+      return;
+    }
+    const anchor = axis === 'row' ? selection.anchor.row : selection.anchor.column;
+    (axis === 'row' ? selectRows : selectColumns)(event.shiftKey && selection.whole === whole ? anchor : index, index);
+  };
+
+  /** The arrows beside a run of hidden rows or columns, from its first: a click shows the run. */
+  const hiddenMarker = (axis: Axis, index: number): ReactElement | null => {
+    const hidden = axis === 'row' ? hiddenRows : hiddenColumns;
+    if (!editable || !hidden.has(index) || hidden.has(index - 1)) return null;
+    let last = index;
+    while (hidden.has(last + 1)) last += 1;
+    const label = axis === 'row' ? words.showHiddenRows : words.showHiddenColumns;
+    const place = axis === 'row' ? rows.offset(index) : columns.offset(index);
+    return (
+      <button
+        key={`hidden-${index}`}
+        type="button"
+        className="rely-sheet-hidden-marker"
+        aria-label={label}
+        title={label}
+        style={axis === 'row' ? { top: place - 7, left: HEADER_WIDTH - 16 } : { left: place - 7, top: HEADER_HEIGHT - 16 }}
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={() =>
+          mutate(() =>
+            axis === 'row'
+              ? sheet.setRowsHidden(workbook.index, index, last - index + 1, false)
+              : sheet.setColumnsHidden(workbook.index, index, last - index + 1, false),
+          )
+        }
+      >
+        {axis === 'row' ? '⇕' : '⇔'}
+      </button>
+    );
+  };
+
+  const headerClass = (selectedHere: boolean, whole: boolean) =>
+    ['rely-sheet-header', selectedHere ? 'rely-sheet-header-selected' : '', selectedHere && whole ? 'rely-sheet-header-whole' : '']
+      .filter(Boolean)
+      .join(' ');
+
+  const columnHeader = (column: number) =>
+    columns.size(column) === 0 ? (
+      hiddenMarker('column', column)
+    ) : (
+      <div
+        key={column}
+        role="columnheader"
+        className={headerClass(column >= selected.left && column <= selected.right, selection.whole === 'columns')}
+        style={{ left: columns.offset(column), width: columns.size(column), height: HEADER_HEIGHT }}
+        onMouseDown={(event) => pressHeader('column', column, event)}
+        onContextMenu={(event) => {
+          if (!editable) return;
+          event.preventDefault();
+          openMenu('column', { x: event.clientX, y: event.clientY });
+        }}
+      >
+        {columnName(column)}
+        {editable ? (
+          <span
+            className="rely-sheet-resize-column"
+            title={words.resizeColumn}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              const size = columns.size(column);
+              setResizing({ axis: 'column', index: column, origin: event.clientX, base: size, size });
+            }}
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+              fitColumn(column);
+            }}
+          />
+        ) : null}
+      </div>
+    );
+
+  const rowHeader = (row: number) =>
+    rows.size(row) === 0 ? (
+      hiddenMarker('row', row)
+    ) : (
+      <div
+        key={row}
+        role="rowheader"
+        className={headerClass(row >= selected.top && row <= selected.bottom, selection.whole === 'rows')}
+        style={{ top: rows.offset(row), height: rows.size(row), width: HEADER_WIDTH }}
+        onMouseDown={(event) => pressHeader('row', row, event)}
+        onContextMenu={(event) => {
+          if (!editable) return;
+          event.preventDefault();
+          openMenu('row', { x: event.clientX, y: event.clientY });
+        }}
+      >
+        {row + 1}
+        {editable ? (
+          <span
+            className="rely-sheet-resize-row"
+            title={words.resizeRow}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              const size = rows.size(row);
+              setResizing({ axis: 'row', index: row, origin: event.clientY, base: size, size });
+            }}
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+              mutate(() => sheet.setRowHeight(workbook.index, row, null));
+            }}
+          />
+        ) : null}
+      </div>
+    );
 
   const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, offset) => from + offset);
   const frozen = frozenRows > 0 || frozenColumns > 0;
 
   return (
-    <div className={['rely-sheet-grid', className].filter(Boolean).join(' ')}>
+    <div
+      className={['rely-sheet-grid', painter ? 'rely-sheet-painting' : '', headerDrag ? 'rely-sheet-header-dragging' : '', className]
+        .filter(Boolean)
+        .join(' ')}
+    >
       {editable ? (
         <div className="rely-toolbar" role="toolbar" aria-label={words.toolbar}>
           <div className="rely-tool-group">
@@ -1160,6 +1531,23 @@ export const SheetGrid = forwardRef(function SheetGrid(
               onClick={() => step('redo')}
             >
               {'↷'}
+            </button>
+            <button
+              type="button"
+              className="rely-tool"
+              aria-label={words.paintFormat}
+              title={words.paintFormat}
+              aria-pressed={painter !== null}
+              onClick={() =>
+                setPainter((current) => (current ? null : { sheet: workbook.index, source: selected, sticky: false }))
+              }
+              onDoubleClick={() => setPainter({ sheet: workbook.index, source: selected, sticky: true })}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path d="M2 1.5h9v4H2z" fill="none" stroke="currentColor" strokeWidth="1.3" />
+                <path d="M11 3.5h2v4H6.5v2.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+                <path d="M5.5 10h2v5h-2z" fill="currentColor" />
+              </svg>
             </button>
           </div>
           <div className="rely-tool-group">
@@ -1420,16 +1808,26 @@ export const SheetGrid = forwardRef(function SheetGrid(
       <div className="rely-sheet-body">
         <div className="rely-sheet-frame">
           <div className="rely-sheet-corner" style={{ width: HEADER_WIDTH, height: HEADER_HEIGHT }} />
-          <div className="rely-sheet-column-headers" style={{ left: HEADER_WIDTH, height: HEADER_HEIGHT }}>
-            <div style={{ transform: `translateX(${-scroll.left}px)` }}>{range(visible.left, visible.right).map(columnHeader)}</div>
+          <div ref={columnHeaders} className="rely-sheet-column-headers" style={{ left: HEADER_WIDTH, height: HEADER_HEIGHT }}>
+            <div style={{ transform: `translateX(${-scroll.left}px)` }}>
+              {range(Math.max(0, visible.left - 1), visible.right).map(columnHeader)}
+              {headerDrag?.axis === 'column' && headerDrag.to !== null ? (
+                <div className="rely-sheet-drop-line" style={{ top: 0, left: columns.offset(headerDrag.to) - 1, width: 3, height: HEADER_HEIGHT }} />
+              ) : null}
+            </div>
             {frozenColumns > 0 ? (
               <div className="rely-sheet-frozen-headers" style={{ width: frozenWidth, height: HEADER_HEIGHT }}>
                 {range(0, frozenColumns - 1).map(columnHeader)}
               </div>
             ) : null}
           </div>
-          <div className="rely-sheet-row-headers" style={{ top: HEADER_HEIGHT, width: HEADER_WIDTH }}>
-            <div style={{ transform: `translateY(${-scroll.top}px)` }}>{range(visible.top, visible.bottom).map(rowHeader)}</div>
+          <div ref={rowHeaders} className="rely-sheet-row-headers" style={{ top: HEADER_HEIGHT, width: HEADER_WIDTH }}>
+            <div style={{ transform: `translateY(${-scroll.top}px)` }}>
+              {range(Math.max(0, visible.top - 1), visible.bottom).map(rowHeader)}
+              {headerDrag?.axis === 'row' && headerDrag.to !== null ? (
+                <div className="rely-sheet-drop-line" style={{ top: rows.offset(headerDrag.to) - 1, left: 0, width: HEADER_WIDTH, height: 3 }} />
+              ) : null}
+            </div>
             {frozenRows > 0 ? (
               <div className="rely-sheet-frozen-headers" style={{ width: HEADER_WIDTH, height: frozenHeight }}>
                 {range(0, frozenRows - 1).map(rowHeader)}
@@ -1771,6 +2169,45 @@ export const SheetGrid = forwardRef(function SheetGrid(
           </>
         ) : null}
       </div>
+      {menu ? (
+        <SheetContextMenu
+          label={menu.kind === 'row' ? words.rowMenu : menu.kind === 'column' ? words.columnMenu : words.cellMenu}
+          items={menu.kind === 'row' ? rowItems() : menu.kind === 'column' ? columnItems() : cellItems()}
+          position={menu.position}
+          onClose={closeMenu}
+        />
+      ) : null}
+      {sizing ? (
+        <SizePanel
+          key={`${sizing.axis}:${selected.top}:${selected.left}`}
+          words={words}
+          axis={sizing.axis}
+          title={
+            sizing.axis === 'row'
+              ? words.resizeRows(selected.bottom - selected.top + 1)
+              : words.resizeColumns(selected.right - selected.left + 1)
+          }
+          initial={sizing.axis === 'row' ? rows.size(selected.top) : columns.size(selected.left)}
+          position={sizing.position}
+          onClose={() => {
+            setSizing(null);
+            focusGrid();
+          }}
+          onApply={(pixels) => {
+            setSizing(null);
+            if (sizing.axis === 'row') {
+              const count = selected.bottom - selected.top + 1;
+              mutate(() => sheet.setRowHeights(workbook.index, selected.top, count, pixels === null ? null : rowHeightPoints(pixels)));
+            } else {
+              const count = selected.right - selected.left + 1;
+              mutate(() =>
+                sheet.setColumnWidths(workbook.index, selected.left, count, pixels === null ? null : columnWidthCharacters(pixels)),
+              );
+            }
+            focusGrid();
+          }}
+        />
+      ) : null}
       {poweredBy ? <PoweredBy /> : null}
     </div>
   );

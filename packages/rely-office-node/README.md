@@ -227,7 +227,10 @@ throw `INVALID_FORMULA`, `NO_SUCH_SHEET`, `DUPLICATE_SHEET_NAME`, `INVALID_SHEET
 `LAST_SHEET`, `OUT_OF_BOUNDS`, `INVALID_INPUT`, `INVALID_LOCALE`, `INVALID_STYLE`, `INVALID_NAME`
 or `INVALID_CHART`. Each cell of
 `cells` carries its `style`; `stylesJson` and `mergesJson` give the styles and merged ranges a grid
-draws, `clearStyles`, `unmergeCells` and `setRowHeight` complete the set. Saving keeps the styles,
+draws, `clearStyles`, `unmergeCells` and `setRowHeight` complete the set. `moveRows` and
+`moveColumns` move a band of rows or columns, formulas following, `setRowsHidden`,
+`setColumnsHidden`, `setRowHeights` and `setColumnWidths` hide, show and size a band, and
+`copyStyles` copies the look of a window onto another, as a format painter. Saving keeps the styles,
 merges and row heights, and writes the pictures, charts and pivot tables of the file back as they
 were.
 
