@@ -59,6 +59,8 @@ export interface DocumentEditorLabels {
   acceptChanges: string;
   rejectChanges: string;
   clearFormatting: string;
+  /** The format painter: a click paints the next selection, a double click until Escape. */
+  formatPainter: string;
   comments: string;
   resolved: string;
   sectionBreak: string;
@@ -181,6 +183,7 @@ export const ENGLISH_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   acceptChanges: 'Accept all changes',
   rejectChanges: 'Reject all changes',
   clearFormatting: 'Clear formatting',
+  formatPainter: 'Paint format',
   comments: 'Comments',
   resolved: 'Resolved',
   sectionBreak: 'Section break',
@@ -294,6 +297,7 @@ export const ITALIAN_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   acceptChanges: 'Accetta tutte le revisioni',
   rejectChanges: 'Rifiuta tutte le revisioni',
   clearFormatting: 'Cancella formattazione',
+  formatPainter: 'Copia formato',
   comments: 'Commenti',
   resolved: 'Risolto',
   sectionBreak: 'Interruzione di sezione',

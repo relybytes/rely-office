@@ -27,10 +27,19 @@ below 1.0, a minor version may change the API.
   kept on by a double click. New labels in `SheetGridLabels`.
 - Shared spreadsheets carry the new calls as operations (`SHEET_MUTATORS`): a move is moved past
   and moves the others' edits, formulas included, and each new action is undone by its author.
+- A format painter in `DocumentEditor`: a toolbar button (Paint format, Copia formato) copies the
+  text marks and the paragraph formatting of the selection and paints them on the next selection,
+  once with a click or until Escape with a double click, with a brush cursor; Ctrl+Shift+C and
+  Ctrl+Shift+V copy and paste a formatting as in Word. Painting is one undo step and is shared in
+  a collaboration. `RelyFormatPainter` (in `createRelyDocumentExtensions`), its commands
+  `copyFormat`, `pasteFormat` and `stopFormatPainter`, `readFormat`, `applyFormat`,
+  `formatPainterKey`, `formatPainterState` and the label `formatPainter`.
 
 ### Changed
 
 - `SheetGrid` draws a column of width 0 as hidden, where it drew it 5 pixels wide.
+- `DocumentEditorLabels` has a new field, `formatPainter`: a host that builds a full set of labels
+  of its own adds it.
 
 ## 0.16.0
 

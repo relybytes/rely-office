@@ -9,6 +9,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/p
 import type { EditorView } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import type { Alignment, AnchorBase, AnchorPosition, ImageAnchor, ImageWrap } from '../model.js';
+import { RelyFormatPainter } from './format-painter.js';
 import { RelyParagraphFormat } from './formatting.js';
 import { imageNodeView } from './image-view.js';
 import { RelyPagination } from './pagination.js';
@@ -660,6 +661,7 @@ export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptio
     RelySectionBreak,
     RelyParagraphFormat,
     RelySearch,
+    RelyFormatPainter,
     RelyTrackRecording.configure({ author: options.author ?? (() => '') }),
     RelyPagination,
     ...(options.extensions ?? []),

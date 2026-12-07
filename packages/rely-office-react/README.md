@@ -10,7 +10,7 @@ real-time collaboration over Yjs.
 
 | Component | Edits | Saves |
 | --- | --- | --- |
-| `DocumentEditor` | the document tree in a rich-text editor (TipTap): headings, Word's named styles, fonts, sizes, line spacing, every mark of the tree, nested lists, tables with merged cells and resizable columns, images resized, floating images with their wrapping and side, comments, tracked changes recorded while typing, footnote references, equations, page breaks, a page view with headers and footers, find and replace | docx, odt, Markdown or HTML |
+| `DocumentEditor` | the document tree in a rich-text editor (TipTap): headings, Word's named styles, fonts, sizes, line spacing, every mark of the tree, nested lists, tables with merged cells and resizable columns, images resized, floating images with their wrapping and side, comments, tracked changes recorded while typing, footnote references, equations, page breaks, a page view with headers and footers, find and replace, a format painter | docx, odt, Markdown or HTML |
 | `SheetGrid` | a `SheetDocument`: cells, formulas with function suggestions, styles, borders, number formats, merges, conditional formats and data validation with their editors, comments, defined names, charts made from a selection, changed, dragged and resized, rows and columns resized by drag, and inserted, deleted, cleared, hidden, resized, moved (by drag too), frozen and sorted from the menus of their headers and of the cells, the format painter, the fill handle, frozen panes, sort and filter, the file's pictures, sheets, the clipboard | xlsx, ods or csv |
 | `SlideEditor` | the slide model: shapes moved along guides, resized, rotated, selected several at a time, copied and written into, preset shapes, text styled, pictures, tables edited cell by cell, backgrounds, slides added, duplicated, reordered and hidden, speaker notes, transitions and animations, the slide show | pptx or odp |
 | `TextEditor` | a plain text file, its caret and its long lines wrapped or not | the same file, in its encoding, byte order mark and line ending |
@@ -93,7 +93,9 @@ written to the docx as Word's own styles. `pageView` (or its toolbar button) lay
 of the document's size, with its margins, its header and its footer and the pages numbered; a
 paragraph that does not fit is split between its lines and a table between its rows, and the page
 number and page count a header or a footer shows are filled in on each page. A page break goes in
-at the caret. Ctrl+F opens find and replace. With tracked changes on (`trackChanges`, or the
+at the caret. Ctrl+F opens find and replace. The format painter copies the formatting of the
+selection and paints it on the next one, once with a click and until Escape with a double click;
+Ctrl+Shift+C and Ctrl+Shift+V copy and paste a formatting as in Word. With tracked changes on (`trackChanges`, or the
 toolbar), what is typed is marked inserted, what is deleted stays, marked deleted, and a change of
 formatting keeps the formatting it replaced, all by `author`, until it is accepted or rejected,
 one change or all of them; rejecting a formatting change puts the old formatting back.

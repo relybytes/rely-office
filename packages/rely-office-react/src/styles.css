@@ -24,6 +24,7 @@
   --rely-radius: 6px;
   --rely-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
   --rely-page-width: 794px;
+  --rely-format-painter-cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2 2v20' stroke='%23000' stroke-width='2'/%3E%3Crect x='8' y='3' width='12' height='5' rx='1' fill='%23fff' stroke='%23000' stroke-width='1.5'/%3E%3Cpath d='M20 5.5h2v5h-8v3' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3Crect x='12' y='13.5' width='4' height='8' fill='%23000'/%3E%3C/svg%3E") 2 12, copy;
   color: var(--rely-text);
   font-family: var(--rely-font);
   font-size: 14px;
@@ -311,6 +312,12 @@
 
 .rely-document-content.resize-cursor {
   cursor: col-resize;
+}
+
+/* The format painter is armed: a brush over the text, the copy cursor where SVG cursors are not drawn. */
+.rely-document-content.rely-format-painting,
+.rely-document-content.rely-format-painting * {
+  cursor: var(--rely-format-painter-cursor);
 }
 
 .rely-search-match {
