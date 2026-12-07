@@ -140,6 +140,49 @@ bounds, or dropped.
 
 Tested in `src/document/pasted-images.test.tsx`.
 
+### The format painter
+
+The React `DocumentEditor` has Word's format painter (`RelyFormatPainter`, one of
+`createRelyDocumentExtensions`, so a host's own editor has it too). Its toolbar button (a brush,
+`labels.formatPainter`, "Paint format" and "Copia formato") copies the formatting of the selection
+or the caret; a click paints it on the next selection, made with the mouse (when the button is let
+go) or with Shift and the arrows (when Shift is let go), and turns off; a double click keeps it on
+until Escape or another click on the button. While it is armed the button is pressed and the
+editable element has the class `rely-format-painting`, which draws a brush cursor from
+`--rely-format-painter-cursor` (the copy cursor where a browser draws no SVG cursor).
+Ctrl+Shift+C copies the formatting without arming the painter and Ctrl+Shift+V puts it on the
+selection, as in Word; with nothing copied Ctrl+Shift+V is left to the browser, which pastes as
+plain text. No other binding of the editor uses them, but a browser may keep Ctrl+Shift+C for its
+developer tools.
+
+What is copied:
+
+- **the text marks** of the first text of the selection, or the ones at the caret:
+  `FORMATTING_MARKS` (bold, italic, underline, strike, code, superscript, subscript, `textStyle`
+  with the font, size and colour, and `highlight`). Links, comments and tracked changes are not
+  formatting and are neither copied nor touched.
+- **the paragraph formatting** of the paragraph or heading the selection starts in: its type (a
+  heading and its level, or a paragraph), its `align` and its `format` (named style, spacing,
+  line spacing, indents, borders, shading) without its page break before, which belongs to where
+  the paragraph is. A list item keeps being one: the paragraph inside it takes the alignment and
+  the format, never the type of a heading, and lists are never made or undone.
+
+What is painted: the formatting marks of the target selection are cleared and the copied ones set
+on it. The paragraph formatting goes on every paragraph the target touches only when, as Word's
+paragraph mark decides, the source held a whole paragraph (from its start to its end, or across
+into another one), or the target does; otherwise a word painted onto a word changes no paragraph.
+Each painted paragraph keeps its own page break. Ctrl+Shift+V at the caret sets the marks typed
+next, and the paragraph formatting of a whole copied paragraph.
+
+The copy and the arming are kept in the plugin's state (`formatPainterKey`, read with
+`formatPainterState`) by transactions that are not undone and change nothing; painting is one
+ordinary transaction, so it is undone in one step, recorded as a formatting change while changes
+are tracked, and carried to the others of a shared document by the Yjs binding, whose undo takes
+it back in one step too. `readFormat(state)` and `applyFormat(tr, format)` are exported for a
+host's own commands.
+
+Tested in `src/document/format-painter.test.tsx` and, shared, in `test/collab-editors.test.tsx`.
+
 ## Writing an odt
 
 `write_odt(&DocumentTree) -> Vec<u8>` writes the same tree as an OpenDocument text LibreOffice and

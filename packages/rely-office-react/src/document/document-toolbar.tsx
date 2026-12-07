@@ -3,8 +3,9 @@
 
 import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import type { Alignment, ImageAnchor, ImageWrap, NamedStyle, ParagraphFormat } from '../model.js';
+import { formatPainterState } from './format-painter.js';
 import { FONT_FAMILIES, FONT_SIZES, LINE_SPACINGS } from './formatting.js';
 import type { DocumentEditorLabels } from './labels.js';
 import { searchKey } from './search.js';
@@ -47,7 +48,7 @@ function ToolButton({
   label: string;
   active?: boolean;
   disabled?: boolean;
-  onClick: () => void;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
 }>): ReactElement {
   return (
@@ -226,10 +227,18 @@ export function DocumentToolbar({
       canLift: current.can().liftListItem('listItem'),
       image: current.isActive('image'),
       imageAttributes: current.isActive('image') ? current.getAttributes('image') : null,
+      painter: formatPainterState(current.state).mode,
     }),
   });
 
   const chain = () => editor.chain().focus();
+  // A click copies the formatting for the next selection, or turns the painter off; the second
+  // click of a double click keeps it on until Escape or another click.
+  const paintFormat = (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.detail >= 2) chain().copyFormat('sticky').run();
+    else if (state.painter !== 'off') chain().stopFormatPainter().run();
+    else chain().copyFormat('once').run();
+  };
   const openPanel = (next: Panel) => {
     if (panel === 'find' && next !== 'find') editor.commands.setSearch('');
     if (panel === 'find' && next === 'find') {
@@ -339,6 +348,18 @@ export function DocumentToolbar({
           </select>
         </div>
         <div className="rely-tool-group">
+          <ToolButton label={labels.formatPainter} active={state.painter !== 'off'} onClick={paintFormat}>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <rect x="4" y="3" width="14" height="6" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              <path
+                d="M18 6h2v5h-8v3M10 14h4v7h-4z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </ToolButton>
           <ToolButton label={labels.bold} active={state.bold} onClick={() => chain().toggleBold().run()}>
             <b>B</b>
           </ToolButton>

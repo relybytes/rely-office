@@ -35,6 +35,18 @@ export {
 export { createRelyDocumentExtensions, cleanAnchor, safeCssColor, safeCssFontFamily, safeCssFontSize, type RelyDocumentExtensionOptions } from './document/extensions.js';
 export { FONT_FAMILIES, FONT_SIZES, LINE_SPACINGS, RelyParagraphFormat, cleanFormat } from './document/formatting.js';
 export {
+  FORMAT_PAINTING_CLASS,
+  RelyFormatPainter,
+  applyFormat,
+  formatPainterKey,
+  formatPainterState,
+  readFormat,
+  type FormatPainterMode,
+  type FormatPainterState,
+  type PaintedFormat,
+  type PaintedParagraph,
+} from './document/format-painter.js';
+export {
   BUNDLED_FONT_FAMILIES,
   fontGeneric,
   fontStack,

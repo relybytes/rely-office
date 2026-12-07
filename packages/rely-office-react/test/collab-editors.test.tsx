@@ -95,6 +95,44 @@ describe('a document edited together', () => {
     expect(second.current!.editor!.getText()).toBe('Verbale condiviso e approvato');
   });
 
+  it('carries a painted format to the others and takes it back in one undo', async () => {
+    const [left, right] = linked();
+    const bold = { ...tree(), blocks: [{ type: 'paragraph' as const, align: 'center' as const, content: [{ type: 'text' as const, text: 'Titolo', marks: [{ type: 'bold' as const }] }] }, ...tree().blocks] };
+    const first = createRef<DocumentEditorHandle>();
+    const second = createRef<DocumentEditorHandle>();
+    render(
+      <>
+        <DocumentEditor
+          ref={first}
+          document={documentTreeToEditor(bold).document}
+          collaboration={{ doc: left, extensions: documentCollaborationExtensions(fakeSession(left), { name: 'Ada', color: '#2563eb' }), slot: 0, seed: true }}
+        />
+        <DocumentEditor
+          ref={second}
+          document={documentTreeToEditor({ ...tree(), blocks: [] }).document}
+          collaboration={{ doc: right, extensions: documentCollaborationExtensions(fakeSession(right), { name: 'Bea', color: '#15803d' }), slot: 1, seed: false }}
+        />
+      </>,
+    );
+    await waitFor(() => expect(second.current?.editor?.getText()).toContain('Verbale condiviso'));
+    const before = second.current!.getTree().blocks;
+    act(() => {
+      // The whole first paragraph is copied, then painted on the whole second one.
+      first.current!.editor!.chain().setTextSelection({ from: 1, to: 7 }).copyFormat().run();
+      first.current!.editor!.chain().setTextSelection({ from: 9, to: 26 }).pasteFormat().run();
+    });
+    await waitFor(() =>
+      expect(second.current!.getTree().blocks[1]).toMatchObject({
+        align: 'center',
+        content: [{ text: 'Verbale condiviso', marks: [{ type: 'bold' }] }],
+      }),
+    );
+    act(() => {
+      first.current!.editor!.commands.undo();
+    });
+    await waitFor(() => expect(second.current!.getTree().blocks).toEqual(before));
+  });
+
   it('never shares the external source of a pasted image, only its bytes', async () => {
     const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0]);
     vi.stubGlobal('fetch', (url: string) =>
