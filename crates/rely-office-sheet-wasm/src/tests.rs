@@ -372,6 +372,60 @@ fn fills_a_series_as_one_step() {
 }
 
 #[test]
+fn moves_hides_sizes_and_paints_as_one_step_each() {
+    let mut document = SheetDocument::create("it").unwrap();
+    document
+        .set_inputs_json(0, r#"[[0,0,"1"],[1,0,"2"],[2,0,"3"]]"#)
+        .unwrap();
+    document.move_rows(0, 0, 2, 3).unwrap();
+    assert_eq!(document.input(0, 0, 0), "3");
+    document.move_columns(0, 0, 1, 2).unwrap();
+    assert_eq!(document.input(0, 0, 1), "3");
+    assert!(document.undo());
+    assert!(document.undo());
+    assert_eq!(document.input(0, 0, 0), "1");
+
+    let heights = |document: &SheetDocument| {
+        parse(&document.sheets_summary().unwrap())[0]["rowHeights"].clone()
+    };
+    document.set_rows_hidden(0, 1, 3, true).unwrap();
+    assert_eq!(heights(&document), json!([[1, 0.0], [2, 0.0], [3, 0.0]]));
+    assert!(document.undo());
+    assert_eq!(heights(&document), json!([]));
+    document.set_row_heights(0, 0, 2, 30.0).unwrap();
+    document.set_row_heights(0, 0, 1, -1.0).unwrap();
+    assert_eq!(heights(&document), json!([[1, 30.0]]));
+    document.set_columns_hidden(0, 2, 2, true).unwrap();
+    document.set_column_widths(0, 0, 2, 20.0).unwrap();
+    document.set_columns_hidden(0, 0, 9, false).unwrap();
+    assert_eq!(
+        parse(&document.sheets_summary().unwrap())[0]["columnWidths"],
+        json!([[0, 20.0], [1, 20.0]])
+    );
+
+    document
+        .set_style(0, 0, 0, 0, 0, r#"{"bold":true}"#)
+        .unwrap();
+    document.copy_styles(0, 0, 0, 0, 0, 0, 5, 5, 6, 6).unwrap();
+    let bold = |document: &SheetDocument, row: u32| {
+        let cells = parse(&document.window(0, row, 5, row, 5).unwrap());
+        let styles = parse(&document.styles_summary().unwrap());
+        cells
+            .as_array()
+            .and_then(|cells| cells.first())
+            .map_or(json!(false), |cell| {
+                let style = usize::try_from(cell["style"].as_u64().unwrap()).unwrap();
+                styles[style]["font"]["bold"].clone()
+            })
+    };
+    document.set_input(0, 6, 5, "x").unwrap();
+    assert_eq!(bold(&document, 6), json!(true));
+    assert!(document.undo());
+    assert!(document.undo());
+    assert_eq!(document.input(0, 6, 5), "");
+}
+
+#[test]
 fn lists_the_pictures_and_the_functions() {
     let document = SheetDocument::create("it").unwrap();
     assert_eq!(parse(&document.pictures_summary(0).unwrap()), json!([]));

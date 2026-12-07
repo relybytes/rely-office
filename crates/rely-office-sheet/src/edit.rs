@@ -18,15 +18,60 @@ use crate::value::{ErrorKind, Input};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Shift {
-    InsertRows { at: u32, count: u32 },
-    DeleteRows { at: u32, count: u32 },
-    InsertColumns { at: u32, count: u32 },
-    DeleteColumns { at: u32, count: u32 },
+    InsertRows {
+        at: u32,
+        count: u32,
+    },
+    DeleteRows {
+        at: u32,
+        count: u32,
+    },
+    InsertColumns {
+        at: u32,
+        count: u32,
+    },
+    DeleteColumns {
+        at: u32,
+        count: u32,
+    },
+    /// The rows `from..from + count` taken out and put back before the row `to` had: a
+    /// permutation, nothing is inserted or deleted. `to` lies outside `from..=from + count`.
+    MoveRows {
+        from: u32,
+        count: u32,
+        to: u32,
+    },
+    MoveColumns {
+        from: u32,
+        count: u32,
+        to: u32,
+    },
+}
+
+/// Where an index lands when the block `from..from + count` moves before `to`.
+pub(crate) fn moved_index(index: u32, from: u32, count: u32, to: u32) -> u32 {
+    let end = from.saturating_add(count);
+    if (from..end).contains(&index) {
+        if to > end {
+            index + (to - end)
+        } else {
+            index - (from - to)
+        }
+    } else if to > end && (end..to).contains(&index) {
+        index - count
+    } else if to < from && (to..from).contains(&index) {
+        index + count
+    } else {
+        index
+    }
 }
 
 impl Shift {
     pub(crate) fn rows(self) -> bool {
-        matches!(self, Self::InsertRows { .. } | Self::DeleteRows { .. })
+        matches!(
+            self,
+            Self::InsertRows { .. } | Self::DeleteRows { .. } | Self::MoveRows { .. }
+        )
     }
 
     fn limit(self) -> u32 {
@@ -55,13 +100,22 @@ impl Shift {
                     Some(index - count)
                 }
             }
+            Self::MoveRows { from, count, to } | Self::MoveColumns { from, count, to } => {
+                Some(moved_index(index, from, count, to))
+            }
         }
     }
 
     /// Where a span `first..=last` lands: an insertion inside it widens it, a deletion shrinks
-    /// it, and `None` when all of it is deleted.
+    /// it, and `None` when all of it is deleted. Past a move each end follows its own row or
+    /// column, and ends that cross are put back in order.
     fn span(self, first: u32, last: u32) -> Option<(u32, u32)> {
         match self {
+            Self::MoveRows { from, count, to } | Self::MoveColumns { from, count, to } => {
+                let start = moved_index(first, from, count, to);
+                let end = moved_index(last, from, count, to);
+                Some((start.min(end), start.max(end)))
+            }
             Self::InsertRows { .. } | Self::InsertColumns { .. } => {
                 let first = self.index(first)?;
                 let last = self.index(last).unwrap_or(self.limit() - 1);
@@ -600,5 +654,30 @@ mod tests {
         assert_eq!(delete.span(0, 3), Some((0, 1)));
         assert_eq!(delete.span(2, 4), None);
         assert_eq!(Shift::DeleteRows { at: 0, count: 2 }.span(0, 1), None);
+    }
+
+    #[test]
+    fn moves_indexes_and_spans_as_a_permutation() {
+        // Rows 2..4 land before row 7: rows 4..6 move up by two.
+        let down = Shift::MoveRows {
+            from: 2,
+            count: 2,
+            to: 7,
+        };
+        let landed: Vec<_> = (0..8).filter_map(|row| down.index(row)).collect();
+        assert_eq!(landed, vec![0, 1, 5, 6, 2, 3, 4, 7]);
+        // Columns 5..7 land before column 1: columns 1..4 move right by two.
+        let left = Shift::MoveColumns {
+            from: 5,
+            count: 2,
+            to: 1,
+        };
+        let landed: Vec<_> = (0..8).filter_map(|column| left.index(column)).collect();
+        assert_eq!(landed, vec![0, 3, 4, 5, 6, 1, 2, 7]);
+        // The ends of a span follow their own rows, put back in order.
+        assert_eq!(down.span(0, 3), Some((0, 6)));
+        assert_eq!(down.span(3, 5), Some((3, 6)));
+        assert_eq!(down.span(2, 4), Some((2, 5)));
+        assert_eq!(left.span(1, 6), Some((2, 3)));
     }
 }

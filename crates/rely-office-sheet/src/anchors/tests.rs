@@ -288,3 +288,32 @@ fn a_sheet_without_a_drawing_shifts_as_before() {
     workbook.insert_rows(0, 0, 2).unwrap();
     assert_eq!(workbook.charts(0), Vec::new());
 }
+
+#[test]
+fn an_anchor_follows_rows_moved_past_it_and_its_own_rows_moved_away() {
+    let xml = drawing(&[two_cell(None, (1, 10, 4, 20), (3, 30, 8, 40))]);
+    assert_eq!(
+        after(
+            &xml,
+            Shift::MoveRows {
+                from: 0,
+                count: 2,
+                to: 10
+            }
+        ),
+        vec![vec![(1, 10, 2, 20), (3, 30, 6, 40)]],
+        "rows above it moved below it lift it"
+    );
+    assert_eq!(
+        after(
+            &xml,
+            Shift::MoveRows {
+                from: 4,
+                count: 5,
+                to: 0
+            }
+        ),
+        vec![vec![(1, 10, 0, 20), (3, 30, 4, 40)]],
+        "its own rows moved up take it along"
+    );
+}

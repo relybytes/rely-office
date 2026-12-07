@@ -573,3 +573,136 @@ fn allows_edits_that_add_no_cells_above_the_editable_limit() {
         Err(EditError::TooLargeToEdit { cells: 5, limit: 2 })
     ));
 }
+
+#[test]
+fn moves_rows_with_their_looks_and_the_formulas_that_name_them() {
+    let mut book = Workbook::new();
+    let other = book.add_sheet("Dati").unwrap();
+    for row in 1..=5 {
+        typed(&mut book, 0, &format!("A{row}"), &row.to_string());
+    }
+    typed(&mut book, 0, "B1", "=A2*10");
+    typed(&mut book, 0, "B4", "=SUM(A1:A3)");
+    typed(&mut book, other, "A1", "=Foglio1!A2+SUM(Foglio1!A2:A4)");
+    book.set_row_height(0, 1, Some(30.0)).unwrap();
+    let bold = crate::styling::StylePatch {
+        bold: Some(true),
+        ..crate::styling::StylePatch::default()
+    };
+    book.set_style(0, (cell("A2"), cell("A2")), &bold).unwrap();
+
+    // Rows 2 and 3 land before row 5, and row 4 closes the gap they leave.
+    book.move_rows(0, 1, 2, 4).unwrap();
+    let column: Vec<Value> = (0..5)
+        .map(|row| book.value(0, CellRef::new(row, 0)))
+        .collect();
+    assert_eq!(
+        column,
+        [1.0, 4.0, 2.0, 3.0, 5.0].map(Value::Number).to_vec()
+    );
+    assert_eq!(book.sheets()[0].row_heights.get(&2), Some(&30.0));
+    assert!(book.style(0, cell("A3")).font.bold);
+    assert!(!book.style(0, cell("A2")).font.bold);
+    // A reference follows its cell; a range keeps its ends' cells, put back in order.
+    assert_eq!(formula(&book, 0, "B1"), "=A3*10");
+    assert_eq!(formula(&book, 0, "B2"), "=SUM(A1:A4)");
+    assert_eq!(
+        formula(&book, other, "A1"),
+        "=Foglio1!A3+SUM(Foglio1!A2:A3)"
+    );
+    assert_eq!(book.value(0, cell("B1")), Value::Number(20.0));
+
+    // Moving back up restores the order.
+    book.move_rows(0, 2, 2, 1).unwrap();
+    let column: Vec<Value> = (0..5)
+        .map(|row| book.value(0, CellRef::new(row, 0)))
+        .collect();
+    assert_eq!(
+        column,
+        [1.0, 2.0, 3.0, 4.0, 5.0].map(Value::Number).to_vec()
+    );
+    assert_eq!(formula(&book, 0, "B1"), "=A2*10");
+}
+
+#[test]
+fn moves_columns_and_refuses_moves_that_split_a_merge() {
+    let mut book = Workbook::new();
+    typed(&mut book, 0, "A1", "a");
+    typed(&mut book, 0, "B1", "b");
+    typed(&mut book, 0, "C1", "c");
+    typed(&mut book, 0, "A2", "=C1");
+    book.set_column_width(0, 2, Some(20.0)).unwrap();
+    book.move_columns(0, 2, 1, 0).unwrap();
+    assert_eq!(book.display(0, cell("A1"), Locale::English), "c");
+    assert_eq!(book.display(0, cell("C1"), Locale::English), "b");
+    assert_eq!(formula(&book, 0, "B2"), "=A1");
+    assert_eq!(book.sheets()[0].column_widths.get(&0), Some(&20.0));
+
+    // A move onto itself changes nothing; past the grid is refused.
+    book.move_columns(0, 0, 2, 1).unwrap();
+    assert_eq!(book.display(0, cell("A1"), Locale::English), "c");
+    assert_eq!(
+        book.move_columns(0, MAX_COLUMNS - 1, 2, 0),
+        Err(EditError::OutOfBounds)
+    );
+
+    book.merge_cells(0, (cell("A5"), cell("A6"))).unwrap();
+    assert_eq!(book.move_rows(0, 4, 1, 9), Err(EditError::OutOfBounds));
+    assert_eq!(book.move_rows(0, 0, 1, 5), Err(EditError::OutOfBounds));
+    // Whole, it moves.
+    book.move_rows(0, 4, 2, 9).unwrap();
+    assert_eq!(
+        book.merges(0),
+        &[CellRange {
+            first_row: 7,
+            first_column: 0,
+            last_row: 8,
+            last_column: 0
+        }]
+    );
+}
+
+#[test]
+fn hides_and_shows_rows_and_columns_through_a_file() {
+    let mut book = Workbook::new();
+    typed(&mut book, 0, "A1", "1");
+    book.set_row_height(0, 3, Some(40.0)).unwrap();
+    book.set_rows_hidden(0, 1, 2, true).unwrap();
+    book.set_columns_hidden(0, 2, 1, true).unwrap();
+    for (bytes, name) in [
+        (crate::xlsx::write_xlsx(&book).unwrap(), "a.xlsx"),
+        (crate::ods::write_ods(&book).unwrap(), "a.ods"),
+    ] {
+        let read = crate::xlsx::read_spreadsheet(
+            &bytes,
+            Some(name),
+            &rely_office_core::Limits::default(),
+            Locale::English,
+        )
+        .unwrap();
+        let sheet = &read.sheets()[0];
+        assert_eq!(sheet.row_heights.get(&1), Some(&0.0), "{name}");
+        assert_eq!(sheet.row_heights.get(&2), Some(&0.0), "{name}");
+        assert_eq!(sheet.column_widths.get(&2), Some(&0.0), "{name}");
+        assert_ne!(sheet.row_heights.get(&3), Some(&0.0), "{name}");
+    }
+    // Showing a band again touches only its hidden rows.
+    book.set_rows_hidden(0, 0, 5, false).unwrap();
+    assert_eq!(
+        book.sheets()[0].row_heights.iter().collect::<Vec<_>>(),
+        vec![(&3, &40.0)]
+    );
+    book.set_columns_hidden(0, 0, 4, false).unwrap();
+    assert!(book.sheets()[0].column_widths.is_empty());
+
+    book.set_row_heights(0, 0, 3, Some(25.0)).unwrap();
+    book.set_column_widths(0, 1, 2, Some(12.0)).unwrap();
+    assert_eq!(book.sheets()[0].row_heights.len(), 4);
+    assert_eq!(book.sheets()[0].column_widths.len(), 2);
+    book.set_row_heights(0, 0, 10, None).unwrap();
+    assert!(book.sheets()[0].row_heights.is_empty());
+    assert_eq!(
+        book.set_rows_hidden(0, MAX_ROWS - 1, 2, true),
+        Err(EditError::OutOfBounds)
+    );
+}

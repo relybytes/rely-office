@@ -475,6 +475,170 @@ impl Workbook {
         Ok(())
     }
 
+    /// Set the height of `count` rows from `at` in one edit, as [`Workbook::set_row_height`]
+    /// sets one: 0 hides them, `None` lets them fit their content.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::NoSuchSheet`], [`EditError::OutOfBounds`] past the grid.
+    pub fn set_row_heights(
+        &mut self,
+        sheet: usize,
+        at: u32,
+        count: u32,
+        height: Option<f64>,
+    ) -> Result<(), EditError> {
+        let height = height
+            .filter(|height| height.is_finite())
+            .map(|height| height.clamp(0.0, MAX_ROW_HEIGHT));
+        let sizes = &mut self.band_sizes(sheet, at, count, MAX_ROWS)?.row_heights;
+        set_sizes(sizes, at, count, height);
+        Ok(())
+    }
+
+    /// Set the width of `count` columns from `at` in one edit, in characters: 0 hides them,
+    /// `None` gives them the default width.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::NoSuchSheet`], [`EditError::OutOfBounds`] past the grid.
+    pub fn set_column_widths(
+        &mut self,
+        sheet: usize,
+        at: u32,
+        count: u32,
+        width: Option<f64>,
+    ) -> Result<(), EditError> {
+        let width = width
+            .filter(|width| width.is_finite())
+            .map(|width| width.clamp(0.0, 255.0));
+        let sizes = &mut self
+            .band_sizes(sheet, at, count, MAX_COLUMNS)?
+            .column_widths;
+        set_sizes(sizes, at, count, width);
+        Ok(())
+    }
+
+    /// Hide `count` rows from `at`, or show the hidden ones among them again. A hidden row has
+    /// the height 0, as a file keeps it; one shown again fits its content.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::NoSuchSheet`], [`EditError::OutOfBounds`] past the grid.
+    pub fn set_rows_hidden(
+        &mut self,
+        sheet: usize,
+        at: u32,
+        count: u32,
+        hidden: bool,
+    ) -> Result<(), EditError> {
+        let sizes = &mut self.band_sizes(sheet, at, count, MAX_ROWS)?.row_heights;
+        set_hidden(sizes, at, count, hidden);
+        Ok(())
+    }
+
+    /// Hide `count` columns from `at`, or show the hidden ones among them again with the
+    /// default width.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::NoSuchSheet`], [`EditError::OutOfBounds`] past the grid.
+    pub fn set_columns_hidden(
+        &mut self,
+        sheet: usize,
+        at: u32,
+        count: u32,
+        hidden: bool,
+    ) -> Result<(), EditError> {
+        let sizes = &mut self
+            .band_sizes(sheet, at, count, MAX_COLUMNS)?
+            .column_widths;
+        set_hidden(sizes, at, count, hidden);
+        Ok(())
+    }
+
+    /// The sheet a band of rows or columns is on, once the band is checked to fit the grid.
+    fn band_sizes(
+        &mut self,
+        sheet: usize,
+        at: u32,
+        count: u32,
+        limit: u32,
+    ) -> Result<&mut crate::model::Sheet, EditError> {
+        if at.checked_add(count).is_none_or(|end| end > limit) {
+            return Err(EditError::OutOfBounds);
+        }
+        self.sheets
+            .get_mut(sheet)
+            .ok_or(EditError::NoSuchSheet(sheet))
+    }
+
+    /// Give the cells of `target` the look of the cells of `source`, as the format painter does:
+    /// the style of each cell and its number format, never its content. A target larger than the
+    /// source repeats it, each target cell taking the look of the source cell at the same place
+    /// in the repeated pattern; a target smaller takes the part that fits.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::NoSuchSheet`], [`EditError::OutOfBounds`] past the grid, past
+    /// [`MAX_STYLED_AREA`] cells or [`MAX_STYLED_CELLS`] styled cells.
+    pub fn copy_styles(
+        &mut self,
+        sheet: usize,
+        source: (CellRef, CellRef),
+        target_sheet: usize,
+        target: (CellRef, CellRef),
+    ) -> Result<(), EditError> {
+        let source = rectangle(source)?;
+        let target = rectangle(target)?;
+        if sheet >= self.sheets.len() {
+            return Err(EditError::NoSuchSheet(sheet));
+        }
+        if target_sheet >= self.sheets.len() {
+            return Err(EditError::NoSuchSheet(target_sheet));
+        }
+        let height = source.last_row - source.first_row + 1;
+        let width = source.last_column - source.first_column + 1;
+        let origin = |cell: CellRef| {
+            CellRef::new(
+                source.first_row + (cell.row - target.first_row) % height,
+                source.first_column + (cell.column - target.first_column) % width,
+            )
+        };
+        let looks: Vec<(CellRef, u32, NumberFormat)> = cells_of(target)
+            .map(|cell| {
+                let from = origin(cell);
+                let format = self.sheets[sheet]
+                    .cells
+                    .get(&from)
+                    .map_or(NumberFormat::General, |content| content.format);
+                (cell, self.style_id(sheet, from), format)
+            })
+            .collect();
+        let added = looks
+            .iter()
+            .filter(|(cell, id, _)| {
+                *id != 0 && !self.sheets[target_sheet].styles.contains_key(cell)
+            })
+            .count();
+        if self.styled_count() + added > MAX_STYLED_CELLS {
+            return Err(EditError::OutOfBounds);
+        }
+        let painted = &mut self.sheets[target_sheet];
+        for (cell, id, format) in looks {
+            if id == 0 {
+                painted.styles.remove(&cell);
+            } else {
+                painted.styles.insert(cell, id);
+            }
+            if let Some(content) = painted.cells.get_mut(&cell) {
+                content.format = format;
+            }
+        }
+        self.touch();
+        Ok(())
+    }
+
     /// The number format a cell is shown with: its own, else the code of its style.
     pub(crate) fn shown_format(&self, sheet: usize, cell: CellRef) -> (NumberFormat, Option<&str>) {
         let format = self
@@ -504,6 +668,30 @@ impl Workbook {
         } else {
             self.sheets[sheet].styles.insert(cell, id);
         }
+    }
+}
+
+/// Give the sizes of a band of rows or columns one value, `None` removing them.
+fn set_sizes(
+    sizes: &mut std::collections::BTreeMap<u32, f64>,
+    at: u32,
+    count: u32,
+    size: Option<f64>,
+) {
+    let end = at.saturating_add(count);
+    match size {
+        Some(size) => sizes.extend((at..end).map(|index| (index, size))),
+        None => sizes.retain(|index, _| !(at..end).contains(index)),
+    }
+}
+
+/// Hide a band of rows or columns, size 0, or show the hidden ones among them again.
+fn set_hidden(sizes: &mut std::collections::BTreeMap<u32, f64>, at: u32, count: u32, hidden: bool) {
+    let end = at.saturating_add(count);
+    if hidden {
+        sizes.extend((at..end).map(|index| (index, 0.0)));
+    } else {
+        sizes.retain(|index, size| !(at..end).contains(index) || *size != 0.0);
     }
 }
 
