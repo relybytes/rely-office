@@ -125,7 +125,8 @@ struct FoundAnchor {
 }
 
 /// Where a corner lands: past an insertion at or above it, it moves down; inside a deletion it
-/// goes to the deletion's edge with no offset; below one it moves up.
+/// goes to the deletion's edge with no offset; below one it moves up; past a move it follows its
+/// row or column.
 fn moved(shift: Shift, index: i64, offset: i64) -> (i64, i64) {
     let limit = i64::from(if shift.rows() { MAX_ROWS } else { MAX_COLUMNS }) - 1;
     match shift {
@@ -145,6 +146,15 @@ fn moved(shift: Shift, index: i64, offset: i64) -> (i64, i64) {
             } else {
                 (index - count, offset)
             }
+        }
+        Shift::MoveRows { from, count, to } | Shift::MoveColumns { from, count, to } => {
+            let Ok(cell) = u32::try_from(index) else {
+                return (index, offset);
+            };
+            (
+                i64::from(crate::edit::moved_index(cell, from, count, to)),
+                offset,
+            )
         }
     }
 }

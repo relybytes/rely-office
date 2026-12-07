@@ -1286,6 +1286,26 @@ export interface SheetDocument {
   deleteRows(sheet: number, at: number, count?: number): void;
   insertColumns(sheet: number, at: number, count?: number): void;
   deleteColumns(sheet: number, at: number, count?: number): void;
+  /**
+   * Move `count` rows from `from` so they land before the row `to` has now, as dragging row
+   * headers does; the formulas follow the cells they name. Refused when it would split a merge.
+   */
+  moveRows(sheet: number, from: number, count: number, to: number): void;
+  /** Move `count` columns from `from` so they land before the column `to` has now. */
+  moveColumns(sheet: number, from: number, count: number, to: number): void;
+  /** Hide `count` rows from `at` (height 0), or show the hidden ones among them again, fitting their content. */
+  setRowsHidden(sheet: number, at: number, count: number, hidden: boolean): void;
+  /** Hide `count` columns from `at` (width 0), or show the hidden ones among them again at the default width. */
+  setColumnsHidden(sheet: number, at: number, count: number, hidden: boolean): void;
+  /** The height of `count` rows from `at` in points, in one step; null lets them fit their content. */
+  setRowHeights(sheet: number, at: number, count: number, height: number | null): void;
+  /** The width of `count` columns from `at` in characters, in one step; null gives them the default. */
+  setColumnWidths(sheet: number, at: number, count: number, width: number | null): void;
+  /**
+   * Give a target window the look of a source window, the format painter: each cell's style and
+   * number format, never its content. The source repeats over a larger target.
+   */
+  copyStyles(sheet: number, source: CellWindow, targetSheet: number, target: CellWindow): void;
   /** Add a sheet at the end and return its index. */
   addSheet(name: string): number;
   renameSheet(sheet: number, name: string): void;

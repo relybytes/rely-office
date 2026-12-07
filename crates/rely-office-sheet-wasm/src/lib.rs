@@ -2041,6 +2041,174 @@ impl SheetDocument {
         })
     }
 
+    /// Move `count` rows from `from` so they land before the row `to` has now.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = moveRows)]
+    pub fn move_rows(
+        &mut self,
+        sheet: usize,
+        from: u32,
+        count: u32,
+        to: u32,
+    ) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .move_rows(sheet, from, count, to)
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
+    /// Move `count` columns from `from` so they land before the column `to` has now.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = moveColumns)]
+    pub fn move_columns(
+        &mut self,
+        sheet: usize,
+        from: u32,
+        count: u32,
+        to: u32,
+    ) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .move_columns(sheet, from, count, to)
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
+    /// Hide `count` rows from `at`, or show the hidden ones among them again.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = setRowsHidden)]
+    pub fn set_rows_hidden(
+        &mut self,
+        sheet: usize,
+        at: u32,
+        count: u32,
+        hidden: bool,
+    ) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .set_rows_hidden(sheet, at, count, hidden)
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
+    /// Hide `count` columns from `at`, or show the hidden ones among them again.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = setColumnsHidden)]
+    pub fn set_columns_hidden(
+        &mut self,
+        sheet: usize,
+        at: u32,
+        count: u32,
+        hidden: bool,
+    ) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .set_columns_hidden(sheet, at, count, hidden)
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
+    /// Set the height of `count` rows from `at` in points; a negative height lets them fit
+    /// their content.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = setRowHeights)]
+    pub fn set_row_heights(
+        &mut self,
+        sheet: usize,
+        at: u32,
+        count: u32,
+        height: f64,
+    ) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .set_row_heights(sheet, at, count, (height >= 0.0).then_some(height))
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
+    /// Set the width of `count` columns from `at` in characters; a negative width restores
+    /// the default.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = setColumnWidths)]
+    pub fn set_column_widths(
+        &mut self,
+        sheet: usize,
+        at: u32,
+        count: u32,
+        width: f64,
+    ) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .set_column_widths(sheet, at, count, (width >= 0.0).then_some(width))
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
+    /// Give a target rectangle of `target_sheet` the look of a source rectangle, repeated over
+    /// it, as the format painter does.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = copyStyles)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "two rectangles and a sheet, as flat numbers for JavaScript"
+    )]
+    pub fn copy_styles(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+        target_sheet: usize,
+        target_top: u32,
+        target_left: u32,
+        target_bottom: u32,
+        target_right: u32,
+    ) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .copy_styles(
+                    sheet,
+                    (CellRef::new(top, left), CellRef::new(bottom, right)),
+                    target_sheet,
+                    (
+                        CellRef::new(target_top, target_left),
+                        CellRef::new(target_bottom, target_right),
+                    ),
+                )
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
     /// Add a sheet at the end and return its index.
     ///
     /// # Errors

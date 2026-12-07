@@ -690,6 +690,84 @@ impl Workbook {
         self.shift(sheet, crate::edit::Shift::DeleteColumns { at, count })
     }
 
+    /// Move `count` rows from `from` so they land before the row `to` has now, as dragging row
+    /// headers does: the rows between close the gap, and every formula follows the cells it
+    /// names. A move onto itself changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::NoSuchSheet`], [`EditError::OutOfBounds`] past the grid or when the move
+    /// would split a merged range.
+    pub fn move_rows(
+        &mut self,
+        sheet: usize,
+        from: u32,
+        count: u32,
+        to: u32,
+    ) -> Result<(), EditError> {
+        self.move_band(sheet, from, count, to, true)
+    }
+
+    /// Move `count` columns from `from` so they land before the column `to` has now.
+    ///
+    /// # Errors
+    ///
+    /// As [`Workbook::move_rows`].
+    pub fn move_columns(
+        &mut self,
+        sheet: usize,
+        from: u32,
+        count: u32,
+        to: u32,
+    ) -> Result<(), EditError> {
+        self.move_band(sheet, from, count, to, false)
+    }
+
+    fn move_band(
+        &mut self,
+        sheet: usize,
+        from: u32,
+        count: u32,
+        to: u32,
+        rows: bool,
+    ) -> Result<(), EditError> {
+        let target = self
+            .sheets
+            .get(sheet)
+            .ok_or(EditError::NoSuchSheet(sheet))?;
+        let limit = if rows { MAX_ROWS } else { MAX_COLUMNS };
+        let end = from.checked_add(count).ok_or(EditError::OutOfBounds)?;
+        if end > limit || to > limit {
+            return Err(EditError::OutOfBounds);
+        }
+        if count == 0 || (from..=end).contains(&to) {
+            return Ok(());
+        }
+        // A merged range must move whole or stay whole: one the block or the place it lands
+        // cuts through would come apart.
+        let (low, high) = (from.min(to), end.max(to));
+        let cuts = |first: u32, last: u32, edge: u32| first < edge && edge <= last;
+        for merge in &target.merges {
+            let (first, last) = if rows {
+                (merge.first_row, merge.last_row)
+            } else {
+                (merge.first_column, merge.last_column)
+            };
+            if last < low || first >= high {
+                continue;
+            }
+            if cuts(first, last, from) || cuts(first, last, end) || cuts(first, last, to) {
+                return Err(EditError::OutOfBounds);
+            }
+        }
+        let shift = if rows {
+            crate::edit::Shift::MoveRows { from, count, to }
+        } else {
+            crate::edit::Shift::MoveColumns { from, count, to }
+        };
+        self.shift(sheet, shift)
+    }
+
     fn shift(&mut self, sheet: usize, shift: crate::edit::Shift) -> Result<(), EditError> {
         if sheet >= self.sheets.len() {
             return Err(EditError::NoSuchSheet(sheet));

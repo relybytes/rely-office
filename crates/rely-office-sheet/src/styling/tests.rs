@@ -373,3 +373,67 @@ fn an_indent_survives_an_xlsx_and_an_ods() {
         assert_eq!(read.style(0, at(0, 0)).indent, 3, "{name}");
     }
 }
+
+#[test]
+fn copies_styles_tiled_over_a_target_and_keeps_its_content() {
+    let mut workbook = Workbook::new();
+    let bold = StylePatch {
+        bold: Some(true),
+        ..StylePatch::default()
+    };
+    let fill = StylePatch {
+        fill: Some("FFFF00".to_owned()),
+        ..StylePatch::default()
+    };
+    // The source: A1 bold, B1 yellow, A2 as a percentage.
+    workbook.set_style(0, (at(0, 0), at(0, 0)), &bold).unwrap();
+    workbook.set_style(0, (at(0, 1), at(0, 1)), &fill).unwrap();
+    workbook.set_input(0, at(1, 0), "0,5", IT).unwrap();
+    workbook
+        .set_format(0, at(1, 0), NumberFormat::Percent)
+        .unwrap();
+    // The target already has content and a look of its own.
+    workbook.set_input(0, at(4, 0), "1,25", IT).unwrap();
+    workbook.set_input(0, at(5, 2), "testo", IT).unwrap();
+    workbook
+        .set_borders(0, (at(4, 0), at(7, 3)), BorderPlacement::All, Some(&thin()))
+        .unwrap();
+
+    workbook
+        .copy_styles(0, (at(0, 0), at(1, 1)), 0, (at(4, 0), at(7, 3)))
+        .unwrap();
+    // The 2 by 2 source repeats over the 4 by 4 target.
+    for (row, column) in [(4, 0), (4, 2), (6, 0), (6, 2)] {
+        assert!(
+            workbook.style(0, at(row, column)).font.bold,
+            "{row}:{column}"
+        );
+        assert_eq!(workbook.style(0, at(row, column)).borders.top, None);
+    }
+    for (row, column) in [(4, 1), (4, 3), (6, 3)] {
+        assert_eq!(
+            workbook.style(0, at(row, column)).fill.as_deref(),
+            Some("FFFF00")
+        );
+    }
+    assert_eq!(workbook.style_id(0, at(5, 1)), 0);
+    // Content stays; its number format is the source's.
+    assert_eq!(workbook.display(0, at(4, 0), IT), "1,25");
+    assert_eq!(workbook.display(0, at(5, 2), IT), "testo");
+    workbook.set_input(0, at(5, 0), "0,25", IT).unwrap();
+    workbook
+        .copy_styles(0, (at(1, 0), at(1, 0)), 0, (at(5, 0), at(5, 0)))
+        .unwrap();
+    assert_eq!(workbook.display(0, at(5, 0), IT), "25%");
+
+    // Across sheets, and refused past the grid.
+    let other = workbook.add_sheet("Altro").unwrap();
+    workbook
+        .copy_styles(0, (at(0, 0), at(0, 0)), other, (at(2, 2), at(2, 2)))
+        .unwrap();
+    assert!(workbook.style(other, at(2, 2)).font.bold);
+    assert_eq!(
+        workbook.copy_styles(0, (at(0, 0), at(0, 0)), 9, (at(0, 0), at(0, 0))),
+        Err(EditError::NoSuchSheet(9))
+    );
+}

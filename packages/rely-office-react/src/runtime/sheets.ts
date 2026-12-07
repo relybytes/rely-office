@@ -295,6 +295,47 @@ class BrowserSheetDocument implements SheetDocument {
     call(() => this.document.deleteColumns(sheet, at, count));
   }
 
+  moveRows(sheet: number, from: number, count: number, to: number): void {
+    call(() => this.document.moveRows(sheet, from, count, to));
+  }
+
+  moveColumns(sheet: number, from: number, count: number, to: number): void {
+    call(() => this.document.moveColumns(sheet, from, count, to));
+  }
+
+  setRowsHidden(sheet: number, at: number, count: number, hidden: boolean): void {
+    call(() => this.document.setRowsHidden(sheet, at, count, Boolean(hidden)));
+  }
+
+  setColumnsHidden(sheet: number, at: number, count: number, hidden: boolean): void {
+    call(() => this.document.setColumnsHidden(sheet, at, count, Boolean(hidden)));
+  }
+
+  setRowHeights(sheet: number, at: number, count: number, height: number | null): void {
+    call(() => this.document.setRowHeights(sheet, at, count, height ?? -1));
+  }
+
+  setColumnWidths(sheet: number, at: number, count: number, width: number | null): void {
+    call(() => this.document.setColumnWidths(sheet, at, count, width ?? -1));
+  }
+
+  copyStyles(sheet: number, source: CellWindow, targetSheet: number, target: CellWindow): void {
+    call(() =>
+      this.document.copyStyles(
+        sheet,
+        source.top,
+        source.left,
+        source.bottom,
+        source.right,
+        targetSheet,
+        target.top,
+        target.left,
+        target.bottom,
+        target.right,
+      ),
+    );
+  }
+
   addSheet(name: string): number {
     return call(() => this.document.addSheet(String(name)));
   }
