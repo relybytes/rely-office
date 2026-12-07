@@ -313,7 +313,17 @@ fill, borders per side, horizontal and vertical alignment, wrapping, an indent (
   `all`, `outline`, `inside`, `top`, `bottom`, `left`, `right`.
 - `clear_styles(sheet, range)` returns a range to the default look.
 - `merge_cells` merges a range, clearing the content of every cell but the first, as Excel asks;
-  `unmerge_cells` splits it again. `set_row_height` sets a row's height, 0 hiding it.
+  `unmerge_cells` splits it again. `set_row_height` sets a row's height, 0 hiding it;
+  `set_row_heights` and `set_column_widths` size a band of rows or columns in one edit.
+- `set_rows_hidden` and `set_columns_hidden` hide a band (size 0, which an xlsx writes as
+  `hidden="1"` and an ods as `table:visibility="collapse"`, both read back hidden) or show the
+  hidden ones among it again. A row or column shown again fits its content or takes the default
+  width: the model keeps no size behind a hidden one, so the size it had before is not restored.
+  The rows a filter hides are the filter's, and come back with it.
+- `copy_styles(sheet, source, target_sheet, target)` is the format painter: each target cell
+  takes the style and the number format of a source cell, never its content. A target larger than
+  the source repeats it in both directions, as Google Sheets tiles a pasted format; a smaller one
+  takes the part that fits. Merges are not copied.
 
 Row and column edits move styles, merges, row heights and column widths with the cells. A range
 can style at most 1,000,000 cells at once and a sheet hold 2,000,000 styled cells.
@@ -706,6 +716,17 @@ plus 5 (64 when it has none).
 `copy_range` pastes a rectangle with relative references moved by the offset and absolute ones
 kept, clearing the target first, as a spreadsheet's paste does.
 
+`move_rows(sheet, from, count, to)` and `move_columns` take a band out and put it back before the
+row or column `to` names, as dragging headers does in Excel and Google Sheets: nothing is inserted
+or deleted, the rows between close the gap (`Shift::MoveRows`, a permutation). Everything that
+moves with inserted rows moves the same way, each row taking its cells, looks, sizes, comments,
+rules and validations, filter and drawing anchors along. A reference follows its cell wherever the
+cell goes; each end of a range follows its own cell, and a range whose ends cross is written in
+order again, each end keeping its `$`: `=SUM(A2:A4)` reads `=SUM(A3:A4)` once row 2 moves below
+row 4. A move onto itself changes nothing; a band or a place past the grid, or a move that
+would split a merged range (the band, its edges or its landing place cutting through one), is
+refused with `OUT_OF_BOUNDS`.
+
 ### Opening and saving
 
 `read_spreadsheet(bytes, name, limits, locale)` opens xlsx, xls, ods, csv and tsv: every formula
@@ -756,7 +777,8 @@ editor asks for the cells of the window it shows (`cells(sheet, { top, left, bot
 each with its `input`, `display`, `kind` and `format`) and sends each action as a call: `setInput`,
 `setInputs`, `setFormat`, `setColumnWidth`, `setRowHeight`, `setStyle`, `setBorders`,
 `clearStyles`, `mergeCells`, `unmergeCells`, `clearRange`, `copyRange`, `insertRows`, `deleteRows`,
-`insertColumns`, `deleteColumns`, `addSheet`, `renameSheet`, `removeSheet`,
+`insertColumns`, `deleteColumns`, `moveRows`, `moveColumns`, `setRowsHidden`, `setColumnsHidden`,
+`setRowHeights`, `setColumnWidths`, `copyStyles`, `addSheet`, `renameSheet`, `removeSheet`,
 `setConditionalFormats`, `setValidations`, `fillRange`, `sortRange`, `setAutoFilter`,
 `setFilterColumn`, `setFrozen`, `setDefinedName`, `removeDefinedName`, `setComment`,
 `startCommentThread`, `replyToComment`, `setCommentResolved`, `removeCommentReply`,
@@ -775,6 +797,40 @@ throw a `RelyOfficeError` with a stable
 code (`INVALID_FORMULA`, `NO_SUCH_SHEET`, `DUPLICATE_SHEET_NAME`, `INVALID_SHEET_NAME`,
 `LAST_SHEET`, `OUT_OF_BOUNDS`, `INVALID_INPUT`, `INVALID_LOCALE`, `INVALID_STYLE`, `INVALID_NAME`,
 `INVALID_CHART`, and the reading codes on open).
+
+### Row and column actions in the grid
+
+`SheetGrid` gives rows and columns the actions of Google Sheets, each one call of the workbook, so
+one step of the history and one shared operation:
+
+- A right click on a row header, a column header or the cells opens a menu (`role="menu"`) for
+  the rows or columns chosen, worded for how many there are (`insertRowsAbove(3)`, "Inserisci 3
+  righe sopra"): insert above or below, left or right; delete; clear the contents; hide, and show
+  the hidden rows or columns inside the band or right beside it; resize; move up, down, left or
+  right by one; freeze down to this row or up to this column, and unfreeze; for a column, sort the
+  sheet by it from A to Z or Z to A. The sort keeps the frozen rows on top, or a heading row read
+  as the toolbar's sort reads it, and sorts a filter's range when the column is in it. The cells'
+  menu inserts and deletes rows and columns and starts the format painter. A right click inside
+  the chosen headers keeps them; elsewhere it chooses the header first.
+- From the keyboard: Shift+Space chooses the rows of the selection and Ctrl+Space its columns,
+  Shift+F10 or the context menu key opens the menu of what is chosen (rows, columns or cells),
+  the arrow keys, Home and End move through it, Enter chooses, Escape or Tab closes it, and the
+  focus goes back to the grid.
+- Selected headers dragged elsewhere move their rows or columns before the one the pointer is
+  nearest (`moveRows`, `moveColumns`); a line shows where they land, and the selection follows
+  them. A click on a selected header without moving chooses it alone.
+- A hidden run of rows or columns shows a small marker on the headers where it is; a click shows
+  the run again.
+- The size panel takes a size in pixels for every row or column chosen, or fits them to the data
+  (their automatic size, `setRowHeights(..., null)` and `setColumnWidths(..., null)`).
+- The format painter (the brush, "Copia formato", beside undo and redo as in Google Sheets) takes
+  the look of the selection; the next selection made with the pointer receives it
+  (`copyStyles`), a single cell taking the source's whole size from there, and the painter turns
+  off. A double click keeps it on until Escape or another click on it. While it is on the button
+  is pressed (`aria-pressed`) and the cells show a brush cursor.
+
+Cut, copy and paste stay on the keyboard and the browser's own menu: the grid's clipboard answers
+the page's clipboard events, which a menu entry cannot raise.
 
 `pictures` draws the charts in the document's locale. `SheetGrid` shows each one where it sits,
 named for assistive technology as "Chart" and its title, in an editable grid and in a read-only

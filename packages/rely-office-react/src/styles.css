@@ -1597,6 +1597,115 @@
   font-weight: 600;
 }
 
+/* Selected row or column headers are dragged to move them. */
+.rely-sheet-header-selected.rely-sheet-header-whole {
+  cursor: grab;
+}
+
+.rely-sheet-header-dragging,
+.rely-sheet-header-dragging .rely-sheet-header {
+  cursor: grabbing;
+}
+
+/* Where dragged rows or columns would land. */
+.rely-sheet-drop-line {
+  position: absolute;
+  z-index: 3;
+  background: var(--rely-accent);
+  pointer-events: none;
+}
+
+/* The arrows on the headers beside hidden rows or columns; a click shows them again. */
+.rely-sheet-hidden-marker {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid var(--rely-border);
+  border-radius: 3px;
+  background: var(--rely-surface);
+  color: var(--rely-muted);
+  font-size: 9px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rely-sheet-hidden-marker:hover,
+.rely-sheet-hidden-marker:focus-visible {
+  border-color: var(--rely-accent);
+  color: var(--rely-accent);
+}
+
+.rely-sheet-context-menu,
+.rely-sheet-size-panel {
+  position: fixed;
+  z-index: 20;
+  border: 1px solid var(--rely-border);
+  border-radius: var(--rely-radius);
+  background: var(--rely-surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
+}
+
+.rely-sheet-context-menu {
+  min-width: 220px;
+  padding: 4px 0;
+}
+
+.rely-sheet-context-item {
+  display: block;
+  width: 100%;
+  padding: 5px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rely-sheet-context-item:hover,
+.rely-sheet-context-item:focus-visible {
+  outline: none;
+  background: var(--rely-accent-soft);
+}
+
+.rely-sheet-context-item[aria-disabled='true'] {
+  color: var(--rely-muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.rely-sheet-context-separator {
+  margin: 4px 0;
+  border-top: 1px solid var(--rely-border);
+}
+
+.rely-sheet-size-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 240px;
+  padding: 12px;
+}
+
+.rely-sheet-size-panel label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* While the format painter is on, the cells show a brush. */
+.rely-sheet-painting .rely-sheet-cell {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M3 2h11v5H3z' fill='%23ffffff' stroke='%231f2328'/%3E%3Cpath d='M14 4h2v5H9v3' fill='none' stroke='%231f2328'/%3E%3Cpath d='M8 12h2v6H8z' fill='%231f2328'/%3E%3C/svg%3E")
+      9 18,
+    copy;
+}
+
 .rely-sheet-viewport {
   position: absolute;
   right: 0;

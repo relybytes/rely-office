@@ -17,7 +17,7 @@ import type {
   ScaleValue,
   SheetRegion,
 } from '../model.js';
-import { removeFormulaSheet, renameFormulaSheet, shiftFormula } from './formula-references.js';
+import { movedIndex, removeFormulaSheet, renameFormulaSheet, shiftFormula } from './formula-references.js';
 
 /** The calls of a `SheetDocument` that change it, and so travel between clients. */
 export const SHEET_MUTATORS = [
@@ -43,6 +43,13 @@ export const SHEET_MUTATORS = [
   'deleteRows',
   'insertColumns',
   'deleteColumns',
+  'moveRows',
+  'moveColumns',
+  'setRowsHidden',
+  'setColumnsHidden',
+  'setRowHeights',
+  'setColumnWidths',
+  'copyStyles',
   'addSheet',
   'renameSheet',
   'removeSheet',
@@ -109,6 +116,8 @@ export const SHEET_NAMED_MUTATORS: ReadonlySet<SheetMutator> = new Set<SheetMuta
   'deleteRows',
   'insertColumns',
   'deleteColumns',
+  'moveRows',
+  'moveColumns',
   'renameSheet',
   'removeSheet',
 ]);
@@ -122,7 +131,10 @@ export function isSheetMutator(name: string | symbol): name is SheetMutator {
 
 type Axis = 'row' | 'column';
 
-/** A structural change: rows or columns inserted or deleted on a sheet. */
+/**
+ * A structural change: rows or columns inserted or deleted on a sheet, or, with `to`, the
+ * `count` rows or columns from `at` moved before the one `to` names (`inserted` is then false).
+ */
 interface Shift {
   sheet: number;
   sheetName?: string;
@@ -130,12 +142,20 @@ interface Shift {
   at: number;
   count: number;
   inserted: boolean;
+  to?: number;
 }
 
+/** What a shift moves an index or a span by. */
+type IndexShift = Pick<Shift, 'at' | 'count' | 'inserted' | 'to'>;
+
 function structural(operation: SheetOperation): Shift | null {
-  const [sheet, at, count = 1] = operation.args as [number, number, number | undefined];
+  const [sheet, at, count = 1, to] = operation.args as [number, number, number | undefined, number | undefined];
   const named = operation.sheetName === undefined ? {} : { sheetName: operation.sheetName };
   switch (operation.method) {
+    case 'moveRows':
+      return { sheet, ...named, axis: 'row', at, count, inserted: false, to: to ?? at };
+    case 'moveColumns':
+      return { sheet, ...named, axis: 'column', at, count, inserted: false, to: to ?? at };
     case 'insertRows':
       return { sheet, ...named, axis: 'row', at, count, inserted: true };
     case 'deleteRows':
@@ -150,19 +170,24 @@ function structural(operation: SheetOperation): Shift | null {
 }
 
 /** A row or column moved past a shift; null when it was deleted. */
-export function shiftIndex(index: number, shift: Pick<Shift, 'at' | 'count' | 'inserted'>): number | null {
+export function shiftIndex(index: number, shift: IndexShift): number | null {
+  if (shift.to !== undefined) return movedIndex(index, shift.at, shift.count, shift.to);
   if (shift.inserted) return index >= shift.at ? index + shift.count : index;
   if (index < shift.at) return index;
   if (index < shift.at + shift.count) return null;
   return index - shift.count;
 }
 
-/** A span of rows or columns moved past a shift; null when every one of them was deleted. */
-export function shiftSpan(
-  first: number,
-  last: number,
-  shift: Pick<Shift, 'at' | 'count' | 'inserted'>,
-): [number, number] | null {
+/**
+ * A span of rows or columns moved past a shift; null when every one of them was deleted. Past a
+ * move each end follows its own row or column, and ends that cross are put back in order.
+ */
+export function shiftSpan(first: number, last: number, shift: IndexShift): [number, number] | null {
+  if (shift.to !== undefined) {
+    const start = movedIndex(first, shift.at, shift.count, shift.to);
+    const end = movedIndex(last, shift.at, shift.count, shift.to);
+    return [Math.min(start, end), Math.max(start, end)];
+  }
   if (shift.inserted) {
     return [first >= shift.at ? first + shift.count : first, last >= shift.at ? last + shift.count : last];
   }
@@ -171,6 +196,16 @@ export function shiftSpan(
   const newFirst = first < shift.at ? first : first > end ? first - shift.count : shift.at;
   const newLast = last < shift.at ? last : last > end ? last - shift.count : shift.at - 1;
   return newLast < newFirst ? null : [newFirst, newLast];
+}
+
+/**
+ * Where the place before an index lands past a shift: after rows inserted at it, at the edge of a
+ * deletion it falls in, and past a move after the row or column that was before it.
+ */
+function shiftBoundary(boundary: number, shift: IndexShift): number {
+  if (shift.to !== undefined) return boundary === 0 ? 0 : movedIndex(boundary - 1, shift.at, shift.count, shift.to) + 1;
+  if (shift.inserted) return boundary >= shift.at ? boundary + shift.count : boundary;
+  return boundary <= shift.at ? boundary : Math.max(shift.at, boundary - shift.count);
 }
 
 function shiftWindow(window: CellWindow, shift: Shift): CellWindow | null {
@@ -247,7 +282,9 @@ function shiftPlacement(placement: ChartPlacement, shift: Shift): ChartPlacement
   const index = shift.axis === 'row' ? placement.row : placement.column;
   let moved = index;
   let toEdge = false;
-  if (shift.inserted) {
+  if (shift.to !== undefined) {
+    moved = movedIndex(index, shift.at, shift.count, shift.to);
+  } else if (shift.inserted) {
     if (index >= shift.at) moved = Math.min(index + shift.count, GRID_SIZE[shift.axis] - 1);
   } else if (index >= shift.at + shift.count) {
     moved = index - shift.count;
@@ -341,6 +378,34 @@ function positionsPastShift(operation: SheetOperation, shift: Shift): SheetOpera
       }
       return { ...operation, args: next };
     }
+    case 'copyStyles': {
+      const next = [...args];
+      if (same(sheet)) {
+        const moved = window(args[1]);
+        if (!moved) return null;
+        next[1] = moved;
+      }
+      if (same(args[2] as number)) {
+        const moved = window(args[3]);
+        if (!moved) return null;
+        next[3] = moved;
+      }
+      return { ...operation, args: next };
+    }
+    case 'setRowsHidden':
+    case 'setRowHeights':
+    case 'setColumnsHidden':
+    case 'setColumnWidths': {
+      const axis: Axis = operation.method === 'setRowsHidden' || operation.method === 'setRowHeights' ? 'row' : 'column';
+      if (!same(sheet) || shift.axis !== axis) return operation;
+      const at = args[1] as number;
+      const span = shiftSpan(at, at + (args[2] as number) - 1, shift);
+      if (!span) return null;
+      const next = [...args];
+      next[1] = span[0];
+      next[2] = span[1] - span[0] + 1;
+      return { ...operation, args: next };
+    }
     case 'setColumnWidth':
     case 'setFilterColumn': {
       if (!same(sheet) || shift.axis !== 'column') return operation;
@@ -380,14 +445,21 @@ function positionsPastShift(operation: SheetOperation, shift: Shift): SheetOpera
     case 'insertRows':
     case 'deleteRows':
     case 'insertColumns':
-    case 'deleteColumns': {
+    case 'deleteColumns':
+    case 'moveRows':
+    case 'moveColumns': {
       const own = structural(operation)!;
       if (!same(sheet) || own.axis !== shift.axis) return operation;
-      if (own.inserted) {
-        const at = shift.inserted
-          ? own.at >= shift.at ? own.at + shift.count : own.at
-          : own.at <= shift.at ? own.at : Math.max(shift.at, own.at - shift.count);
-        return { ...operation, args: [sheet, at, own.count] };
+      if (own.to !== undefined) {
+        // The block keeps its rows, as far as they stay together, and its place its neighbours.
+        const span = shiftSpan(own.at, own.at + own.count - 1, shift);
+        if (!span) return null;
+        return { ...operation, args: [sheet, span[0], span[1] - span[0] + 1, shiftBoundary(own.to, shift)] };
+      }
+      if (own.inserted) return { ...operation, args: [sheet, shiftBoundary(own.at, shift), own.count] };
+      if (shift.to !== undefined) {
+        const span = shiftSpan(own.at, own.at + own.count - 1, shift);
+        return span ? { ...operation, args: [sheet, span[0], span[1] - span[0] + 1] } : null;
       }
       if (shift.inserted) {
         if (shift.at >= own.at + own.count) return operation;
@@ -462,7 +534,8 @@ function indexesPastRemovedSheet(operation: SheetOperation, removed: number): Sh
       args[position] = moved;
       return { ...operation, args };
     }
-    case 'copyRange': {
+    case 'copyRange':
+    case 'copyStyles': {
       const source = move(args[0] as number);
       const target = move(args[2] as number);
       if (source === null || target === null) return null;
@@ -773,6 +846,7 @@ function indexesPastInsertedSheet(operation: SheetOperation, inserted: number): 
       break;
     }
     case 'copyRange':
+    case 'copyStyles':
       args[0] = move(args[0] as number);
       args[2] = move(args[2] as number);
       moved = { ...operation, args };
@@ -816,6 +890,10 @@ function pastAroundBand(operation: SheetOperation, earlier: SheetOperation, band
 
 /** Another client's rows or columns, made without the band, as they fall once the band is back. */
 function shiftsAroundBand(shift: Shift, band: RestoredBand): Shift[] {
+  if (shift.to !== undefined) {
+    const lift = (index: number) => (index > band.at ? index + band.count : index);
+    return [{ ...shift, at: lift(shift.at), to: lift(shift.to) }];
+  }
   if (shift.inserted) return [{ ...shift, at: shift.at > band.at ? shift.at + band.count : shift.at }];
   const last = shift.at + shift.count - 1;
   if (last < band.at) return [shift];
@@ -829,8 +907,7 @@ function shiftsAroundBand(shift: Shift, band: RestoredBand): Shift[] {
 
 /** Where the band goes back once another client's rows or columns moved it, as its insertion moves. */
 function bandPastShift(band: RestoredBand, shift: Shift): number {
-  if (shift.inserted) return band.at >= shift.at ? band.at + shift.count : band.at;
-  return band.at <= shift.at ? band.at : Math.max(shift.at, band.at - shift.count);
+  return shiftBoundary(band.at, shift);
 }
 
 function movedPast(operation: SheetOperation, earlier: SheetOperation): SheetOperation | null {

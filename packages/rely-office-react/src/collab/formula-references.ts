@@ -11,12 +11,25 @@
 const MAX_ROWS = 1_048_576;
 const MAX_COLUMNS = 16_384;
 
-/** Rows or columns inserted or deleted, as the references of a formula see them. */
+/**
+ * Rows or columns inserted or deleted, as the references of a formula see them; with `to`, the
+ * `count` rows or columns from `at` moved before the one `to` names, and `inserted` is false.
+ */
 export interface ReferenceShift {
   axis: 'row' | 'column';
   at: number;
   count: number;
   inserted: boolean;
+  to?: number;
+}
+
+/** Where an index lands when the block `at..at + count` moves before `to`, as the workbook moves it. */
+export function movedIndex(index: number, at: number, count: number, to: number): number {
+  const end = at + count;
+  if (index >= at && index < end) return to > end ? index + (to - end) : index - (at - to);
+  if (to > end && index >= end && index < to) return index - count;
+  if (to < at && index >= to && index < at) return index + count;
+  return index;
 }
 
 interface Coordinate {
@@ -298,6 +311,7 @@ function targets(reference: FormulaReference, target: ReferenceTarget): boolean 
 }
 
 function moveCoordinate(coordinate: Coordinate, shift: ReferenceShift): Coordinate | null {
+  if (shift.to !== undefined) return { ...coordinate, index: movedIndex(coordinate.index, shift.at, shift.count, shift.to) };
   if (shift.inserted) {
     const index = coordinate.index >= shift.at ? coordinate.index + shift.count : coordinate.index;
     const limit = shift.axis === 'row' ? MAX_ROWS : MAX_COLUMNS;
@@ -308,7 +322,7 @@ function moveCoordinate(coordinate: Coordinate, shift: ReferenceShift): Coordina
   return { ...coordinate, index: coordinate.index - shift.count };
 }
 
-/** A formula's references moved past rows or columns inserted or deleted on a sheet. */
+/** A formula's references moved past rows or columns inserted, deleted or moved on a sheet. */
 export function shiftFormula(formula: string, shift: ReferenceShift, target: ReferenceTarget): string {
   const axis = shift.axis;
   const coordinate = (endpoint: Endpoint) => endpoint[axis];
@@ -327,7 +341,14 @@ export function shiftFormula(formula: string, shift: ReferenceShift, target: Ref
     const [low, high] = first.index <= second.index ? [first, second] : [second, first];
     let newLow: Coordinate | null;
     let newHigh: Coordinate | null;
-    if (shift.inserted) {
+    if (shift.to !== undefined) {
+      // Each end follows its own row or column; ends that cross are put back in order, each
+      // end keeping its own `$`, as the workbook writes them.
+      const a = movedIndex(low.index, shift.at, shift.count, shift.to);
+      const b = movedIndex(high.index, shift.at, shift.count, shift.to);
+      newLow = { ...low, index: Math.min(a, b) };
+      newHigh = { ...high, index: Math.max(a, b) };
+    } else if (shift.inserted) {
       newLow = moveCoordinate(low, shift);
       newHigh = moveCoordinate(high, shift);
       if (!newLow || !newHigh) return '#REF!';

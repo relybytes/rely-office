@@ -206,6 +206,46 @@ export interface SheetGridLabels {
   resizeColumn: string;
   resizeRow: string;
   fillHandle: string;
+  /** The format painter: the next selection takes the look of the selected cells. */
+  paintFormat: string;
+  /** The menus of a row header, a column header and the cells, opened by a right click or Shift+F10. */
+  rowMenu: string;
+  columnMenu: string;
+  cellMenu: string;
+  /** The entries of those menus, worded for how many rows or columns they act on. */
+  insertRowsAbove: (count: number) => string;
+  insertRowsBelow: (count: number) => string;
+  insertColumnsLeft: (count: number) => string;
+  insertColumnsRight: (count: number) => string;
+  deleteRows: (count: number) => string;
+  deleteColumns: (count: number) => string;
+  clearRows: (count: number) => string;
+  clearColumns: (count: number) => string;
+  hideRows: (count: number) => string;
+  hideColumns: (count: number) => string;
+  showRows: string;
+  showColumns: string;
+  resizeRows: (count: number) => string;
+  resizeColumns: (count: number) => string;
+  moveRowsUp: (count: number) => string;
+  moveRowsDown: (count: number) => string;
+  moveColumnsLeft: (count: number) => string;
+  moveColumnsRight: (count: number) => string;
+  /** Freeze the rows down to this one, by its number, or the columns up to this one, by its letters. */
+  freezeToRow: (row: number) => string;
+  freezeToColumn: (column: string) => string;
+  unfreezeRows: string;
+  unfreezeColumns: string;
+  /** Sort the sheet by a column, named by its letters. */
+  sortSheetAscending: (column: string) => string;
+  sortSheetDescending: (column: string) => string;
+  /** The panel that sizes rows or columns. */
+  rowHeightPixels: string;
+  columnWidthPixels: string;
+  fitToData: string;
+  /** The markers on the headers next to hidden rows or columns, which show them again. */
+  showHiddenRows: string;
+  showHiddenColumns: string;
 }
 
 export const ENGLISH_SHEET_GRID_LABELS: SheetGridLabels = {
@@ -410,6 +450,39 @@ export const ENGLISH_SHEET_GRID_LABELS: SheetGridLabels = {
   resizeColumn: 'Resize column; double click fits it',
   resizeRow: 'Resize row; double click fits it',
   fillHandle: 'Drag to fill',
+  paintFormat: 'Paint format',
+  rowMenu: 'Row actions',
+  columnMenu: 'Column actions',
+  cellMenu: 'Cell actions',
+  insertRowsAbove: (count) => (count === 1 ? 'Insert 1 row above' : `Insert ${count} rows above`),
+  insertRowsBelow: (count) => (count === 1 ? 'Insert 1 row below' : `Insert ${count} rows below`),
+  insertColumnsLeft: (count) => (count === 1 ? 'Insert 1 column left' : `Insert ${count} columns left`),
+  insertColumnsRight: (count) => (count === 1 ? 'Insert 1 column right' : `Insert ${count} columns right`),
+  deleteRows: (count) => (count === 1 ? 'Delete row' : `Delete ${count} rows`),
+  deleteColumns: (count) => (count === 1 ? 'Delete column' : `Delete ${count} columns`),
+  clearRows: (count) => (count === 1 ? 'Clear row' : `Clear ${count} rows`),
+  clearColumns: (count) => (count === 1 ? 'Clear column' : `Clear ${count} columns`),
+  hideRows: (count) => (count === 1 ? 'Hide row' : `Hide ${count} rows`),
+  hideColumns: (count) => (count === 1 ? 'Hide column' : `Hide ${count} columns`),
+  showRows: 'Show hidden rows',
+  showColumns: 'Show hidden columns',
+  resizeRows: (count) => (count === 1 ? 'Resize row' : `Resize ${count} rows`),
+  resizeColumns: (count) => (count === 1 ? 'Resize column' : `Resize ${count} columns`),
+  moveRowsUp: (count) => (count === 1 ? 'Move row up' : `Move ${count} rows up`),
+  moveRowsDown: (count) => (count === 1 ? 'Move row down' : `Move ${count} rows down`),
+  moveColumnsLeft: (count) => (count === 1 ? 'Move column left' : `Move ${count} columns left`),
+  moveColumnsRight: (count) => (count === 1 ? 'Move column right' : `Move ${count} columns right`),
+  freezeToRow: (row) => (row === 1 ? 'Freeze 1 row' : `Freeze up to row ${row}`),
+  freezeToColumn: (column) => (column === 'A' ? 'Freeze 1 column' : `Freeze up to column ${column}`),
+  unfreezeRows: 'Unfreeze rows',
+  unfreezeColumns: 'Unfreeze columns',
+  sortSheetAscending: (column) => `Sort sheet by column ${column}, A to Z`,
+  sortSheetDescending: (column) => `Sort sheet by column ${column}, Z to A`,
+  rowHeightPixels: 'Row height in pixels',
+  columnWidthPixels: 'Column width in pixels',
+  fitToData: 'Fit to data',
+  showHiddenRows: 'Show hidden rows',
+  showHiddenColumns: 'Show hidden columns',
 };
 
 export const ITALIAN_SHEET_GRID_LABELS: SheetGridLabels = {
@@ -614,4 +687,37 @@ export const ITALIAN_SHEET_GRID_LABELS: SheetGridLabels = {
   resizeColumn: 'Ridimensiona colonna; doppio clic per adattarla',
   resizeRow: 'Ridimensiona riga; doppio clic per adattarla',
   fillHandle: 'Trascina per riempire',
+  paintFormat: 'Copia formato',
+  rowMenu: 'Azioni sulle righe',
+  columnMenu: 'Azioni sulle colonne',
+  cellMenu: 'Azioni sulle celle',
+  insertRowsAbove: (count) => (count === 1 ? 'Inserisci 1 riga sopra' : `Inserisci ${count} righe sopra`),
+  insertRowsBelow: (count) => (count === 1 ? 'Inserisci 1 riga sotto' : `Inserisci ${count} righe sotto`),
+  insertColumnsLeft: (count) => (count === 1 ? 'Inserisci 1 colonna a sinistra' : `Inserisci ${count} colonne a sinistra`),
+  insertColumnsRight: (count) => (count === 1 ? 'Inserisci 1 colonna a destra' : `Inserisci ${count} colonne a destra`),
+  deleteRows: (count) => (count === 1 ? 'Elimina riga' : `Elimina ${count} righe`),
+  deleteColumns: (count) => (count === 1 ? 'Elimina colonna' : `Elimina ${count} colonne`),
+  clearRows: (count) => (count === 1 ? 'Cancella riga' : `Cancella ${count} righe`),
+  clearColumns: (count) => (count === 1 ? 'Cancella colonna' : `Cancella ${count} colonne`),
+  hideRows: (count) => (count === 1 ? 'Nascondi riga' : `Nascondi ${count} righe`),
+  hideColumns: (count) => (count === 1 ? 'Nascondi colonna' : `Nascondi ${count} colonne`),
+  showRows: 'Mostra righe nascoste',
+  showColumns: 'Mostra colonne nascoste',
+  resizeRows: (count) => (count === 1 ? 'Ridimensiona riga' : `Ridimensiona ${count} righe`),
+  resizeColumns: (count) => (count === 1 ? 'Ridimensiona colonna' : `Ridimensiona ${count} colonne`),
+  moveRowsUp: (count) => (count === 1 ? 'Sposta riga su' : `Sposta ${count} righe su`),
+  moveRowsDown: (count) => (count === 1 ? 'Sposta riga giù' : `Sposta ${count} righe giù`),
+  moveColumnsLeft: (count) => (count === 1 ? 'Sposta colonna a sinistra' : `Sposta ${count} colonne a sinistra`),
+  moveColumnsRight: (count) => (count === 1 ? 'Sposta colonna a destra' : `Sposta ${count} colonne a destra`),
+  freezeToRow: (row) => (row === 1 ? 'Blocca 1 riga' : `Blocca fino alla riga ${row}`),
+  freezeToColumn: (column) => (column === 'A' ? 'Blocca 1 colonna' : `Blocca fino alla colonna ${column}`),
+  unfreezeRows: 'Sblocca righe',
+  unfreezeColumns: 'Sblocca colonne',
+  sortSheetAscending: (column) => `Ordina il foglio per la colonna ${column}, dalla A alla Z`,
+  sortSheetDescending: (column) => `Ordina il foglio per la colonna ${column}, dalla Z alla A`,
+  rowHeightPixels: 'Altezza della riga in pixel',
+  columnWidthPixels: 'Larghezza della colonna in pixel',
+  fitToData: 'Adatta ai dati',
+  showHiddenRows: 'Mostra righe nascoste',
+  showHiddenColumns: 'Mostra colonne nascoste',
 };

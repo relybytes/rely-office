@@ -3,6 +3,35 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## Unreleased
+
+### Added
+
+- Rows and columns move: `move_rows(sheet, from, count, to)` and `move_columns` in
+  `rely-office-sheet` (a `Shift::MoveRows` permutation: cells, looks, sizes, merges, rules,
+  validations, the filter, comments, pivot tables and drawing anchors follow their rows, and every
+  formula, rule, name and chart range follows the cells it names, a range whose ends cross put
+  back in order), refused when it would split a merged range; `moveRows` and `moveColumns` on the
+  `SheetDocument` of both npm packages.
+- `set_rows_hidden`, `set_columns_hidden`, `set_row_heights` and `set_column_widths`, a band of
+  rows or columns hidden, shown again or sized in one step (`setRowsHidden`, `setColumnsHidden`,
+  `setRowHeights`, `setColumnWidths`); hidden rows and columns are kept as size 0, which an xlsx
+  and an ods write as hidden.
+- `copy_styles`, the format painter: a target takes the styles and number formats of a source
+  repeated over it, never its content (`copyStyles(sheet, source, targetSheet, target)`).
+- `SheetGrid`: menus on the row and column headers and on the cells (right click, Shift+F10 or the
+  context menu key, Shift+Space and Ctrl+Space to choose rows and columns) to insert, delete,
+  clear, hide and show, resize (in pixels or fitted to the data), move, freeze and, for a column,
+  sort the sheet; selected headers dragged elsewhere move their rows or columns; markers on the
+  headers show hidden runs again; a format painter button ("Copia formato", "Paint format"),
+  kept on by a double click. New labels in `SheetGridLabels`.
+- Shared spreadsheets carry the new calls as operations (`SHEET_MUTATORS`): a move is moved past
+  and moves the others' edits, formulas included, and each new action is undone by its author.
+
+### Changed
+
+- `SheetGrid` draws a column of width 0 as hidden, where it drew it 5 pixels wide.
+
 ## 0.16.0
 
 ### Changed
