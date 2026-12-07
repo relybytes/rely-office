@@ -137,10 +137,12 @@ fn cased(name: &str, case: NameCase) -> String {
 
 /// A text split around its last whole number: `Lotto 07` is `("Lotto ", 7, "", 2)`.
 fn split_counter(text: &str) -> Option<(String, i64, String, usize)> {
+    // The digits are ASCII, so `end` and `start` both sit on character boundaries whatever
+    // precedes the number (`n°3`, `Città2`, a non-breaking space).
     let end = text.rfind(|character: char| character.is_ascii_digit())? + 1;
     let start = text[..end]
-        .rfind(|character: char| !character.is_ascii_digit())
-        .map_or(0, |index| index + 1);
+        .trim_end_matches(|character: char| character.is_ascii_digit())
+        .len();
     let digits = &text[start..end];
     if digits.len() > 15 {
         return None;

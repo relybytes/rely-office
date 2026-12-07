@@ -179,3 +179,36 @@ fn refuses_a_target_that_is_not_a_continuation() {
     refused(&mut workbook, ("B2", "B2"), ("B2", "B2")).unwrap();
     assert_eq!(workbook, before);
 }
+
+/// A text whose number follows a multi-byte character counts on instead of panicking: the split
+/// once sliced inside that character, which trapped the wasm module mid-call.
+#[test]
+fn counts_on_after_a_multibyte_character() {
+    assert_eq!(
+        split_counter("n°3"),
+        Some(("n°".to_owned(), 3, String::new(), 1))
+    );
+    assert_eq!(
+        split_counter("Città2"),
+        Some(("Città".to_owned(), 2, String::new(), 1))
+    );
+    assert_eq!(
+        split_counter("Ospite €05 è"),
+        Some(("Ospite €".to_owned(), 5, " è".to_owned(), 2))
+    );
+    assert_eq!(
+        split_counter("Tavolo\u{a0}3"),
+        Some(("Tavolo\u{a0}".to_owned(), 3, String::new(), 1))
+    );
+    assert_eq!(
+        split_counter("🎁12"),
+        Some(("🎁".to_owned(), 12, String::new(), 2))
+    );
+    assert_eq!(split_counter("°"), None);
+    let mut workbook = book(&[("A1", "Tavolo n°3"), ("B1", "Città2"), ("C1", "Ospite €5")]);
+    fill(&mut workbook, "A1:C1", "A1:C3");
+    assert_eq!(
+        shown(&workbook, &["A2", "A3", "B3", "C3"]),
+        ["Tavolo n°4", "Tavolo n°5", "Città4", "Ospite €7"]
+    );
+}
