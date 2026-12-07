@@ -182,6 +182,8 @@ export interface SheetGridLabels {
   invalidName: string;
   /** An edit refused because it would grow the workbook past the cells it may hold to be edited. */
   tooLargeToEdit: (limit: number) => string;
+  /** Shown in place of the workbook once the spreadsheet engine stopped on an internal error. */
+  engineFailed: string;
   charts: string;
   chartLabel: string;
   insertChart: string;
@@ -426,6 +428,7 @@ export const ENGLISH_SHEET_GRID_LABELS: SheetGridLabels = {
   addName: 'Define name',
   invalidName: 'A name starts with a letter and holds letters, digits, dots and underscores; it cannot look like a cell',
   tooLargeToEdit: (limit) => `The workbook would hold more than ${limit.toLocaleString('en-US')} cells with content, the most that can be edited here`,
+  engineFailed: 'The spreadsheet stopped on an internal error and the last change was not kept. Open the workbook again to go on editing.',
   charts: 'Charts',
   chartLabel: 'Chart',
   insertChart: 'Insert chart',
@@ -663,6 +666,7 @@ export const ITALIAN_SHEET_GRID_LABELS: SheetGridLabels = {
   addName: 'Definisci nome',
   invalidName: 'Un nome inizia con una lettera e contiene lettere, cifre, punti e trattini bassi; non può sembrare una cella',
   tooLargeToEdit: (limit) => `La cartella supererebbe ${limit.toLocaleString('it-IT')} celle con contenuto, il massimo modificabile qui`,
+  engineFailed: "Il foglio si è fermato per un errore interno e l'ultima modifica non è stata tenuta. Riapri la cartella per continuare a modificarla.",
   charts: 'Grafici',
   chartLabel: 'Grafico',
   insertChart: 'Inserisci grafico',

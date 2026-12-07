@@ -571,7 +571,8 @@ it was typed in. See [collaboration.md](collaboration.md).
 - `fill_range(sheet, source, target)` is the fill handle: the target holds the source and reaches
   past it on one side, and each row or column of the source makes its own series. Numbers follow
   their least-squares trend (`1, 3` gives `5, 7`), a single date counts days, a text ending in a
-  number counts on keeping its zeros (`Lotto 08`, `Lotto 09`), month and weekday names in Italian
+  number counts on keeping its zeros (`Lotto 08`, `Lotto 09`), whatever character comes before the
+  number (`Tavolo n°3`, `Città2`, a non-breaking space), month and weekday names in Italian
   and English follow the calendar in the case they were written, formulas move their relative
   references, and anything else repeats with its look. It is one step of the history.
 
@@ -840,6 +841,23 @@ throw a `RelyOfficeError` with a stable
 code (`INVALID_FORMULA`, `NO_SUCH_SHEET`, `DUPLICATE_SHEET_NAME`, `INVALID_SHEET_NAME`,
 `LAST_SHEET`, `OUT_OF_BOUNDS`, `INVALID_INPUT`, `INVALID_LOCALE`, `INVALID_STYLE`, `INVALID_NAME`,
 `INVALID_CHART`, and the reading codes on open).
+
+### When the engine traps
+
+A bug of the engine (a Rust panic) traps the WebAssembly call it happens in and leaves that
+`SheetDocument` borrowed for good: wasm-bindgen would refuse every later call, `free()` included
+("attempted to take ownership of Rust value while it was borrowed"). The browser runtime turns
+the trap into a `SheetEngineError` (code `ENGINE_FAILURE`, the trap as its `cause`), throws the
+same error on every later call instead of reaching the engine, and makes `free()` do nothing on
+that object: it is left to the garbage collector, so a host's cleanup never throws.
+`toSheetEngineError(error)` tells such an error (or a raw trap) from a refused edit.
+
+`SheetGrid` catches the trap, whether it comes from an edit or from drawing, so it never reaches
+the host's error boundary: it shows `labels.engineFailed` in place of the workbook and calls its
+`onEngineError(error)` prop once for that `sheet`. The host opens the workbook again from its last
+saved (or shared) version and passes the new `SheetDocument`, and the grid draws it. In a shared
+workbook `SheetCollaboration` also calls its `onReload` (see
+[collaboration.md](collaboration.md)).
 
 ### Row and column actions in the grid
 

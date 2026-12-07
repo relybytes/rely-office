@@ -75,6 +75,7 @@ export type ErrorCode =
   | 'INVALID_COMMENT'
   | 'INVALID_PIVOT'
   | 'WORKBOOK_TOO_LARGE_TO_EDIT'
+  | 'ENGINE_FAILURE'
   | 'INTERNAL';
 
 export interface ExtractedText {

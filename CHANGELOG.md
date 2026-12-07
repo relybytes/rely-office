@@ -3,6 +3,24 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## Unreleased
+
+### Fixed
+
+- Dragging the fill handle from a text whose number follows a non-ASCII character (`Tavolo n°3`,
+  `Città2`, `Ospite €5`, a non-breaking space pasted from Excel or Word) panicked in
+  `fill_range`, which trapped the WebAssembly module and crashed the page hosting `SheetGrid`
+  ("attempted to take ownership of Rust value while it was borrowed" from `free()`). The text now
+  counts on.
+- A trap of the spreadsheet engine no longer takes down the host page: the browser
+  `SheetDocument` throws a `SheetEngineError` (code `ENGINE_FAILURE`) from then on and its
+  `free()` never throws; `SheetGrid` shows `engineFailed` in place of the workbook and calls the
+  new `onEngineError` prop; `SheetCollaboration` sends nothing, stops following the room, calls
+  `onReload` and exposes the error as `failure`. New exports: `SheetEngineError` and
+  `toSheetEngineError`.
+- `SheetGrid` ran the fill of the fill handle inside a React state updater, which React may call
+  twice; it now runs once, in the mouseup handler.
+
 ## 0.17.0
 
 ### Added

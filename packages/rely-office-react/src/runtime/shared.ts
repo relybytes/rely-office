@@ -37,6 +37,39 @@ export class WorkbookTooLargeToEditError extends RelyOfficeError {
   }
 }
 
+/**
+ * The spreadsheet engine stopped in the middle of a call (a WebAssembly trap: a bug of the
+ * engine, never a refusal of an edit). The workbook object it happened on cannot be used again,
+ * not even freed: the host opens the workbook again from its last saved or shared version.
+ */
+export class SheetEngineError extends RelyOfficeError {
+  declare readonly code: 'ENGINE_FAILURE';
+
+  constructor(
+    message = 'the spreadsheet engine stopped on an internal error; open the workbook again',
+    options?: { cause?: unknown },
+  ) {
+    super('ENGINE_FAILURE', message);
+    if (options && 'cause' in options) Object.defineProperty(this, 'cause', { value: options.cause, configurable: true });
+  }
+}
+
+// What wasm-bindgen throws on an object whose last call trapped and left it borrowed.
+const POISONED = /while it was borrowed|recursive use of an object detected/;
+
+/**
+ * The error as a `SheetEngineError` when it says the engine trapped: a `WebAssembly.RuntimeError`,
+ * or the borrow error wasm-bindgen throws on an object a trap left behind; `null` otherwise.
+ */
+export function toSheetEngineError(error: unknown): SheetEngineError | null {
+  if (error instanceof SheetEngineError) return error;
+  const trapped = typeof WebAssembly !== 'undefined' && error instanceof WebAssembly.RuntimeError;
+  if (trapped || (error instanceof Error && POISONED.test(error.message))) {
+    return new SheetEngineError(undefined, { cause: error });
+  }
+  return null;
+}
+
 const CODED_MESSAGE = /^([A-Z_]+): ([\s\S]*)$/;
 const TOO_LARGE_NUMBERS = /(\d+) cells with content, past the limit of (\d+)/;
 

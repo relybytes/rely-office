@@ -5,6 +5,7 @@ import type { CellRange, CellWindow, ChartDefinition, ConditionalFormat, PivotTa
 import { removeFormulaSheet, shiftFormula, type ReferenceShift } from './formula-references.js';
 import type { SequencedOperation, SubmittedOperation } from './protocol.js';
 import type { CollabSession } from './session.js';
+import { toSheetEngineError, type SheetEngineError } from '../runtime/shared.js';
 import {
   SHEET_NAMED_MUTATORS,
   isSheetMutator,
@@ -81,7 +82,10 @@ function chartFormulas(chart: ChartDefinition): string[] {
 }
 
 export interface SheetCollaborationOptions {
-  /** Called when the workbook can no longer follow the room and the file must be opened again. */
+  /**
+   * Called when the workbook can no longer follow the room and the file must be opened again:
+   * the room asked for it, or the spreadsheet engine trapped (see `failure`).
+   */
   onReload?: () => void;
 }
 
@@ -152,6 +156,7 @@ export class SheetCollaboration {
   private readonly listeners = new Set<() => void>();
   private readonly idleWaiters: (() => void)[] = [];
   private readonly unsubscribe: (() => void)[] = [];
+  private engineFailure: SheetEngineError | null = null;
 
   /**
    * `sheet` must be the base version of the room's welcome, freshly opened: the operations the
@@ -178,7 +183,14 @@ export class SheetCollaboration {
       },
     });
     this.unsubscribe.push(
-      session.on('operation', (operation) => this.remote(operation as SequencedOperation<SheetOperation>)),
+      session.on('operation', (operation) => {
+        try {
+          this.remote(operation as SequencedOperation<SheetOperation>);
+        } catch (error) {
+          // A trap is handled by asking for a reload; anything else is a bug to surface.
+          if (!this.failed(error)) throw error;
+        }
+      }),
       session.on('ready', () => this.resend()),
       session.on('welcome', (welcome) => {
         if (welcome.reload) this.options.onReload?.();
@@ -188,6 +200,15 @@ export class SheetCollaboration {
         if (message.type === 'saved') this.notify();
       }),
     );
+  }
+
+  /**
+   * The engine error that stopped this workbook, or `null`. Once the engine traps, the workbook
+   * cannot be used: no edit is sent, the room's edits are ignored, `onReload` has been called and
+   * every call of `document` throws this `SheetEngineError`.
+   */
+  get failure(): SheetEngineError | null {
+    return this.engineFailure;
   }
 
   /** The last operation of the room the workbook holds. */
@@ -262,12 +283,37 @@ export class SheetCollaboration {
 
   /** Take back this client's last edit; false when there is none. */
   undo(): boolean {
-    return this.replay(this.undoSteps, 'undo');
+    return this.guarded(() => this.replay(this.undoSteps, 'undo'));
   }
 
   /** Put back the edit the last undo took away; false when there is none. */
   redo(): boolean {
-    return this.replay(this.redoSteps, 'redo');
+    return this.guarded(() => this.replay(this.redoSteps, 'redo'));
+  }
+
+  /** Run a call on the workbook; a trap stops the collaboration and asks for a reload. */
+  private guarded<T>(operation: () => T): T {
+    if (this.engineFailure) throw this.engineFailure;
+    try {
+      return operation();
+    } catch (error) {
+      this.failed(error);
+      throw this.engineFailure ?? error;
+    }
+  }
+
+  /** Whether the error is a trap of the engine; the first one stops following the room. */
+  private failed(error: unknown): boolean {
+    const failure = toSheetEngineError(error);
+    if (!failure) return false;
+    if (this.engineFailure) return true;
+    this.engineFailure = failure;
+    this.pending = [];
+    this.undoSteps = [];
+    this.redoSteps = [];
+    this.options.onReload?.();
+    this.notify();
+    return true;
   }
 
   /** Stop following the room; the workbook keeps its undo history off. */
@@ -327,6 +373,10 @@ export class SheetCollaboration {
 
   /** An edit of this client: applied now, its undo kept, sent to the room. */
   private local(method: SheetMutator, args: unknown[]): unknown {
+    return this.guarded(() => this.localEdit(method, args));
+  }
+
+  private localEdit(method: SheetMutator, args: unknown[]): unknown {
     const operation: SheetOperation = { method, args: structuredClone(args), locale: this.sheet.locale() };
     const inverse = this.inverseOf(operation);
     const result = this.submit(operation, this.confirmed);
@@ -361,7 +411,8 @@ export class SheetCollaboration {
     try {
       result = this.apply(moved, true);
     } catch (error) {
-      if (this.pending.length === 0) this.sheet.discardCheckpoint();
+      // A trapped workbook cannot be called again, not even to drop its checkpoint.
+      if (this.pending.length === 0 && !toSheetEngineError(error)) this.sheet.discardCheckpoint();
       throw error;
     }
     const submitted: PendingOperation = { id: this.nextId(), base, operation };
@@ -378,7 +429,8 @@ export class SheetCollaboration {
       if (!window || areaOf(window) > MAX_UNDO_AREA) return [];
       try {
         return [{ method: 'restoreRegion', args: [index, this.sheet.region(index, window)], locale }];
-      } catch {
+      } catch (error) {
+        if (toSheetEngineError(error)) throw error;
         return [];
       }
     };
@@ -690,7 +742,8 @@ export class SheetCollaboration {
       const call = (this.sheet as unknown as Record<string, (...args: unknown[]) => unknown>)[operation.method];
       return call!.apply(this.sheet, operation.args);
     } catch (error) {
-      if (rethrow) throw error;
+      // A trap is never an edit the room refused: the workbook cannot follow the room any more.
+      if (rethrow || toSheetEngineError(error)) throw error;
       return undefined;
     } finally {
       if (limit !== undefined) this.sheet.setEditableCellLimit(limit);
@@ -711,7 +764,7 @@ export class SheetCollaboration {
   }
 
   private remote(entry: SequencedOperation<SheetOperation>): void {
-    if (entry.sequence <= this.confirmed) return;
+    if (this.engineFailure || entry.sequence <= this.confirmed) return;
     const mine = entry.author === this.session.sessionKey;
     const head = this.pending[0];
     if (mine && head && head.id === entry.id) {
