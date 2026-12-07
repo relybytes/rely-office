@@ -36,7 +36,15 @@ import type {
   SortKey,
   StylePatch,
 } from '../model.js';
-import { WorkbookTooLargeToEditError, call, toBytes, toFileName, type WasmSource } from './shared.js';
+import {
+  SheetEngineError,
+  WorkbookTooLargeToEditError,
+  call,
+  toBytes,
+  toFileName,
+  toSheetEngineError,
+  type WasmSource,
+} from './shared.js';
 
 /**
  * The most cells with content a workbook may hold to be opened for editing, by default: a larger
@@ -93,9 +101,43 @@ function parse<T>(json: () => string): T {
   return JSON.parse(call(json)) as T;
 }
 
-/** A workbook being edited in the browser; its methods mirror the editor's actions. */
+/**
+ * A workbook being edited in the browser; its methods mirror the editor's actions.
+ *
+ * A call that traps the engine (a Rust panic) leaves the wasm object borrowed for good: the call
+ * and every later one throw a `SheetEngineError` instead of the engine's own errors, and `free`
+ * does nothing, since a trapped object cannot be freed (the garbage collector releases it).
+ */
 class BrowserSheetDocument implements SheetDocument {
-  constructor(private readonly document: WasmSheetDocument) {}
+  private readonly document: WasmSheetDocument;
+  private state: 'live' | 'failed' | 'freed' = 'live';
+
+  constructor(private readonly raw: WasmSheetDocument) {
+    this.document = new Proxy(raw, {
+      get: (target, property) => {
+        const value = Reflect.get(target, property, target) as unknown;
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => this.guarded(() => (value as (...args: unknown[]) => unknown).apply(target, args));
+      },
+    });
+  }
+
+  /** Whether a call trapped the engine: the workbook cannot be used any more. */
+  get failed(): boolean {
+    return this.state === 'failed';
+  }
+
+  private guarded<T>(operation: () => T): T {
+    if (this.state === 'failed') throw new SheetEngineError();
+    try {
+      return operation();
+    } catch (error) {
+      const failure = toSheetEngineError(error);
+      if (!failure) throw error;
+      this.state = 'failed';
+      throw failure;
+    }
+  }
 
   sheets(): SheetSummary[] {
     return parse(() => this.document.sheetsJson());
@@ -536,7 +578,16 @@ class BrowserSheetDocument implements SheetDocument {
   }
 
   free(): void {
-    this.document.free();
+    const state = this.state;
+    this.state = 'freed';
+    // A trapped object is still borrowed and its free would throw: the garbage collector's
+    // finalizer releases it instead.
+    if (state !== 'live') return;
+    try {
+      this.raw.free();
+    } catch {
+      // Freeing never fails a host's cleanup.
+    }
   }
 }
 

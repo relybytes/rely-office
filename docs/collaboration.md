@@ -234,7 +234,10 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
 - `setSelection` and `remoteSelections` share where each client's selection is; the grid draws
   the others' in their colour.
 - `onReload` is called when the workbook can no longer follow the room and the file must be
-  opened again.
+  opened again. A trap of the engine (`SheetEngineError`, see
+  [editing.md](editing.md#when-the-engine-traps)) calls it too: the edit that trapped is not sent,
+  the waiting edits and the undo history are dropped, the room's later operations are ignored,
+  `failure` holds the error and every call of `document` throws it.
 - The editable limit of the workbook (see [editing.md](editing.md#the-editable-limit)) refuses
   this client's own edits with `WORKBOOK_TOO_LARGE_TO_EDIT`, which are then neither applied nor
   sent; the others' operations, already ordered by the room, are applied past it.

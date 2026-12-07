@@ -37,7 +37,13 @@ export {
   simplifyBoardStroke,
   writeBoard,
 } from './boards.js';
-export { RelyOfficeError, WorkbookTooLargeToEditError, type WasmSource } from './shared.js';
+export {
+  RelyOfficeError,
+  SheetEngineError,
+  WorkbookTooLargeToEditError,
+  toSheetEngineError,
+  type WasmSource,
+} from './shared.js';
 export {
   DEFAULT_MAX_EDITABLE_CELLS,
   createSheet,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
 import {
+  Component,
   forwardRef,
   useCallback,
   useEffect,
@@ -17,6 +18,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
+  type ReactNode,
   type Ref,
 } from 'react';
 import type {
@@ -66,7 +68,7 @@ import {
   ValidationPanel,
 } from './sheet-panels.js';
 import { SheetContextMenu, SizePanel, type MenuPosition, type SheetMenuItem } from './sheet-menus.js';
-import { RelyOfficeError, WorkbookTooLargeToEditError } from '../runtime/shared.js';
+import { RelyOfficeError, SheetEngineError, WorkbookTooLargeToEditError, toSheetEngineError } from '../runtime/shared.js';
 
 const DEFAULT_ROW_HEIGHT = rowHeightPixels(15);
 const DEFAULT_COLUMN_WIDTH = columnWidthPixels(8.43);
@@ -198,6 +200,18 @@ export interface SheetGridProps {
   /** False hides the "Powered by RelyBytes S.r.l." line, which needs RelyBytes S.r.l.'s written permission. */
   poweredBy?: boolean;
   className?: string;
+  /**
+   * Called once when the spreadsheet engine traps on this `sheet` (a bug of the engine, never a
+   * refused edit): the grid then shows `labels.engineFailed` in place of the workbook, which
+   * cannot be used or freed any more, and the host opens the workbook again and passes the new
+   * `SheetDocument`. In a shared workbook `SheetCollaboration` calls its `onReload` too.
+   */
+  onEngineError?: (error: SheetEngineError) => void;
+}
+
+interface SheetGridViewProps extends SheetGridProps {
+  /** Tell the grid around that the engine trapped; true when the error was a trap. */
+  reportEngineFailure: (error: unknown) => boolean;
 }
 
 function borderCss(border: Border | null | undefined): string | undefined {
@@ -259,14 +273,19 @@ function textWidth(text: string): number {
   return measuring ? measuring.measureText(text).width : text.length * 7;
 }
 
-/**
- * A spreadsheet grid over a `SheetDocument`: the sheets as tabs, a formula bar that suggests
- * functions, cells drawn with their styles, merges, conditional formats, validation and
- * pictures, frozen panes, filters, and the editing a spreadsheet user expects, from typing into
- * a cell to dragging its fill handle or the edge of a column.
- */
-export const SheetGrid = forwardRef(function SheetGrid(
-  { sheet, onChange, editable = true, labels, author, collaboration, poweredBy = true, className }: SheetGridProps,
+/** The grid itself; `SheetGrid` wraps it to survive a trap of the engine. */
+const SheetGridView = forwardRef(function SheetGridView(
+  {
+    sheet,
+    onChange,
+    editable = true,
+    labels,
+    author,
+    collaboration,
+    poweredBy = true,
+    className,
+    reportEngineFailure,
+  }: SheetGridViewProps,
   ref: Ref<SheetGridHandle>,
 ): ReactElement {
   const words = useMemo(() => ({ ...ENGLISH_SHEET_GRID_LABELS, ...labels }), [labels]);
@@ -368,6 +387,9 @@ export const SheetGrid = forwardRef(function SheetGrid(
   selectedRef.current = selected;
   const painterRef = useRef(painter);
   painterRef.current = painter;
+  // Read by the window's mouseup, which may come before the render of the last drag move.
+  const fillingRef = useRef(filling);
+  fillingRef.current = filling;
 
   useEffect(() => {
     if (!collaboration) return;
@@ -466,12 +488,14 @@ export const SheetGrid = forwardRef(function SheetGrid(
   /** Why rely-office refused an edit, in the grid's words when it has its own. */
   const refusal = useCallback(
     (error: unknown): string =>
-      error instanceof WorkbookTooLargeToEditError
-        ? words.tooLargeToEdit(error.limit)
-        : error instanceof Error
-          ? error.message
-          : String(error),
-    [words],
+      reportEngineFailure(error)
+        ? words.engineFailed
+        : error instanceof WorkbookTooLargeToEditError
+          ? words.tooLargeToEdit(error.limit)
+          : error instanceof Error
+            ? error.message
+            : String(error),
+    [words, reportEngineFailure],
   );
 
   /** Run an edit of the workbook; a refusal of rely-office is shown and changes nothing. */
@@ -512,17 +536,17 @@ export const SheetGrid = forwardRef(function SheetGrid(
       const selecting = dragging.current;
       dragging.current = false;
       if (selecting && painterRef.current) paint(selectedRef.current);
-      setFilling((current) => {
-        if (current) {
-          const { source, target } = current;
-          const grew =
-            source.top !== target.top || source.left !== target.left || source.bottom !== target.bottom || source.right !== target.right;
-          if (grew && mutate(() => sheet.fillRange(workbook.index, source, target))) {
-            setSelection({ anchor: { row: target.top, column: target.left }, focus: { row: target.bottom, column: target.right } });
-          }
-        }
-        return null;
-      });
+      // The fill runs here, not in a state updater, which React may call twice.
+      const current = fillingRef.current;
+      if (!current) return;
+      fillingRef.current = null;
+      setFilling(null);
+      const { source, target } = current;
+      const grew =
+        source.top !== target.top || source.left !== target.left || source.bottom !== target.bottom || source.right !== target.right;
+      if (grew && mutate(() => sheet.fillRange(workbook.index, source, target))) {
+        setSelection({ anchor: { row: target.top, column: target.left }, focus: { row: target.bottom, column: target.right } });
+      }
     };
     window.addEventListener('mouseup', release);
     return () => window.removeEventListener('mouseup', release);
@@ -631,7 +655,13 @@ export const SheetGrid = forwardRef(function SheetGrid(
 
   const step = (direction: 'undo' | 'redo') => {
     if (!editable) return;
-    const moved = direction === 'undo' ? sheet.undo() : sheet.redo();
+    let moved: boolean;
+    try {
+      moved = direction === 'undo' ? sheet.undo() : sheet.redo();
+    } catch (error) {
+      setMessage(refusal(error));
+      return;
+    }
     if (!moved) return;
     setEditing(null);
     setMessage(null);
@@ -1077,7 +1107,7 @@ export const SheetGrid = forwardRef(function SheetGrid(
     try {
       choices = sheet.filterChoices(workbook.index, offset);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      setMessage(refusal(error));
       return;
     }
     const left = HEADER_WIDTH + columns.offset(column) - (column >= frozenColumns ? scroll.left : 0);
@@ -1121,8 +1151,12 @@ export const SheetGrid = forwardRef(function SheetGrid(
           focusGrid();
         }}
         onMouseEnter={() => {
-          if (filling) setFilling((current) => (current ? { ...current, target: fillTarget(current.source, { row, column }) } : current));
-          else if (dragging.current) setSelection((current) => ({ anchor: current.anchor, focus: { row, column } }));
+          const fill = fillingRef.current;
+          if (fill) {
+            const next = { ...fill, target: fillTarget(fill.source, { row, column }) };
+            fillingRef.current = next;
+            setFilling(next);
+          } else if (dragging.current) setSelection((current) => ({ anchor: current.anchor, focus: { row, column } }));
         }}
         onContextMenu={(event) => {
           if (!editable) return;
@@ -1303,7 +1337,8 @@ export const SheetGrid = forwardRef(function SheetGrid(
             onMouseDown={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              setFilling({ source: selected, target: selected });
+              fillingRef.current = { source: selected, target: selected };
+              setFilling(fillingRef.current);
             }}
           />
         ) : null}
@@ -2088,7 +2123,7 @@ export const SheetGrid = forwardRef(function SheetGrid(
                 setNameError(null);
               } catch (error) {
                 if (error instanceof RelyOfficeError && error.code === 'INVALID_NAME') setNameError(words.invalidName);
-                else setNameError(error instanceof Error ? error.message : String(error));
+                else setNameError(refusal(error));
                 return;
               }
               refresh();
@@ -2219,3 +2254,78 @@ function commentTitle(comment: CellComment): string {
     .map((entry) => (entry.author ? `${entry.author}: ${entry.text}` : entry.text))
     .join('\n');
 }
+
+interface EngineBoundaryProps {
+  report: (error: unknown) => boolean;
+  children: ReactNode;
+}
+
+/**
+ * Catches an engine trap thrown while the grid draws, so it reaches `SheetGrid` instead of the
+ * host's error boundary; any other error goes on up.
+ */
+class EngineBoundary extends Component<EngineBoundaryProps, { error: unknown }> {
+  override state: { error: unknown } = { error: null };
+
+  static getDerivedStateFromError(error: unknown): { error: unknown } {
+    return { error };
+  }
+
+  override componentDidCatch(error: unknown): void {
+    this.props.report(error);
+  }
+
+  override render(): ReactNode {
+    const { error } = this.state;
+    if (error === null) return this.props.children;
+    if (toSheetEngineError(error)) return null;
+    throw error;
+  }
+}
+
+/**
+ * A spreadsheet grid over a `SheetDocument`: the sheets as tabs, a formula bar that suggests
+ * functions, cells drawn with their styles, merges, conditional formats, validation and
+ * pictures, frozen panes, filters, and the editing a spreadsheet user expects, from typing into
+ * a cell to dragging its fill handle or the edge of a column.
+ *
+ * Should the engine trap (`SheetEngineError`), the grid shows `labels.engineFailed` in place of
+ * the workbook and calls `onEngineError`, instead of throwing to the host's error boundary.
+ */
+export const SheetGrid = forwardRef(function SheetGrid(props: SheetGridProps, ref: Ref<SheetGridHandle>): ReactElement {
+  const { sheet, labels, className, onEngineError } = props;
+  const [failed, setFailed] = useState<SheetDocument | null>(null);
+  const reported = useRef<SheetDocument | null>(null);
+  const onEngineErrorRef = useRef(onEngineError);
+  onEngineErrorRef.current = onEngineError;
+
+  const report = useCallback(
+    (error: unknown): boolean => {
+      const failure = toSheetEngineError(error);
+      if (!failure) return false;
+      setFailed(sheet);
+      if (reported.current !== sheet) {
+        reported.current = sheet;
+        onEngineErrorRef.current?.(failure);
+      }
+      return true;
+    },
+    [sheet],
+  );
+
+  if (failed === sheet) {
+    const words = { ...ENGLISH_SHEET_GRID_LABELS, ...labels };
+    return (
+      <div className={['rely-sheet-grid', 'rely-sheet-failed', className].filter(Boolean).join(' ')}>
+        <div className="rely-sheet-message" role="alert">
+          {words.engineFailed}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <EngineBoundary report={report}>
+      <SheetGridView {...props} ref={ref} reportEngineFailure={report} />
+    </EngineBoundary>
+  );
+});
