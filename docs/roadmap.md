@@ -169,6 +169,7 @@ autosave, and where an inserted image goes, all through the components' props.
 | 10.17 | Images pasted from the web fetched and kept as the document's own, never by their external source; a collaboration session that stops when the server refuses its content (close code 4422) and backs off on sockets that close right after opening | done (0.14.0) |
 | 10.18 | A workbook past 1,000,000 cells with content not opened for editing (`WORKBOOK_TOO_LARGE_TO_EDIT`), still rendered, read and indexed; edits that would grow an open one past it refused | done (0.14.0) |
 | 10.19 | The whiteboard (Rely Board, `.rboard`): the format with its JSON Schema and corpus, the shared geometry, the calls of both packages, boards drawn to PDF, PNG and SVG, `WhiteboardEditor` and its `SharedBoard` binding with presence, votes and a timer | done (0.15.0) |
+| 10.20 | Rows and columns moved (formulas following their cells), hidden and shown, sized and frozen from the menus of the grid's headers and cells, selected headers dragged to move them; the format painter in the grid and in the document editor | done (0.17.0) |
 
 ## Next
 
