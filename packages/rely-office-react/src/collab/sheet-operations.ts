@@ -72,6 +72,10 @@ export const SHEET_MUTATORS = [
   'refreshPivotTables',
   'removePivotTable',
   'restoreSheet',
+  'duplicateSheet',
+  'moveSheet',
+  'setSheetHidden',
+  'setSheetTabColor',
 ] as const;
 
 export type SheetMutator = (typeof SHEET_MUTATORS)[number];
@@ -506,6 +510,14 @@ function indexesPastRemovedSheet(operation: SheetOperation, removed: number): Sh
   const move = (index: number): number | null => (index === removed ? null : index > removed ? index - 1 : index);
   const args = [...operation.args];
   switch (operation.method) {
+    case 'moveSheet': {
+      const from = move(args[0] as number);
+      if (from === null) return null;
+      const to = args[1] as number;
+      args[0] = from;
+      args[1] = to > removed ? to - 1 : to;
+      return { ...operation, args };
+    }
     case 'addSheet':
     case 'refreshPivotTables':
       return operation;
@@ -825,6 +837,8 @@ function pastAroundSheet(operation: SheetOperation, earlier: SheetOperation, at:
   let place = at;
   if (earlier.method === 'removeSheet' && (earlier.args[0] as number) < at) place -= 1;
   if (earlier.method === 'restoreSheet' && (earlier.args[0] as number) <= at) place += 1;
+  if (earlier.method === 'duplicateSheet' && (earlier.args[0] as number) < at) place += 1;
+  if (earlier.method === 'moveSheet') place = placePastMovedSheet(place, earlier.args[0] as number, earlier.args[1] as number);
   return { ...moved, restoredSheet: place };
 }
 
@@ -837,6 +851,11 @@ function indexesPastInsertedSheet(operation: SheetOperation, inserted: number): 
   const args = [...operation.args];
   let moved: SheetOperation;
   switch (operation.method) {
+    case 'moveSheet':
+      args[0] = move(args[0] as number);
+      args[1] = move(args[1] as number);
+      moved = { ...operation, args };
+      break;
     case 'addSheet':
     case 'refreshPivotTables':
       moved = operation;
@@ -873,6 +892,78 @@ function indexesPastInsertedSheet(operation: SheetOperation, inserted: number): 
   return moved;
 }
 
+/** Where the sheet at `index` is once the sheet at `from` moved to end at `to`. */
+export function movedSheetIndex(index: number, from: number, to: number): number {
+  if (index === from) return to;
+  if (from < to && index > from && index <= to) return index - 1;
+  if (to < from && index >= to && index < from) return index + 1;
+  return index;
+}
+
+/**
+ * A place between sheets (where a sheet is put back) once the sheet at `from` moved to `to`: the
+ * move is the sheet taken out, then put in at `to`.
+ */
+function placePastMovedSheet(place: number, from: number, to: number): number {
+  const taken = place > from ? place - 1 : place;
+  return taken >= to && from !== to ? taken + 1 : taken;
+}
+
+/**
+ * The operation moved past a sheet moved from `from` to `to`: every sheet index follows its
+ * sheet. A move of the same sheet starts from where that move left it.
+ */
+function indexesPastMovedSheet(operation: SheetOperation, from: number, to: number): SheetOperation {
+  if (from === to) return operation;
+  const move = (index: number): number => movedSheetIndex(index, from, to);
+  const args = [...operation.args];
+  let moved: SheetOperation;
+  switch (operation.method) {
+    case 'addSheet':
+    case 'refreshPivotTables':
+      moved = operation;
+      break;
+    case 'restoreSheet':
+      args[0] = placePastMovedSheet(args[0] as number, from, to);
+      moved = { ...operation, args };
+      break;
+    case 'addPivotTable':
+    case 'setPivotTable': {
+      const position = operation.method === 'addPivotTable' ? 1 : 2;
+      const definition = args[position] as PivotTableDefinition;
+      args[0] = move(args[0] as number);
+      args[position] = { ...definition, sourceSheet: move(definition.sourceSheet) };
+      moved = { ...operation, args };
+      break;
+    }
+    case 'setDefinedName':
+    case 'removeDefinedName': {
+      const position = operation.method === 'setDefinedName' ? 2 : 1;
+      if (typeof args[position] === 'number') args[position] = move(args[position] as number);
+      moved = { ...operation, args };
+      break;
+    }
+    case 'copyRange':
+    case 'moveRange':
+    case 'copyStyles':
+      args[0] = move(args[0] as number);
+      args[2] = move(args[2] as number);
+      moved = { ...operation, args };
+      break;
+    case 'moveSheet':
+      // The destination is a place in the tab bar, which the other move does not change.
+      args[0] = move(args[0] as number);
+      moved = { ...operation, args };
+      break;
+    default:
+      if (typeof args[0] === 'number') args[0] = move(args[0]);
+      moved = { ...operation, args };
+  }
+  if (moved.follows) moved = { ...moved, follows: { ...moved.follows, sheet: move(moved.follows.sheet) } };
+  if (moved.restoredSheet !== undefined) moved = { ...moved, restoredSheet: placePastMovedSheet(moved.restoredSheet, from, to) };
+  return moved;
+}
+
 /**
  * An operation that follows rows or columns its undo puts back, moved past another client's
  * change made without them: a change to the same rows is first moved around the band, so a
@@ -895,6 +986,10 @@ function pastAroundBand(operation: SheetOperation, earlier: SheetOperation, band
   if (earlier.method === 'removeSheet') {
     const removed = earlier.args[0] as number;
     follows = band.sheet === removed ? undefined : band.sheet > removed ? { ...band, sheet: band.sheet - 1 } : band;
+  }
+  if (earlier.method === 'duplicateSheet' && band.sheet > (earlier.args[0] as number)) follows = { ...band, sheet: band.sheet + 1 };
+  if (earlier.method === 'moveSheet') {
+    follows = { ...band, sheet: movedSheetIndex(band.sheet, earlier.args[0] as number, earlier.args[1] as number) };
   }
   const { follows: _band, ...rest } = moved;
   const placed: SheetOperation = follows ? { ...rest, follows } : rest;
@@ -967,6 +1062,8 @@ function movedPastAny(operation: SheetOperation, earlier: SheetOperation): Sheet
   }
   if (earlier.method === 'renameSheet') return pastRenamedSheet(operation, earlier);
   if (earlier.method === 'restoreSheet') return indexesPastInsertedSheet(operation, earlier.args[0] as number);
+  if (earlier.method === 'duplicateSheet') return indexesPastInsertedSheet(operation, (earlier.args[0] as number) + 1);
+  if (earlier.method === 'moveSheet') return indexesPastMovedSheet(operation, earlier.args[0] as number, earlier.args[1] as number);
   if (earlier.method === 'removeChart') {
     return pastRemovedChart(operation, earlier.args[0] as number, earlier.args[1] as number);
   }
