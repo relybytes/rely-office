@@ -1,7 +1,7 @@
 // Copyright 2026 RelyBytes S.r.l. <https://relybytes.com>
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { SheetGrid } from '../src/index.js';
 import { createSheet, type SheetDocument } from '../src/runtime/index.js';
 import { loadWasm } from './wasm.js';
@@ -28,12 +28,14 @@ afterEach(() => {
 function mount(props: Partial<Parameters<typeof SheetGrid>[0]> = {}) {
   render(<SheetGrid sheet={sheet} {...props} />);
   const grid = screen.getByRole('grid');
-  const cell = (name: string) => within(grid).getByRole('gridcell', { name });
+  const cell = (name: string) => {
+    const found = grid.querySelector(`[role="gridcell"][aria-label="${name}"]`);
+    if (!found) throw new Error(`no cell ${name}`);
+    return found as HTMLElement;
+  };
+  // A query by selector: a query by role over hundreds of cells is slow in jsdom.
   const chosen = () =>
-    within(grid)
-      .getAllByRole('gridcell')
-      .filter((element) => element.getAttribute('aria-selected') === 'true')
-      .map((element) => element.getAttribute('aria-label'));
+    [...grid.querySelectorAll('[role="gridcell"][aria-selected="true"]')].map((element) => element.getAttribute('aria-label'));
   return { grid, cell, chosen };
 }
 
@@ -199,7 +201,7 @@ describe('SheetGrid keyboard shortcuts', () => {
     expect(sheet.input(0, 0, 2)).toBe('Totale');
   });
 
-  test('Ctrl+Arrow jumps to the edge of the data; Home, Ctrl+Home, Ctrl+End and the page keys move too', () => {
+  test('Ctrl+Arrow jumps to the edge of the data, Ctrl+End to the last used cell', () => {
     sheet.setInput(0, 0, 4, 'x');
     const { grid, cell, chosen } = mount();
     fireEvent.mouseDown(cell('A1'));
@@ -219,6 +221,11 @@ describe('SheetGrid keyboard shortcuts', () => {
     expect(chosen()).toEqual(['B1']);
     fireEvent.keyDown(grid, { key: 'End', ctrlKey: true });
     expect(chosen()).toEqual(['E3']);
+  });
+
+  test('Home, Ctrl+Home and the page keys move', () => {
+    const { grid, cell, chosen } = mount();
+    fireEvent.mouseDown(cell('E3'));
     fireEvent.keyDown(grid, { key: 'Home' });
     expect(chosen()).toEqual(['A3']);
     fireEvent.mouseDown(cell('C2'));
