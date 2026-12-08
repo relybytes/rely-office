@@ -1830,6 +1830,36 @@
   pointer-events: none;
 }
 
+/* The range a copy or a cut waits to paste: marching ants, still under reduced motion. */
+.rely-sheet-marquee {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, var(--rely-accent) 50%, transparent 50%) top left / 8px 2px repeat-x,
+    linear-gradient(90deg, var(--rely-accent) 50%, transparent 50%) bottom left / 8px 2px repeat-x,
+    linear-gradient(0deg, var(--rely-accent) 50%, transparent 50%) top left / 2px 8px repeat-y,
+    linear-gradient(0deg, var(--rely-accent) 50%, transparent 50%) top right / 2px 8px repeat-y;
+  animation: rely-sheet-marching 0.6s linear infinite;
+}
+
+.rely-sheet-marquee-cut {
+  opacity: 0.75;
+}
+
+@keyframes rely-sheet-marching {
+  to {
+    background-position: 8px 0, -8px 100%, 0 -8px, 100% 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rely-sheet-marquee {
+    animation: none;
+  }
+}
+
 .rely-sheet-active {
   position: absolute;
   box-sizing: border-box;

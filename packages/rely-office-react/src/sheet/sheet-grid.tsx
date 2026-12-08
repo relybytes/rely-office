@@ -77,6 +77,7 @@ import {
   type ValidationChoice,
 } from './sheet-menus.js';
 import { RelyOfficeError, SheetEngineError, WorkbookTooLargeToEditError, toSheetEngineError } from '../runtime/shared.js';
+import { isCommand, isTypingTarget, keepBrowserKeys, typesCharacter } from '../keyboard.js';
 
 const DEFAULT_ROW_HEIGHT = rowHeightPixels(15);
 const DEFAULT_COLUMN_WIDTH = columnWidthPixels(8.43);
@@ -223,6 +224,21 @@ export interface SheetGridProps {
    * `SheetDocument`. In a shared workbook `SheetCollaboration` calls its `onReload` too.
    */
   onEngineError?: (error: SheetEngineError) => void;
+  /**
+   * Called on Ctrl+S (Cmd+S on a Mac) anywhere in the grid, for the host to save. The browser's
+   * "Save page as" never opens from the grid, with or without this callback.
+   */
+  onSaveShortcut?: () => void;
+}
+
+/** A range copied or cut in the grid, for a paste in the same workbook. */
+interface CopiedRange {
+  /** The text put on the clipboard with it: a paste of other text is not this copy. */
+  text: string;
+  sheet: number;
+  window: CellWindow;
+  /** A cut moves the cells on its paste, once; a copy copies them, formulas following. */
+  mode: 'copy' | 'cut';
 }
 
 interface SheetGridViewProps extends SheetGridProps {
@@ -301,6 +317,7 @@ const SheetGridView = forwardRef(function SheetGridView(
     poweredBy = true,
     className,
     reportEngineFailure,
+    onSaveShortcut,
   }: SheetGridViewProps,
   ref: Ref<SheetGridHandle>,
 ): ReactElement {
@@ -339,7 +356,11 @@ const SheetGridView = forwardRef(function SheetGridView(
   const barEditor = useRef<HTMLInputElement>(null);
   const pendingCaret = useRef<number | null>(null);
   const dragging = useRef(false);
-  const copied = useRef<{ text: string; sheet: number; window: CellWindow } | null>(null);
+  const copied = useRef<CopiedRange | null>(null);
+  // The range drawn with a dashed frame while its copy or cut waits for a paste.
+  const [marquee, setMarquee] = useState<CopiedRange | null>(null);
+  // A Ctrl+C or Ctrl+X whose copy or cut event has not come yet (Safari may not send one).
+  const pendingCopy = useRef<'copy' | 'cut' | null>(null);
   // Set while an edit is being closed on purpose, so the blur that follows does not commit it.
   const closing = useRef(false);
 
@@ -942,7 +963,7 @@ const SheetGridView = forwardRef(function SheetGridView(
     if (editing) return;
     const { anchor, focus } = selection;
     const from = event.shiftKey ? focus : anchor;
-    const command = event.ctrlKey || event.metaKey;
+    const command = isCommand(event);
     const steps: Record<string, [number, number]> = {
       ArrowUp: [-1, 0],
       ArrowDown: [1, 0],
@@ -950,16 +971,34 @@ const SheetGridView = forwardRef(function SheetGridView(
       ArrowRight: [0, 1],
     };
     const key = event.key.toLowerCase();
-    if (command && key === 'z' && !event.shiftKey) {
+    if (command && (key === 'c' || key === 'x') && !event.shiftKey && !event.altKey) {
+      // The copy or cut event does the work; should it not come (Safari on a grid with no text
+      // selected), the clipboard is written from here.
+      const mode = key === 'x' && editable ? 'cut' : 'copy';
+      pendingCopy.current = mode;
+      setTimeout(() => {
+        if (pendingCopy.current !== mode) return;
+        pendingCopy.current = null;
+        const text = selectionText();
+        remember(text, mode);
+        void Promise.resolve()
+          .then(() => globalThis.navigator?.clipboard?.writeText?.(text))
+          .catch(() => undefined);
+      }, 0);
+      return;
+    } else if (command && key === 'z' && !event.shiftKey) {
       step('undo');
     } else if (command && (key === 'y' || (key === 'z' && event.shiftKey))) {
       step('redo');
-    } else if (command && key === 'd' && editable && selected.bottom > selected.top) {
-      const source = { ...selected, bottom: selected.top };
-      mutate(() => sheet.fillRange(workbook.index, source, selected));
-    } else if (command && key === 'r' && editable && selected.right > selected.left) {
-      const source = { ...selected, right: selected.left };
-      mutate(() => sheet.fillRange(workbook.index, source, selected));
+    } else if (command && key === 'a') {
+      selectAll();
+    } else if (command && key === 'd' && editable && (selected.bottom > selected.top || selected.top > 0)) {
+      // A band fills from its first row; a single row from the row above it, as Excel does.
+      const source = selected.bottom > selected.top ? { ...selected, bottom: selected.top } : { ...selected, top: selected.top - 1, bottom: selected.top - 1 };
+      mutate(() => sheet.fillRange(workbook.index, source, { ...selected, top: source.top }));
+    } else if (command && key === 'r' && editable && (selected.right > selected.left || selected.left > 0)) {
+      const source = selected.right > selected.left ? { ...selected, right: selected.left } : { ...selected, left: selected.left - 1, right: selected.left - 1 };
+      mutate(() => sheet.fillRange(workbook.index, source, { ...selected, left: source.left }));
     } else if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
       const kind = selection.whole === 'rows' ? 'row' : selection.whole === 'columns' ? 'column' : 'cell';
       openMenu(kind, menuNearSelection());
@@ -986,11 +1025,17 @@ const SheetGridView = forwardRef(function SheetGridView(
       setChosenChart(null);
     } else if (event.key === 'Escape' && painter) {
       setPainter(null);
+    } else if (event.key === 'Escape') {
+      // The copy's frame goes, a cut waiting for its paste is called off, the selection shrinks
+      // to its active cell.
+      if (copied.current?.mode === 'cut') copied.current = null;
+      setMarquee(null);
+      setSelection({ anchor, focus: anchor });
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && editable) {
       mutate(() => sheet.clearRange(workbook.index, selected));
     } else if (command && ['b', 'i', 'u'].includes(key) && editable) {
       toggle(({ b: 'bold', i: 'italic', u: 'underline' } as const)[key as 'b' | 'i' | 'u']);
-    } else if (event.key.length === 1 && !command && !event.altKey) {
+    } else if (typesCharacter(event)) {
       startEditing(event.key);
     } else {
       return;
@@ -1085,7 +1130,8 @@ const SheetGridView = forwardRef(function SheetGridView(
     );
   };
 
-  const copySelection = (event: ClipboardEvent<HTMLDivElement>) => {
+  /** The selected cells as they show, tab separated, as the clipboard gets them. */
+  const selectionText = (): string => {
     const grid: string[][] = [];
     const found = new Map(sheet.cells(workbook.index, selected).map((cell) => [`${cell.row}:${cell.column}`, cell.display]));
     for (let row = selected.top; row <= selected.bottom; row += 1) {
@@ -1093,18 +1139,60 @@ const SheetGridView = forwardRef(function SheetGridView(
       for (let column = selected.left; column <= selected.right; column += 1) line.push(found.get(`${row}:${column}`) ?? '');
       grid.push(line);
     }
-    const text = toTabSeparated(grid);
+    return toTabSeparated(grid);
+  };
+
+  /** Keep a copy or a cut of the selection for a paste in this workbook, and frame it. */
+  const remember = (text: string, mode: 'copy' | 'cut') => {
+    const range: CopiedRange = { text, sheet: workbook.index, window: selected, mode };
+    copied.current = range;
+    setMarquee(range);
+  };
+
+  /**
+   * Copy or cut the selection. A cut takes nothing away yet: the cells move on the paste, as in
+   * Excel, so a cut and paste keeps their formulas and look. From the cell editor or another
+   * field the browser copies the text chosen there.
+   */
+  const copySelection = (event: ClipboardEvent<HTMLDivElement>, mode: 'copy' | 'cut') => {
+    pendingCopy.current = null;
+    if (editing || isTypingTarget(event.target)) return;
+    const text = selectionText();
     event.clipboardData.setData('text/plain', text);
-    copied.current = { text, sheet: workbook.index, window: selected };
+    remember(text, mode === 'cut' && editable ? 'cut' : 'copy');
     event.preventDefault();
   };
 
+  /** Choose the used range, or the whole sheet when the used range is already chosen. */
+  const selectAll = () => {
+    const used = usedWindow;
+    const chosen = selected.top === used.top && selected.left === used.left && selected.bottom === used.bottom && selected.right === used.right;
+    if (!chosen) {
+      setSelection({ anchor: { row: used.top, column: used.left }, focus: { row: used.bottom, column: used.right } });
+      return;
+    }
+    setSelection({ anchor: { row: 0, column: 0 }, focus: { row: rowCount - 1, column: columnCount - 1 } });
+  };
+
   const paste = (event: ClipboardEvent<HTMLDivElement>) => {
-    if (!editable || editing) return;
+    if (!editable || editing || isTypingTarget(event.target)) return;
     const text = event.clipboardData.getData('text/plain');
     event.preventDefault();
     const { anchor } = selection;
     const own = copied.current;
+    if (own !== null && own.text === text && own.mode === 'cut') {
+      // A cut from this workbook moves its cells, once.
+      const { window } = own;
+      const moved = mutate(() => sheet.moveRange(own.sheet, window, workbook.index, anchor.row, anchor.column));
+      if (!moved) return;
+      copied.current = null;
+      setMarquee(null);
+      setSelection({
+        anchor,
+        focus: { row: anchor.row + window.bottom - window.top, column: anchor.column + window.right - window.left },
+      });
+      return;
+    }
     if (own !== null && own.text === text) {
       // From this workbook: the formulas move with their relative references, as a spreadsheet does.
       mutate(() => sheet.copyRange(own.sheet, own.window, workbook.index, anchor.row, anchor.column));
@@ -1432,6 +1520,13 @@ const SheetGridView = forwardRef(function SheetGridView(
           </div>
         ))}
         <div className="rely-sheet-selection" style={selectionRectangle} />
+        {marquee && marquee.sheet === workbook.index ? (
+          <div
+            className={`rely-sheet-marquee rely-sheet-marquee-${marquee.mode}`}
+            data-mode={marquee.mode}
+            style={rectangle(marquee.window)}
+          />
+        ) : null}
         {pane === 'main' && headerDrag?.to !== null && headerDrag?.to !== undefined ? (
           <div
             className="rely-sheet-drop-line"
@@ -1697,6 +1792,7 @@ const SheetGridView = forwardRef(function SheetGridView(
       className={['rely-sheet-grid', painter ? 'rely-sheet-painting' : '', headerDrag ? 'rely-sheet-header-dragging' : '', className]
         .filter(Boolean)
         .join(' ')}
+      onKeyDown={(event) => keepBrowserKeys(event, onSaveShortcut)}
     >
       {editable ? (
         <div className="rely-toolbar" role="toolbar" aria-label={words.toolbar}>
@@ -2038,11 +2134,8 @@ const SheetGridView = forwardRef(function SheetGridView(
               dropListMenu();
             }}
             onKeyDown={onKeyDown}
-            onCopy={copySelection}
-            onCut={(event) => {
-              copySelection(event);
-              if (editable) mutate(() => sheet.clearRange(workbook.index, selected));
-            }}
+            onCopy={(event) => copySelection(event, 'copy')}
+            onCut={(event) => copySelection(event, 'cut')}
             onPaste={paste}
           >
             <div className="rely-sheet-canvas" style={canvasSize}>
