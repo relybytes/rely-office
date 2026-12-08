@@ -1,7 +1,7 @@
 // Copyright 2026 RelyBytes S.r.l. <https://relybytes.com>
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createRef } from 'react';
 import { DocumentEditor, type DocumentEditorHandle } from './document-editor.js';
 import type { EditorDocument } from './editor-document.js';
@@ -67,6 +67,18 @@ beforeAll(() => {
 afterEach(() => Reflect.deleteProperty(navigator, 'clipboard'));
 
 describe('the document context menu', () => {
+  test('wraps the page without a second content box, in either view', async () => {
+    for (const pageView of [false, true]) {
+      const { surface } = await mount([paragraph('Verbale')], { pageView });
+      // Only the editable element carries the content class: its padding and its page margins
+      // apply once, so the lines wrap as the document's page does.
+      expect(surface.classList.contains('rely-document-content')).toBe(true);
+      expect(globalThis.document.querySelectorAll('.rely-document-content')).toHaveLength(1);
+      expect(surface.closest('.rely-document-surface')).not.toBeNull();
+      cleanup();
+    }
+  });
+
   test('offers the clipboard, the painter, a link and a comment on the text', async () => {
     const { editor, surface } = await mount([paragraph('Verbale della riunione')]);
     act(() => void editor.commands.setTextSelection({ from: 1, to: 8 }));
