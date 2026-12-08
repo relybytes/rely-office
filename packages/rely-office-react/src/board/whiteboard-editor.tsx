@@ -6,18 +6,19 @@
 
 import {
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
-  type WheelEvent as ReactWheelEvent,
 } from 'react';
 import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -29,11 +30,14 @@ import type {
   BoardFrame,
   BoardInk,
   BoardJson,
+  BoardMarker,
   BoardMediaFile,
   BoardObject,
   BoardPaletteColor,
   BoardPoint,
+  BoardRoute,
   BoardShapeGeometry,
+  BoardStroke,
 } from '../model.js';
 import { PoweredBy } from '../powered-by.js';
 import {
@@ -50,6 +54,8 @@ import {
   BOARD_CLIPBOARD_TYPE,
   BOARD_PALETTE,
   CANVAS_COLOR,
+  CONNECTOR_HIT_REACH,
+  FRAME_EDGE_REACH,
   MAX_ZOOM,
   MIN_ZOOM,
   NOTE_COLORS,
@@ -59,6 +65,7 @@ import {
   boundsOf,
   centreOf,
   clamp,
+  connectTargetAt,
   connectorEnds,
   connectorsOf,
   copiesOf,
@@ -75,8 +82,11 @@ import {
   pastedText,
   readingIds,
   readingOrder,
+  reversed,
   rotates,
   rotationOf,
+  routeMiddle,
+  routePolyline,
   textOf,
   turn,
   unionOf,
@@ -172,6 +182,8 @@ export interface WhiteboardEditorHandle {
   /** The frame selected alone, for an export of it. */
   selectedFrame(): BoardFrame | null;
   fitView(): void;
+  /** Zoom so the selection fills the view (Shift+2); nothing when nothing is selected. */
+  zoomToSelection(): void;
   /** The shared board the editor works on. */
   shared: SharedBoard;
 }
@@ -201,7 +213,8 @@ type Drag =
   | { kind: 'resize'; id: string; handle: Handle; original: BoardObject }
   | { kind: 'rotate'; id: string; original: BoardObject }
   | { kind: 'create'; tool: 'note' | 'shape' | 'text' | 'frame'; start: BoardPoint; current: BoardPoint }
-  | { kind: 'connector'; start: BoardPoint; fromId: string | null; current: BoardPoint }
+  // `armed`: a click (not a drag) started the connector; the next click ends it.
+  | { kind: 'connector'; start: BoardPoint; fromId: string | null; current: BoardPoint; armed: boolean }
   | { kind: 'endpoint'; id: string; end: 'from' | 'to'; current: BoardPoint }
   | { kind: 'ink'; points: BoardPoint[] }
   | { kind: 'erase' };
@@ -231,6 +244,108 @@ function routed(connector: BoardConnector, byId: ReadonlyMap<string, BoardObject
     return routeBoardConnector(connector, connectorEnds(connector, byId)) ?? connector.points ?? [];
   } catch {
     return connector.points ?? [];
+  }
+}
+
+/** What a new connector looks like: the last route, outline and arrows chosen in the properties. */
+interface ConnectorStyle {
+  route: BoardRoute;
+  stroke?: BoardStroke;
+  startMarker: BoardMarker;
+  endMarker: BoardMarker;
+}
+
+const DEFAULT_CONNECTOR_STYLE: ConnectorStyle = { route: 'elbow', startMarker: 'none', endMarker: 'arrow' };
+
+/** The routes in the order the C key goes through them. */
+const ROUTES: readonly BoardRoute[] = ['elbow', 'straight', 'curved'];
+
+const ROUTE_ICONS: Record<BoardRoute, string> = {
+  straight: 'M3 13 L13 3',
+  elbow: 'M3 13 L3 8 L13 8 L13 3',
+  curved: 'M3 13 C3 5 13 11 13 3',
+};
+
+/** A press moving less than this, in board units, is a click. */
+const CLICK_DISTANCE = 6;
+
+/**
+ * The object under the pointer, kept out of React state: a change draws the hover outline alone,
+ * never the board, so it stays cheap on a board of a thousand objects.
+ */
+class HoverState {
+  private id: string | null = null;
+  private readonly listeners = new Set<() => void>();
+
+  readonly get = (): string | null => this.id;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  set(id: string | null): void {
+    if (id === this.id) return;
+    this.id = id;
+    this.listeners.forEach((listener) => listener());
+  }
+}
+
+/** The outline of the object under the pointer, in a layer of its own. */
+const HoverOutline = memo(function HoverOutline({
+  hover,
+  byId,
+  zoom,
+  selection,
+}: Readonly<{ hover: HoverState; byId: ReadonlyMap<string, BoardObject>; zoom: number; selection: readonly string[] }>) {
+  const id = useSyncExternalStore(hover.subscribe, hover.get, hover.get);
+  const object = id ? byId.get(id) : undefined;
+  if (!object || selection.includes(object.id)) return null;
+  const width = 1.5 / zoom;
+  if (object.type === 'connector') {
+    const points = routePolyline(object);
+    if (points.length < 2) return null;
+    return (
+      <polyline
+        className="rely-board-hover"
+        points={points.map((point) => `${point[0]},${point[1]}`).join(' ')}
+        fill="none"
+        stroke={SELECTION_COLOR}
+        strokeWidth={Math.max(width, (object.stroke?.width ?? 2) + 2 / zoom)}
+        strokeOpacity={0.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        pointerEvents="none"
+      />
+    );
+  }
+  const extent = extentOf(object);
+  if (!extent) return null;
+  const rotation = rotationOf(object);
+  const box = rotation !== 0 ? boundsOf(object)! : extent;
+  const gap = 2 / zoom;
+  return (
+    <rect
+      className="rely-board-hover"
+      x={box.x - gap}
+      y={box.y - gap}
+      width={box.width + 2 * gap}
+      height={box.height + 2 * gap}
+      transform={rotation !== 0 ? `rotate(${rotation} ${box.x + box.width / 2} ${box.y + box.height / 2})` : undefined}
+      fill="none"
+      stroke={SELECTION_COLOR}
+      strokeWidth={width}
+      pointerEvents="none"
+    />
+  );
+});
+
+/** Whether the main pointer is a finger: handles then get a larger invisible target. */
+function coarsePointer(): boolean {
+  try {
+    return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  } catch {
+    return false;
   }
 }
 
@@ -279,6 +394,13 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const [frameDelete, setFrameDelete] = useState<{ ids: string[]; members: string[] } | null>(null);
   const [shownText, setShownText] = useState<string | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
+  const [connectorStyle, setConnectorStyle] = useState<ConnectorStyle>(DEFAULT_CONNECTOR_STYLE);
+  // A text object being typed that holds nothing yet: it reaches the board with its first character.
+  const [draft, setDraft] = useState<BoardObject | null>(null);
+  // The height a text object was dragged to: its box grows with the text but never below it.
+  const minHeights = useRef(new Map<string, number>());
+  const hover = useRef(new HoverState()).current;
+  const coarse = useMemo(coarsePointer, []);
   const [, setPresenceRevision] = useState(0);
   const pointers = useRef(new Map<number, [number, number]>());
   const pinch = useRef<{ distance: number; centre: [number, number]; camera: Camera } | null>(null);
@@ -304,8 +426,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   useEffect(() => {
     // A selected object another person removed leaves the selection.
     setSelection((current) => (current.every((id) => byId.has(id)) ? current : current.filter((id) => byId.has(id))));
-    if (editing && !byId.has(editing)) setEditing(null);
-  }, [byId, editing]);
+    if (editing && !byId.has(editing) && draft?.id !== editing) setEditing(null);
+  }, [byId, draft, editing]);
 
   useEffect(() => {
     const element = stageRef.current;
@@ -365,6 +487,15 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     [camera],
   );
 
+  /** Zoom and scroll so `extent` fills the view, 40 pixels inside its edges. */
+  const fitBox = useCallback(
+    (extent: BoardBounds) => {
+      const zoom = clamp(Math.min((size.width - 80) / Math.max(1, extent.width), (size.height - 80) / Math.max(1, extent.height)), MIN_ZOOM, MAX_ZOOM);
+      setCamera({ x: extent.x + extent.width / 2 - size.width / 2 / zoom, y: extent.y + extent.height / 2 - size.height / 2 / zoom, zoom });
+    },
+    [size],
+  );
+
   const fitView = useCallback(() => {
     let extent: BoardBounds | null = null;
     try {
@@ -376,9 +507,16 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       setCamera({ x: -size.width / 2, y: -size.height / 2, zoom: 1 });
       return;
     }
-    const zoom = clamp(Math.min((size.width - 80) / Math.max(1, extent.width), (size.height - 80) / Math.max(1, extent.height)), MIN_ZOOM, MAX_ZOOM);
-    setCamera({ x: extent.x + extent.width / 2 - size.width / 2 / zoom, y: extent.y + extent.height / 2 - size.height / 2 / zoom, zoom });
-  }, [board, objects, size]);
+    fitBox(extent);
+  }, [board, fitBox, objects, size]);
+
+  const selectionExtent = (ids: readonly string[]): BoardBounds | null =>
+    unionOf(ids.map((id) => byId.get(id)).filter((object): object is BoardObject => object !== undefined).map(extentOf).filter((box): box is BoardBounds => box !== null));
+
+  const zoomToSelection = () => {
+    const extent = selectionExtent(selection);
+    if (extent) fitBox(extent);
+  };
 
   const fitted = useRef(false);
   useEffect(() => {
@@ -449,9 +587,19 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       const shift = (point: BoardPoint): BoardPoint => [point[0] + dx, point[1] + dy];
       for (const original of originals.values()) {
         if (original.type === 'connector') {
-          const patch: Partial<BoardConnector> = { points: (original.points ?? []).map(shift) };
-          if ('point' in original.from) patch.from = { point: shift(original.from.point) };
-          if ('point' in original.to) patch.to = { point: shift(original.to.point) };
+          const points = original.points ?? [];
+          const patch: Partial<BoardConnector> = { points: points.map(shift) };
+          // An end bound to an object that stays behind lets go where the line now ends, so the
+          // line never shows away from an object it still claims to be bound to.
+          const freed = (end: BoardConnector['from'], fallback: BoardPoint | undefined) => {
+            if ('point' in end) return { point: shift(end.point) };
+            if (originals.has(end.objectId) || !fallback) return null;
+            return { point: shift(fallback) };
+          };
+          const from = freed(original.from, points[0]);
+          const to = freed(original.to, points[points.length - 1]);
+          if (from) patch.from = from;
+          if (to) patch.to = to;
           patches.set(original.id, patch);
         } else if (original.type === 'ink') {
           patches.set(original.id, { x: original.x + dx, y: original.y + dy, points: original.points.map(shift) } as Partial<BoardInk>);
@@ -554,22 +702,33 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     add(copiesOf(selected, [24, 24]));
   }, [add, canEdit, selected]);
 
+  /** A connector in the style the properties last chose. */
+  const newConnector = useCallback(
+    (from: BoardConnector['from'], to: BoardConnector['to']): BoardConnector => ({
+      id: newObjectId(),
+      type: 'connector',
+      from,
+      to,
+      route: connectorStyle.route,
+      ...(connectorStyle.startMarker !== 'none' ? { startMarker: connectorStyle.startMarker } : {}),
+      endMarker: connectorStyle.endMarker,
+      ...(connectorStyle.stroke ? { stroke: { ...connectorStyle.stroke } } : {}),
+    }),
+    [connectorStyle],
+  );
+
   const connectSelected = useCallback(() => {
     if (!canEdit) return;
     const boxed = selected.filter(isBoxed);
     if (boxed.length !== 2) return;
     const [first, second] = boxed as [BoardObject, BoardObject];
-    const connector: BoardConnector = {
-      id: newObjectId(),
-      type: 'connector',
-      from: { objectId: first.id, anchor: anchorOf(first, centreOf(boundsOf(second)!)) },
-      to: { objectId: second.id, anchor: anchorOf(second, centreOf(boundsOf(first)!)) },
-      route: 'elbow',
-      endMarker: 'arrow',
-    };
+    const connector = newConnector(
+      { objectId: first.id, anchor: anchorOf(first, centreOf(boundsOf(second)!)) },
+      { objectId: second.id, anchor: anchorOf(second, centreOf(boundsOf(first)!)) },
+    );
     connector.points = routed(connector, byId);
     add([connector]);
-  }, [add, byId, canEdit, selected]);
+  }, [add, byId, canEdit, newConnector, selected]);
 
   const insertImage = useCallback(
     async (bytes: Uint8Array, at?: BoardPoint) => {
@@ -615,9 +774,29 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   // Pointer interaction ---------------------------------------------------------------------
 
   const slack = 4 / camera.zoom;
+  /** A connector takes a press within 6 screen pixels of its line, at any zoom. */
+  const lineSlack = CONNECTOR_HIT_REACH / camera.zoom;
+  const frameReach = FRAME_EDGE_REACH / camera.zoom;
+
+  /** The outline under the pointer and the cursor that tells what a press there does. */
+  const updateHover = (point: BoardPoint | null) => {
+    const svg = svgRef.current;
+    if (!point || tool !== 'select' || spaceDown || editing) {
+      hover.set(null);
+      if (svg) svg.style.cursor = '';
+      return;
+    }
+    const hit = objectAt(objects, point, slack, lineSlack);
+    hover.set(hit?.id ?? null);
+    if (svg) svg.style.cursor = !hit ? '' : selection.includes(hit.id) && canEdit ? 'move' : hit.type === 'connector' ? 'pointer' : '';
+  };
 
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (event.button === 2) return;
+    if (event.button === 2) {
+      // A right click lets go of a connector waiting for its second click.
+      if (dragRef.current?.kind === 'connector') setDrag(null);
+      return;
+    }
     rootRef.current?.focus({ preventScroll: true });
     svgRef.current?.setPointerCapture?.(event.pointerId);
     pointers.current.set(event.pointerId, [event.clientX, event.clientY]);
@@ -636,6 +815,13 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     const handle = target.getAttribute?.('data-handle');
     const endpoint = target.getAttribute?.('data-endpoint');
     if (editing) setEditing(null);
+    hover.set(null);
+    const waiting = dragRef.current;
+    if (waiting?.kind === 'connector' && waiting.armed) {
+      // The second click of a connector: it ends where the button comes up.
+      setDrag({ ...waiting, current: point });
+      return;
+    }
 
     if (event.button === 1 || tool === 'hand' || spaceDown || (!canEdit && tool !== 'select')) {
       setDrag({ kind: 'pan', start: [event.clientX, event.clientY], camera });
@@ -647,14 +833,14 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         shared.retractVote(voter, voteFor);
         return;
       }
-      const hit = objectAt(objects, point, slack);
+      const hit = objectAt(objects, point, slack, lineSlack);
       if (hit?.type === 'note' && (running.frameId === null || hit.frameId === running.frameId)) {
         if (!shared.castVote(voter, hit.id)) setNotice(labels.noVotesLeft);
         return;
       }
     }
     if (!canEdit) {
-      const hit = objectAt(objects, point, slack);
+      const hit = objectAt(objects, point, slack, lineSlack);
       if (hit && phone && (hit.type === 'note' || hit.type === 'shape' || hit.type === 'text')) setShownText(textOf(hit));
       setSelection(hit ? [hit.id] : []);
       if (!hit) setDrag({ kind: 'pan', start: [event.clientX, event.clientY], camera });
@@ -680,8 +866,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         setDrag({ kind: 'create', tool, start: point, current: point });
         return;
       case 'connector': {
-        const hit = objectAt(objects, point, slack);
-        setDrag({ kind: 'connector', start: point, fromId: hit && isBoxed(hit) ? hit.id : null, current: point });
+        const hit = connectTargetAt(objects, point, slack, frameReach);
+        setDrag({ kind: 'connector', start: point, fromId: hit?.id ?? null, current: point, armed: false });
         return;
       }
       case 'pen':
@@ -691,13 +877,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         setDrag({ kind: 'erase' });
         eraseAt(point);
         return;
-      case 'image':
-        fileRef.current?.click();
-        return;
       default:
         break;
     }
-    const hit = objectAt(objects, point, slack);
+    const hit = objectAt(objects, point, slack, lineSlack);
     if (!hit) {
       if (!event.shiftKey) setSelection([]);
       setDrag({ kind: 'marquee', start: point, current: point, additive: event.shiftKey });
@@ -753,7 +936,12 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     const point = toBoard(clientX, clientY);
     setPresence({ pointer: point });
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag) {
+      updateHover(point);
+      return;
+    }
+    hover.set(null);
+    if (drag.kind === 'pan' && svgRef.current) svgRef.current.style.cursor = '';
     switch (drag.kind) {
       case 'pan':
         setCamera({ ...drag.camera, x: drag.camera.x - (clientX - drag.start[0]) / drag.camera.zoom, y: drag.camera.y - (clientY - drag.start[1]) / drag.camera.zoom });
@@ -854,14 +1042,21 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       case 'create':
         create(current.tool, current.start, point);
         return;
-      case 'connector':
-        finishConnector(current.start, current.fromId, point);
+      case 'connector': {
+        const click = Math.hypot(point[0] - current.start[0], point[1] - current.start[1]) < CLICK_DISTANCE;
+        // A click arms the connector: a line follows the pointer to the next click.
+        if (click && !current.armed) setDrag({ ...current, current: point, armed: true });
+        else if (!click) finishConnector(current.start, current.fromId, point);
         return;
+      }
       case 'endpoint': {
         const connector = byId.get(current.id) as BoardConnector | undefined;
         if (!connector) return;
-        const hit = objectAt(objects.filter((object) => object.type !== 'connector' && object.id !== current.id), point, slack);
-        const end = hit && isBoxed(hit) ? { objectId: hit.id, anchor: anchorOf(hit, point) } : { point: [Math.round(point[0]), Math.round(point[1])] as BoardPoint };
+        // The end never lands on the object the other end is bound to: no loop onto itself.
+        const other = current.end === 'from' ? connector.to : connector.from;
+        const except = new Set([current.id, ...('objectId' in other ? [other.objectId] : [])]);
+        const hit = connectTargetAt(objects, point, slack, frameReach, except);
+        const end = hit ? { objectId: hit.id, anchor: anchorOf(hit, point) } : { point: [Math.round(point[0]), Math.round(point[1])] as BoardPoint };
         const next = { ...connector, [current.end]: end } as BoardConnector;
         shared.updateObject(current.id, { [current.end]: end, points: routed(next, byId) });
         shared.stopCapturing();
@@ -891,32 +1086,38 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     let object: BoardObject;
     if (kind === 'note') object = { ...base, type: 'note', color: 'yellow', text: '', fontSize: 24, textAlign: 'center' };
     else if (kind === 'shape') object = { ...base, type: 'shape', geometry, fill: 'none', stroke: { color: 'black', width: 2, style: 'solid' }, text: '', fontSize: 24 };
-    else if (kind === 'text') object = { ...base, type: 'text', text: '', fontFamily: 'sans', fontSize: 24, color: 'black', height: Math.round(24 * 1.25) };
+    else if (kind === 'text') object = { ...base, type: 'text', text: '', fontFamily: 'sans', fontSize: 24, color: 'black', height: dragged ? base.height : Math.round(24 * 1.25) };
     else object = { ...base, type: 'frame', title: '', fill: 'none' };
     if (kind !== 'frame') {
       const frame = frameAt(objects, centreOf(base));
       if (frame) object.frameId = frame.id;
+    }
+    if (kind === 'text') {
+      // Text reaches the board with its first character: left empty, it leaves nothing behind.
+      if (dragged) minHeights.current.set(object.id, object.height);
+      setDraft(object);
+      setSelection([]);
+      setTool('select');
+      setEditing(object.id);
+      return;
     }
     if (!add([object])) return;
     setTool('select');
     if (kind !== 'frame') setEditing(object.id);
   };
 
+  /** A connector from `start` to `end`; the connector tool stays on for the next one. */
   const finishConnector = (start: BoardPoint, fromId: string | null, end: BoardPoint) => {
-    if (Math.hypot(end[0] - start[0], end[1] - start[1]) < 6) return;
-    const target = objectAt(objects.filter((object) => object.type !== 'connector' && object.id !== fromId), end, slack);
-    const from = fromId ? byId.get(fromId)! : null;
-    const connector: BoardConnector = {
-      id: newObjectId(),
-      type: 'connector',
-      from: from ? { objectId: from.id, anchor: anchorOf(from, start) } : { point: [Math.round(start[0]), Math.round(start[1])] },
-      to: target && isBoxed(target) ? { objectId: target.id, anchor: anchorOf(target, end) } : { point: [Math.round(end[0]), Math.round(end[1])] },
-      route: 'elbow',
-      endMarker: 'arrow',
-    };
+    if (Math.hypot(end[0] - start[0], end[1] - start[1]) < CLICK_DISTANCE) return;
+    const from = fromId ? byId.get(fromId) : undefined;
+    const target = connectTargetAt(objects, end, slack, frameReach, new Set(from ? [from.id] : []));
+    const connector = newConnector(
+      from ? { objectId: from.id, anchor: anchorOf(from, start) } : { point: [Math.round(start[0]), Math.round(start[1])] },
+      target ? { objectId: target.id, anchor: anchorOf(target, end) } : { point: [Math.round(end[0]), Math.round(end[1])] },
+    );
     connector.points = routed(connector, byId);
     if (connector.points.length === 0) connector.points = [start, end];
-    if (add([connector])) setTool('select');
+    add([connector]);
   };
 
   const finishInk = (points: BoardPoint[]) => {
@@ -941,7 +1142,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const onDoubleClick = (event: ReactMouseEvent<SVGSVGElement>) => {
     if (!canEdit) return;
     const point = toBoard(event.clientX, event.clientY);
-    const hit = objectAt(objects, point, slack);
+    const hit = objectAt(objects, point, slack, lineSlack);
     if (!hit) {
       const note = newNote(point);
       const frame = frameAt(objects, point);
@@ -955,14 +1156,85 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     }
   };
 
-  const onWheel = (event: ReactWheelEvent<SVGSVGElement>) => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (event.ctrlKey || event.metaKey) {
-      zoomAt(camera.zoom * Math.exp(-event.deltaY * 0.002), [event.clientX - (rect?.left ?? 0), event.clientY - (rect?.top ?? 0)]);
-    } else {
-      setCamera((current) => ({ ...current, x: current.x + event.deltaX / current.zoom, y: current.y + event.deltaY / current.zoom }));
+  // The wheel is listened to natively, not passively, so Ctrl and the wheel (and a trackpad pinch,
+  // which arrives as one) zoom the board and never the page around it.
+  const latest = useRef({ camera, zoomAt });
+  latest.current = { camera, zoomAt };
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return undefined;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      const { camera: current, zoomAt: zoom } = latest.current;
+      if (event.ctrlKey || event.metaKey) {
+        zoom(current.zoom * Math.exp(-event.deltaY * 0.002), [event.clientX - rect.left, event.clientY - rect.top]);
+      } else {
+        setCamera((now) => ({ ...now, x: now.x + event.deltaX / now.zoom, y: now.y + event.deltaY / now.zoom }));
+      }
+    };
+    // Safari pinches with gesture events of its own; they zoom the board too.
+    let gestureZoom = 1;
+    const onGestureStart = (event: Event) => {
+      event.preventDefault();
+      gestureZoom = latest.current.camera.zoom;
+    };
+    const onGestureChange = (event: Event) => {
+      event.preventDefault();
+      const gesture = event as Event & { scale?: number; clientX?: number; clientY?: number };
+      const rect = svg.getBoundingClientRect();
+      const at: [number, number] | undefined = gesture.clientX === undefined ? undefined : [gesture.clientX - rect.left, (gesture.clientY ?? 0) - rect.top];
+      latest.current.zoomAt(gestureZoom * (gesture.scale ?? 1), at);
+    };
+    svg.addEventListener('wheel', onWheel, { passive: false });
+    svg.addEventListener('gesturestart', onGestureStart);
+    svg.addEventListener('gesturechange', onGestureChange);
+    return () => {
+      svg.removeEventListener('wheel', onWheel);
+      svg.removeEventListener('gesturestart', onGestureStart);
+      svg.removeEventListener('gesturechange', onGestureChange);
+    };
+  }, []);
+
+  // Space held for panning is let go of when the page loses the keyboard, so panning never sticks.
+  useEffect(() => {
+    const release = () => setSpaceDown(false);
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') release();
+    };
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  // A connector waiting for its second click is dropped when another tool is chosen.
+  useEffect(() => {
+    if (tool !== 'connector' && dragRef.current?.kind === 'connector') setDrag(null);
+    if (tool !== 'select') {
+      hover.set(null);
+      if (svgRef.current) svgRef.current.style.cursor = '';
     }
-  };
+  }, [hover, setDrag, tool]);
+
+  // A text object left empty when its editing ends is removed; a draft that never got a
+  // character is dropped without ever reaching the board.
+  const previousEditing = useRef<string | null>(null);
+  useEffect(() => {
+    const left = previousEditing.current;
+    previousEditing.current = editing;
+    if (!left || left === editing) return;
+    minHeights.current.delete(left);
+    if (draft?.id === left) {
+      setDraft(null);
+      return;
+    }
+    const object = shared.object(left);
+    if (object?.type === 'text' && !(object.text ?? '').trim()) removeIds([left]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the end of an editing matters
+  }, [editing]);
 
   // Keyboard and clipboard ------------------------------------------------------------------
 
@@ -1011,6 +1283,11 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       if (object) bringIntoView(object);
       return;
     }
+    if (key === 'Escape' && dragRef.current?.kind === 'connector') {
+      // Esc drops the connector being drawn and keeps the tool for the next one.
+      setDrag(null);
+      return;
+    }
     if (key === 'Escape') {
       setEditing(null);
       setSelection([]);
@@ -1053,6 +1330,15 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       fitView();
       return;
     }
+    if (key === '@' || (event.shiftKey && event.code === 'Digit2')) {
+      zoomToSelection();
+      return;
+    }
+    if (key.toLowerCase() === 'c' && tool === 'connector' && canEdit) {
+      // C again goes through the routes of the next connectors.
+      setConnectorStyle((style) => ({ ...style, route: ROUTES[(ROUTES.indexOf(style.route) + 1) % ROUTES.length]! }));
+      return;
+    }
     if (key.toLowerCase() === 'l') {
       connectSelected();
       return;
@@ -1061,12 +1347,6 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (chosen && (canEdit || chosen === 'select' || chosen === 'hand')) {
       if (chosen === 'image') fileRef.current?.click();
       else setTool(chosen);
-      return;
-    }
-    if (key.toLowerCase() === 'n' && canEdit) {
-      const centre: BoardPoint = [camera.x + size.width / 2 / camera.zoom, camera.y + size.height / 2 / camera.zoom];
-      const note = newNote(centre);
-      if (add([note])) setEditing(note.id);
     }
   };
 
@@ -1145,7 +1425,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
 
   // Text editing ----------------------------------------------------------------------------
 
-  const editedObject = editing ? byId.get(editing) : undefined;
+  const editedObject = editing ? (byId.get(editing) ?? (draft?.id === editing ? draft : undefined)) : undefined;
   const editText = (value: string) => {
     if (!editedObject) return;
     const limit = editedObject.type === 'frame' || editedObject.type === 'connector' ? 200 : 5000;
@@ -1160,7 +1440,13 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       } catch {
         // Keep the height when the runtime is not there.
       }
-      shared.updateObject(editedObject.id, { text, height: Math.max(height, 1) });
+      height = Math.max(height, minHeights.current.get(editedObject.id) ?? 0, 1);
+      if (!byId.has(editedObject.id)) {
+        // The draft's first character: the object reaches the board, as one step to undo.
+        if (text.length > 0 && add([{ ...editedObject, text, height }])) setDraft(null);
+        return;
+      }
+      shared.updateObject(editedObject.id, { text, height });
     } else shared.updateObject(editedObject.id, { text });
   };
 
@@ -1173,7 +1459,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     let color = '#1F2328';
     let align: 'left' | 'center' | 'right' = 'left';
     if (editedObject.type === 'connector') {
-      const middle = editedObject.points?.length ? editedObject.points[Math.floor(editedObject.points.length / 2)]! : [0, 0];
+      // Centred where the label is drawn: the middle of the route, as the renderer finds it.
+      const middle = routeMiddle(editedObject) ?? [0, 0];
       box = { x: middle[0] - 100, y: middle[1] - 16, width: 200, height: 32 };
       fontSize = 14;
       align = 'center';
@@ -1301,28 +1588,45 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   };
 
   const handles = (() => {
-    if (!canEdit || selected.length !== 1 || editing) return null;
+    if (!canEdit || selected.length !== 1 || editing || tool !== 'select') return null;
     const object = selected[0]!;
+    // On a finger each handle gets an invisible target of 20 pixels around it.
+    const target = 20 / camera.zoom;
     if (object.type === 'connector') {
       const points = object.points ?? [];
       if (points.length < 2) return null;
       return (['from', 'to'] as const).map((end) => {
         const point = end === 'from' ? points[0]! : points[points.length - 1]!;
-        return <circle key={end} data-endpoint={end} cx={point[0]} cy={point[1]} r={6 / camera.zoom} fill="#FFFFFF" stroke={SELECTION_COLOR} strokeWidth={2 / camera.zoom} style={{ cursor: 'crosshair' }} />;
+        return (
+          <g key={end}>
+            {coarse && <circle data-endpoint={end} className="rely-board-hit-target" cx={point[0]} cy={point[1]} r={target / 2} fill="transparent" style={{ cursor: 'crosshair' }} />}
+            <circle data-endpoint={end} className="rely-board-handle" cx={point[0]} cy={point[1]} r={7 / camera.zoom} fill="#FFFFFF" stroke={SELECTION_COLOR} strokeWidth={2 / camera.zoom} style={{ cursor: 'crosshair' }} />
+          </g>
+        );
       });
     }
     const bounds = boundsOf(object)!;
     const rotation = rotationOf(object);
     const centre = centreOf(bounds);
-    const size = 8 / camera.zoom;
+    const size = 10 / camera.zoom;
     const items = (Object.keys(HANDLES) as Handle[]).map((handle) => {
       const [hx, hy] = HANDLES[handle];
       const point = turn([centre[0] + (hx * bounds.width) / 2, centre[1] + (hy * bounds.height) / 2], centre, rotation);
-      return <rect key={handle} data-handle={handle} x={point[0] - size / 2} y={point[1] - size / 2} width={size} height={size} fill="#FFFFFF" stroke={SELECTION_COLOR} strokeWidth={1.5 / camera.zoom} style={{ cursor: `${handle}-resize` }} />;
+      return (
+        <g key={handle}>
+          {coarse && <rect data-handle={handle} className="rely-board-hit-target" x={point[0] - target / 2} y={point[1] - target / 2} width={target} height={target} fill="transparent" style={{ cursor: `${handle}-resize` }} />}
+          <rect data-handle={handle} className="rely-board-handle" x={point[0] - size / 2} y={point[1] - size / 2} width={size} height={size} fill="#FFFFFF" stroke={SELECTION_COLOR} strokeWidth={1.5 / camera.zoom} style={{ cursor: `${handle}-resize` }} />
+        </g>
+      );
     });
     if (rotates(object)) {
       const point = turn([centre[0], bounds.y - 24 / camera.zoom], centre, rotation);
-      items.push(<circle key="rotate" data-handle="rotate" cx={point[0]} cy={point[1]} r={5 / camera.zoom} fill="#FFFFFF" stroke={SELECTION_COLOR} strokeWidth={1.5 / camera.zoom} style={{ cursor: 'grab' }} />);
+      items.push(
+        <g key="rotate">
+          {coarse && <circle data-handle="rotate" className="rely-board-hit-target" cx={point[0]} cy={point[1]} r={target / 2} fill="transparent" style={{ cursor: 'grab' }} />}
+          <circle data-handle="rotate" className="rely-board-handle" cx={point[0]} cy={point[1]} r={7 / camera.zoom} fill="#FFFFFF" stroke={SELECTION_COLOR} strokeWidth={1.5 / camera.zoom} style={{ cursor: 'grab' }} />
+        </g>,
+      );
     }
     return items;
   })();
@@ -1400,15 +1704,54 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       selection: () => selection,
       selectedFrame: () => selectedFrame,
       fitView,
+      zoomToSelection,
       shared,
     }),
-    [fitView, selectedFrame, selection, shared],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- zoomToSelection reads the selection
+    [fitView, fitBox, byId, selectedFrame, selection, shared],
   );
 
   // Properties of the selection --------------------------------------------------------------
 
   const update = (patch: Record<string, unknown>) => {
     shared.updateObjects(selected.map((object) => ({ id: object.id, patch })));
+    shared.stopCapturing();
+  };
+
+  const selectedConnectors = selected.filter((object): object is BoardConnector => object.type === 'connector');
+  const onlyConnectors = selected.length > 0 && selectedConnectors.length === selected.length;
+  /** What the properties chose for connectors becomes the style of the next ones. */
+  const remember = (patch: Partial<ConnectorStyle>) => {
+    if (onlyConnectors) setConnectorStyle((style) => ({ ...style, ...patch }));
+  };
+
+  /** One field of the outline, each object keeping the others: three widths stay three widths. */
+  const updateStroke = (field: keyof BoardStroke, value: BoardStroke[keyof BoardStroke]) => {
+    shared.updateObjects(selected.map((object) => ({ id: object.id, patch: { stroke: { ...((object as { stroke?: BoardStroke }).stroke ?? {}), [field]: value } } })));
+    shared.stopCapturing();
+    remember({ stroke: { ...connectorStyle.stroke, [field]: value } });
+  };
+
+  const setRoute = (route: BoardRoute) => {
+    shared.updateObjects(selectedConnectors.map((connector) => ({ id: connector.id, patch: { route, points: routed({ ...connector, route }, byId) } })));
+    shared.stopCapturing();
+    remember({ route });
+  };
+
+  /** An arrow toggle: off when every selected connector has it, else on for all. */
+  const toggleMarker = (field: 'startMarker' | 'endMarker', on: boolean) => {
+    const marker: BoardMarker = on ? 'none' : 'arrow';
+    update({ [field]: marker });
+    remember({ [field]: marker });
+  };
+
+  const reverseSelected = () => {
+    shared.updateObjects(
+      selectedConnectors.map((connector) => {
+        const next = reversed(connector);
+        return { id: connector.id, patch: { from: next.from, to: next.to, points: routed(next, byId) } };
+      }),
+    );
     shared.stopCapturing();
   };
 
@@ -1464,9 +1807,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     }
     if (same && (first.type === 'shape' || first.type === 'connector')) {
       const stroke = first.stroke ?? {};
-      controls.push(swatches(PALETTE_COLORS, stroke.color ?? 'black', (color) => update({ stroke: { ...stroke, color } }), labels.stroke));
+      controls.push(swatches(PALETTE_COLORS, stroke.color ?? 'black', (color) => updateStroke('color', color), labels.stroke));
       controls.push(
-        <select key="stroke-style" className="rely-tool-select" aria-label={labels.stroke} value={stroke.style ?? 'solid'} onChange={(event) => update({ stroke: { ...stroke, style: event.target.value } })}>
+        <select key="stroke-style" className="rely-tool-select" aria-label={labels.strokeStyle} value={stroke.style ?? 'solid'} onChange={(event) => updateStroke('style', event.target.value as BoardStroke['style'])}>
           {(['solid', 'dashed', 'dotted'] as const).map((style) => (
             <option key={style} value={style}>
               {labels.strokeStyles[style]}
@@ -1475,7 +1818,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         </select>,
       );
       controls.push(
-        <select key="stroke-width" className="rely-tool-select" aria-label={labels.strokeWidth} value={stroke.width ?? 2} onChange={(event) => update({ stroke: { ...stroke, width: Number(event.target.value) } })}>
+        <select key="stroke-width" className="rely-tool-select" aria-label={labels.strokeWidth} value={stroke.width ?? 2} onChange={(event) => updateStroke('width', Number(event.target.value))}>
           {[1, 2, 3, 4, 6, 8, 12, 16].map((width) => (
             <option key={width} value={width}>
               {width}
@@ -1485,36 +1828,46 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       );
     }
     if (same && first.type === 'connector') {
+      const route = first.route ?? 'straight';
+      const sameRoute = selectedConnectors.every((connector) => (connector.route ?? 'straight') === route);
       controls.push(
-        <select
-          key="route"
-          className="rely-tool-select"
-          aria-label={labels.route}
-          value={first.route ?? 'straight'}
-          onChange={(event) =>
-            shared.updateObjects(
-              selected.map((object) => {
-                const next = { ...object, route: event.target.value } as BoardConnector;
-                return { id: object.id, patch: { route: event.target.value, points: routed(next, byId) } };
-              }),
-            )
-          }
-        >
-          {(['straight', 'elbow', 'curved'] as const).map((route) => (
-            <option key={route} value={route}>
-              {labels.routes[route]}
-            </option>
+        <div key="route" className="rely-tool-group rely-board-segmented" role="group" aria-label={labels.route}>
+          {(['straight', 'elbow', 'curved'] as const).map((value) => (
+            <button key={value} type="button" className="rely-tool" aria-pressed={sameRoute && route === value} title={labels.routes[value]} aria-label={labels.routes[value]} onClick={() => setRoute(value)}>
+              <svg viewBox="0 0 16 16" width={16} height={16} aria-hidden="true">
+                <path d={ROUTE_ICONS[value]} fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
           ))}
-        </select>,
+        </div>,
       );
+      const startOn = selectedConnectors.every((connector) => connector.startMarker === 'arrow');
+      const endOn = selectedConnectors.every((connector) => (connector.endMarker ?? 'arrow') === 'arrow');
       controls.push(
-        <button key="start" type="button" className="rely-tool" aria-pressed={first.startMarker === 'arrow'} onClick={() => update({ startMarker: first.startMarker === 'arrow' ? 'none' : 'arrow' })}>
+        <button key="start" type="button" className="rely-tool" aria-pressed={startOn} onClick={() => toggleMarker('startMarker', startOn)}>
           {labels.startArrow}
         </button>,
-        <button key="end" type="button" className="rely-tool" aria-pressed={(first.endMarker ?? 'arrow') === 'arrow'} onClick={() => update({ endMarker: (first.endMarker ?? 'arrow') === 'arrow' ? 'none' : 'arrow' })}>
+        <button key="end" type="button" className="rely-tool" aria-pressed={endOn} onClick={() => toggleMarker('endMarker', endOn)}>
           {labels.endArrow}
         </button>,
+        <button key="reverse" type="button" className="rely-tool" title={labels.reverse} onClick={reverseSelected}>
+          {labels.reverse}
+        </button>,
       );
+      if (selected.length === 1) {
+        controls.push(
+          <label key="label" className="rely-board-field">
+            {labels.label}
+            <input
+              type="text"
+              maxLength={200}
+              value={first.label ?? ''}
+              onChange={(event) => shared.updateObject(first.id, { label: event.target.value.slice(0, 200) })}
+              onBlur={() => shared.stopCapturing()}
+            />
+          </label>,
+        );
+      }
     }
     if (same && first.type === 'text') {
       controls.push(swatches(PALETTE_COLORS, first.color ?? 'black', (color) => update({ color }), labels.color));
@@ -1705,15 +2058,24 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
             <button type="button" className="rely-tool" title={labels.zoomOut} aria-label={labels.zoomOut} onClick={() => zoomAt(nextZoom(camera.zoom, -1))}>
               −
             </button>
-            <select className="rely-tool-select" aria-label={labels.zoom} value="" onChange={(event) => zoomAt(Number(event.target.value))}>
-              <option value="" disabled>
-                {Math.round(camera.zoom * 100)}%
-              </option>
-              {[0.01, 0.1, 0.25, 0.5, 1, 1.5, 2, 4].map((zoom) => (
-                <option key={zoom} value={zoom}>
-                  {Math.round(zoom * 100)}%
-                </option>
-              ))}
+            <select
+              className="rely-tool-select"
+              aria-label={labels.zoom}
+              value={String(camera.zoom)}
+              onChange={(event) => {
+                if (event.target.value === 'selection') zoomToSelection();
+                else zoomAt(Number(event.target.value));
+              }}
+            >
+              {/* The current zoom is the label of the menu: an entry of its own when it is no step. */}
+              {[...new Set([0.01, 0.1, 0.25, 0.5, 1, 1.5, 2, 4, camera.zoom])]
+                .sort((left, right) => left - right)
+                .map((zoom) => (
+                  <option key={zoom} value={String(zoom)}>
+                    {Math.round(zoom * 100)}%
+                  </option>
+                ))}
+              {selection.length > 0 && <option value="selection">{labels.zoomToSelection}</option>}
             </select>
             <button type="button" className="rely-tool" title={labels.zoomIn} aria-label={labels.zoomIn} onClick={() => zoomAt(nextZoom(camera.zoom, 1))}>
               +
@@ -1753,6 +2115,11 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
           {props.toolbarEnd}
         </div>
         {properties}
+        {canEdit && tool === 'connector' && (
+          <div className="rely-board-hint" role="status">
+            {labels.connectorHint(labels.routes[connectorStyle.route])}
+          </div>
+        )}
       </div>
       {(newer || !canEdit || phone) && (
         <div className="rely-board-banner" role="status">
@@ -1781,9 +2148,11 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
-            onPointerLeave={() => setPresence({ pointer: null })}
+            onPointerLeave={() => {
+              setPresence({ pointer: null });
+              updateHover(null);
+            }}
             onDoubleClick={onDoubleClick}
-            onWheel={onWheel}
             onContextMenu={(event) => event.preventDefault()}
             role="img"
             aria-label={labels.canvas}
@@ -1834,6 +2203,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
                   />
                 ));
               })}
+            <g className="rely-board-overlay">
+              <HoverOutline hover={hover} byId={byId} zoom={camera.zoom} selection={selection} />
+            </g>
             {selected.map((object) => selectionOutline(object, SELECTION_COLOR, `own-${object.id}`))}
             {presenceLayer}
             {handles}

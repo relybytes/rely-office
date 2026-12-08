@@ -2638,6 +2638,32 @@
   align-items: center;
 }
 
+.rely-board-field input {
+  width: 14em;
+  max-width: 100%;
+}
+
+.rely-board-segmented {
+  gap: 0;
+}
+
+.rely-board-segmented svg {
+  display: block;
+}
+
+/* A one-line hint for the active tool, under the toolbar. */
+.rely-board-hint {
+  padding: 4px 12px;
+  border-top: 1px solid var(--rely-border);
+  color: var(--rely-muted);
+  font-size: 12px;
+}
+
+/* The overlay layer: hover outlines and handle targets never take a press of their own. */
+.rely-board-hover {
+  pointer-events: none;
+}
+
 .rely-board-workspace {
   display: flex;
   flex: 1;
