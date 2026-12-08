@@ -18,6 +18,7 @@ import { RelySearch } from './search.js';
 import { RelyTableLooks, RelyTableView } from './table-looks.js';
 import { RelyTrackRecording, TRACK_SKIP, restoreFormatting } from './track-changes.js';
 import { fontStack, stackFamily } from './fonts.js';
+import { isApplePlatform } from '../keyboard.js';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -608,6 +609,23 @@ export const RelySectionBreak = Node.create({
   ],
 });
 
+/**
+ * Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z on a Mac as well, where TipTap binds undo and redo to Cmd only:
+ * every editor of this package takes Ctrl and Cmd alike. Elsewhere Ctrl is the command key already.
+ * The undo is the one of the history or, in a shared document, of the collaboration extension.
+ */
+export const RelyCtrlHistoryKeys = Extension.create({
+  name: 'relyCtrlHistoryKeys',
+  addKeyboardShortcuts() {
+    if (!isApplePlatform()) return {};
+    const run = (name: 'undo' | 'redo') => () => {
+      const command = (this.editor.commands as unknown as Record<string, (() => boolean) | undefined>)[name];
+      return command ? command() : false;
+    };
+    return { 'Ctrl-z': run('undo'), 'Ctrl-y': run('redo'), 'Ctrl-Shift-z': run('redo') };
+  },
+});
+
 /** What the document editor is made of. */
 export interface RelyDocumentExtensionOptions {
   /** The extensions of the host, added after these. */
@@ -664,6 +682,7 @@ export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptio
     RelyFormatPainter,
     RelyTrackRecording.configure({ author: options.author ?? (() => '') }),
     RelyPagination,
+    RelyCtrlHistoryKeys,
     ...(options.extensions ?? []),
   ];
 }

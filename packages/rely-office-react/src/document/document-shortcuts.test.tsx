@@ -180,3 +180,22 @@ describe('undo of what the editor did by itself', () => {
     editor.destroy();
   });
 });
+
+describe('Ctrl as the command key on a Mac', () => {
+  test('Ctrl+Z and Ctrl+Y undo and redo as Cmd+Z and Cmd+Y do', () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      const editor = new Editor({ extensions: createRelyDocumentExtensions(), content: '<p>Verbale</p>' });
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      editor.commands.insertContent(' firmato');
+      expect(editor.state.doc.textContent).toBe('Verbale firmato');
+      fireEvent.keyDown(editor.view.dom, { key: 'z', ctrlKey: true });
+      expect(editor.state.doc.textContent).toBe('Verbale');
+      fireEvent.keyDown(editor.view.dom, { key: 'y', ctrlKey: true });
+      expect(editor.state.doc.textContent).toBe('Verbale firmato');
+      editor.destroy();
+    } finally {
+      platform.mockRestore();
+    }
+  });
+});
