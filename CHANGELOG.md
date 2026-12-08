@@ -3,6 +3,41 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## Unreleased
+
+### Added
+
+- Whiteboard: the connector tool draws by two clicks as well as by a drag, and stays on after each
+  connector until Esc or V; Esc or a right click drops a connector being drawn; C pressed again
+  changes the route of the next connectors (elbow, straight, curved), named in a hint under the
+  toolbar.
+- Whiteboard: new connectors take the route, outline and arrows last chosen in the properties.
+  The properties of connectors gain a Label field (200 characters), Reverse direction, and the
+  route as three icon buttons.
+- Whiteboard: an accent outline on the object under the pointer (drawn in its own overlay layer, so
+  a board of 1,000 objects is not drawn again), the `move` cursor over the selection and `pointer`
+  over connectors; larger handles, and 20 pixel targets on touch screens.
+- Whiteboard: Shift+2, the zoom menu and the new handle method `zoomToSelection()` zoom to the
+  selection.
+- New labels: `zoomToSelection`, `strokeStyle`, `reverse`, `connectorHint(route)`.
+
+### Fixed
+
+- Whiteboard: a connector started or ended in empty space inside a frame no longer binds to the
+  frame; a frame binds only by its title or within 8 pixels of its outline.
+- Whiteboard: a connector dragged or nudged alone lets go of its bound ends instead of drawing away
+  from them; an endpoint can no longer be dropped on the object at the other end.
+- Whiteboard: the label editor opens on the label, at the middle of the route.
+- Whiteboard: outline changes on several objects keep each one's other fields; the arrow toggles
+  turn the arrow on for all unless all have it; a change of route is its own undo step.
+- Whiteboard: a connector is taken within 6 pixels of its line at any zoom; ellipses, diamonds and
+  triangles by their outline, not their box.
+- Whiteboard: a text object left empty leaves nothing behind; a dragged text box keeps its height
+  as a minimum and grows with the text.
+- Whiteboard: Ctrl and the wheel, or a pinch, no longer zoom the page; Space no longer sticks after
+  the window loses focus; the zoom menu shows the current zoom as its label. Unreachable code for
+  the N key and the image tool is gone.
+
 ## 0.17.1
 
 ### Fixed

@@ -235,16 +235,22 @@ const { bytes: saved } = writeBoard(board.current!.board(), board.current!.media
 
 The tools are select, hand, note, shape, text, connector, pen, eraser, image and frame (V, H, N,
 S, T, C, P, E, I, F). A double click on the canvas adds a note; a drag moves, the handles resize
-and rotate; a connector dropped on an object snaps to its nearest side and follows it. An object
+and rotate; a connector dropped on an object snaps to its nearest side and follows it. The
+connector tool draws by a drag or by two clicks and stays on until Esc; C again changes the route,
+and new connectors take the style last chosen in the properties (route, outline, arrows), which
+also hold a label field and a button to reverse the direction. An object
 whose centre is dropped in a frame belongs to it, and a frame moves its members. Text is laid out
 by the core's shared geometry, so it breaks where the PDF breaks it. The view pans with the hand,
-the wheel or Space and a drag, and zooms from 1% to 400% with Ctrl and the wheel, a pinch or the
-menu. Every action has a key (`?` lists them), Tab follows the reading order and "Elenco contenuti"
+the wheel or Space and a drag, and zooms from 1% to 400% with Ctrl and the wheel (never the page),
+a pinch or the menu; Shift+2 and `zoomToSelection()` zoom to the selection. Every action has a key (`?` lists them), Tab follows the reading order and "Elenco contenuti"
 lists the board as text. Below 768 pixels of width the board opens to view. Images are checked by
 their bytes and drawn again without their EXIF data, at most 4,096 pixels on a side. Given
 `collaboration: { shared, awareness, voter, serverOffset }`, the editor edits a room's
 `SharedBoard`, shows the others' pointers and selections, and offers the vote, the timer and
 reactions.
+
+[docs/whiteboard-editor.md](../../docs/whiteboard-editor.md) describes the interactions in
+detail.
 
 A board holds at most 1,000 objects: past it the editor adds nothing and shows `objectLimit`.
 `toolbarEnd` puts the host's own controls at the end of the toolbar (a full-screen button,
