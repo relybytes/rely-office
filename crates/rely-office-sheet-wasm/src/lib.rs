@@ -1989,6 +1989,41 @@ impl SheetDocument {
         })
     }
 
+    /// Move a rectangle so its top-left corner lands on `(row, column)` of `target_sheet`, as a
+    /// cut and paste does: formulas keep the cells they name, the source is left empty.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = moveRange)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a rectangle and a target cell, as flat numbers for JavaScript"
+    )]
+    pub fn move_range(
+        &mut self,
+        sheet: usize,
+        top: u32,
+        left: u32,
+        bottom: u32,
+        right: u32,
+        target_sheet: usize,
+        row: u32,
+        column: u32,
+    ) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .move_range(
+                    sheet,
+                    (CellRef::new(top, left), CellRef::new(bottom, right)),
+                    target_sheet,
+                    CellRef::new(row, column),
+                )
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
     /// # Errors
     ///
     /// An `Error` whose message starts with the failure code.

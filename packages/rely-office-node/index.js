@@ -490,6 +490,10 @@ class SheetDocument {
     call(() => this.document.copyRange(sheet, top, left, bottom, right, targetSheet, row, column));
   }
 
+  moveRange(sheet, { top, left, bottom, right }, targetSheet, row, column) {
+    call(() => this.document.moveRange(sheet, top, left, bottom, right, targetSheet, row, column));
+  }
+
   insertRows(sheet, at, count = 1) {
     call(() => this.document.insertRows(sheet, at, count));
   }

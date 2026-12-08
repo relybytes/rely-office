@@ -706,3 +706,67 @@ fn hides_and_shows_rows_and_columns_through_a_file() {
         Err(EditError::OutOfBounds)
     );
 }
+
+#[test]
+fn moves_a_range_as_a_cut_and_paste_does() {
+    let mut book = Workbook::new();
+    let other = book.add_sheet("Dati").unwrap();
+    typed(&mut book, 0, "A1", "1");
+    typed(&mut book, 0, "A2", "2");
+    typed(&mut book, 0, "B1", "=A1*10");
+    typed(&mut book, 0, "D3", "old");
+    let bold = crate::styling::StylePatch {
+        bold: Some(true),
+        ..crate::styling::StylePatch::default()
+    };
+    book.set_style(0, (cell("B1"), cell("B1")), &bold).unwrap();
+
+    // The formula keeps the cells it named, its look goes along, the source is left empty.
+    book.move_range(0, (cell("B1"), cell("B2")), 0, cell("D3"))
+        .unwrap();
+    assert_eq!(formula(&book, 0, "D3"), "=A1*10");
+    assert_eq!(book.value(0, cell("D3")), Value::Number(10.0));
+    assert_eq!(book.value(0, cell("D4")), Value::Empty);
+    assert_eq!(book.value(0, cell("B1")), Value::Empty);
+    assert!(book.style(0, cell("D3")).font.bold);
+    assert!(!book.style(0, cell("B1")).font.bold);
+
+    // Overlapping source and target: every cell lands once.
+    book.move_range(0, (cell("A1"), cell("A2")), 0, cell("A2"))
+        .unwrap();
+    let column: Vec<Value> = (0..3)
+        .map(|row| book.value(0, CellRef::new(row, 0)))
+        .collect();
+    assert_eq!(
+        column,
+        [Value::Empty, Value::Number(1.0), Value::Number(2.0)]
+    );
+
+    // To another sheet.
+    book.move_range(0, (cell("A2"), cell("A3")), other, cell("C1"))
+        .unwrap();
+    assert_eq!(book.value(other, cell("C2")), Value::Number(2.0));
+    assert_eq!(book.value(0, cell("A2")), Value::Empty);
+    let count = book.cell_count();
+    book.move_range(other, (cell("C1"), cell("C2")), other, cell("C1"))
+        .unwrap();
+    assert_eq!(
+        book.cell_count(),
+        count,
+        "a move onto itself changes nothing"
+    );
+
+    assert_eq!(
+        book.move_range(
+            0,
+            (cell("A1"), cell("A3")),
+            0,
+            CellRef::new(MAX_ROWS - 1, 0)
+        ),
+        Err(EditError::OutOfBounds)
+    );
+    assert_eq!(
+        book.move_range(0, (cell("A1"), cell("A1")), 5, cell("A1")),
+        Err(EditError::NoSuchSheet(5))
+    );
+}
