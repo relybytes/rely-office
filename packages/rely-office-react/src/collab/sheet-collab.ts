@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
 import type { CellRange, CellWindow, ChartDefinition, ConditionalFormat, PivotTableDefinition, SheetDocument } from '../model.js';
-import { removeFormulaSheet, shiftFormula, type ReferenceShift } from './formula-references.js';
+import { removeFormulaSheet, renameFormulaSheet, shiftFormula, type ReferenceShift } from './formula-references.js';
 import type { SequencedOperation, SubmittedOperation } from './protocol.js';
 import type { CollabSession } from './session.js';
 import { toSheetEngineError, type SheetEngineError } from '../runtime/shared.js';
@@ -568,8 +568,16 @@ export class SheetCollaboration {
         } catch {
           return [];
         }
+        // Removing the only sheet shown shows the first sheet (one sheet is always shown): the
+        // undo hides it again once the removed sheet is back, as the first sheet other than it.
+        const sheets = this.sheet.sheets();
+        const onlyShown = sheets.length > 1 && sheets.every((each, index) => index === sheet || each.hidden);
+        const hideAgain: SheetOperation[] = onlyShown
+          ? [{ method: 'setSheetHidden', args: [sheet === 0 ? 1 : 0, true], locale, restoredSheet: sheet }]
+          : [];
         return [
           { method: 'restoreSheet', args: [sheet, snapshot], locale },
+          ...hideAgain,
           ...this.brokenBySheetRemoval(sheet, locale).map((operation) => ({ ...operation, restoredSheet: sheet })),
         ];
       }
@@ -730,6 +738,23 @@ export class SheetCollaboration {
   }
 
   /** The cells of a sheet that hold a formula, as `[row, column, input]`; none when the sheet is too large to read. */
+  /**
+   * The formulas of a sheet just put back, made to follow the sheets renamed or removed since its
+   * snapshot was taken. Every client applies the same operation, so every client rewrites them
+   * the same way.
+   */
+  private followSheetRenames(sheet: number, renames: [string, string | null][]): void {
+    const summary = this.sheet.sheets()[sheet];
+    if (!summary) return;
+    const follow = (formula: string) =>
+      renames.reduce((text, [from, to]) => (to === null ? removeFormulaSheet(text, from) : renameFormulaSheet(text, from, to)), formula);
+    const inputs = this.formulaCells(sheet, summary.rows, summary.columns).flatMap(([row, column, input]): [number, number, string][] => {
+      const next = follow(input);
+      return next === input ? [] : [[row, column, next]];
+    });
+    if (inputs.length > 0) this.sheet.setInputs(sheet, inputs);
+  }
+
   private formulaCells(sheet: number, rows: number, columns: number): [number, number, string][] {
     if (rows === 0 || columns === 0 || rows * columns > MAX_SCANNED_AREA) return [];
     const stripe = Math.max(1, Math.floor(MAX_WINDOW_CELLS / columns));
@@ -779,7 +804,9 @@ export class SheetCollaboration {
     if (limit !== undefined) this.sheet.setEditableCellLimit(null);
     try {
       const call = (this.sheet as unknown as Record<string, (...args: unknown[]) => unknown>)[operation.method];
-      return call!.apply(this.sheet, operation.args);
+      const result = call!.apply(this.sheet, operation.args);
+      if (operation.method === 'restoreSheet' && operation.sheetRenames?.length) this.followSheetRenames(operation.args[0] as number, operation.sheetRenames);
+      return result;
     } catch (error) {
       // A trap is never an edit the room refused: the workbook cannot follow the room any more.
       if (rethrow || toSheetEngineError(error)) throw error;
