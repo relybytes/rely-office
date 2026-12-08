@@ -656,6 +656,15 @@ pub struct RouteEnd {
     pub point: Point,
     /// A unit vector out of the object, or none for a free point or a centre.
     pub direction: Option<Point>,
+    /// The object the end is attached to, which an elbow route goes around; none for a free end.
+    pub object: Option<RouteObject>,
+}
+
+/// The object a connector end is attached to: its bounds and its rotation in degrees.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RouteObject {
+    pub bounds: Bounds,
+    pub rotation: f64,
 }
 
 impl RouteEnd {
@@ -665,6 +674,7 @@ impl RouteEnd {
         Self {
             point,
             direction: None,
+            object: None,
         }
     }
 }
@@ -681,10 +691,12 @@ pub fn attached_end(bounds: Bounds, rotation: f64, anchor: Anchor, toward: Point
         Anchor::Left => Some(Point { x: -1.0, y: 0.0 }),
         Anchor::Center => None,
     };
+    let object = Some(RouteObject { bounds, rotation });
     if let Some(direction) = direction {
         return RouteEnd {
             point: anchor_point(bounds, rotation, anchor),
             direction: Some(turn(direction, rotation)),
+            object,
         };
     }
     let middle = centre(bounds);
@@ -711,7 +723,10 @@ pub fn attached_end(bounds: Bounds, rotation: f64, anchor: Anchor, toward: Point
     let scale = scale_x.min(scale_y);
     if !scale.is_finite() || scale >= 1.0 {
         // The other end is inside the object, or on its centre.
-        return RouteEnd::free(middle);
+        return RouteEnd {
+            object,
+            ..RouteEnd::free(middle)
+        };
     }
     let edge = turn(
         Point {
@@ -720,20 +735,24 @@ pub fn attached_end(bounds: Bounds, rotation: f64, anchor: Anchor, toward: Point
         },
         rotation,
     );
-    RouteEnd::free(Point {
-        x: middle.x + edge.x,
-        y: middle.y + edge.y,
-    })
+    RouteEnd {
+        object,
+        ..RouteEnd::free(Point {
+            x: middle.x + edge.x,
+            y: middle.y + edge.y,
+        })
+    }
 }
 
 /// The points of a connector between two ends: the ends for a straight route; the ends, a stub
-/// out of each side and the turns between them for an elbow route; the ends and the two control
-/// points of a cubic curve for a curved route.
+/// out of each side and the turns between them for an elbow route, which goes around the objects
+/// it joins (see [`elbow`]); the ends and the two control points of a cubic curve for a curved
+/// route.
 #[must_use]
 pub fn route_connector(start: RouteEnd, end: RouteEnd, route: Route) -> Vec<Point> {
     let points = match route {
         Route::Straight => vec![start.point, end.point],
-        Route::Elbow => elbow(start, end),
+        Route::Elbow => elbow::route(start, end),
         Route::Curved => {
             let reach = (distance(start.point, end.point) * 0.4).max(CONNECTOR_STUB);
             let control = |from: RouteEnd, to: Point| match from.direction {
@@ -767,64 +786,6 @@ fn rounded(point: Point) -> Point {
         x: round(point.x),
         y: round(point.y),
     }
-}
-
-fn elbow(start: RouteEnd, end: RouteEnd) -> Vec<Point> {
-    // A direction snapped to the nearest axis: a turned object's side still leaves along one.
-    let axis = |direction: Point| {
-        if direction.x.abs() >= direction.y.abs() {
-            Point {
-                x: direction.x.signum(),
-                y: 0.0,
-            }
-        } else {
-            Point {
-                x: 0.0,
-                y: direction.y.signum(),
-            }
-        }
-    };
-    let stub = |end: RouteEnd| match end.direction {
-        Some(direction) => {
-            let direction = axis(direction);
-            Point {
-                x: end.point.x + direction.x * CONNECTOR_STUB,
-                y: end.point.y + direction.y * CONNECTOR_STUB,
-            }
-        }
-        None => end.point,
-    };
-    let from = stub(start);
-    let to = stub(end);
-    let across = (to.x - from.x).abs() >= (to.y - from.y).abs();
-    let horizontal = |end: RouteEnd| {
-        end.direction
-            .map_or(across, |direction| axis(direction).x != 0.0)
-    };
-    let mut points = vec![start.point, from];
-    match (horizontal(start), horizontal(end)) {
-        (true, true) => {
-            let middle = f64::midpoint(from.x, to.x);
-            points.push(Point {
-                x: middle,
-                y: from.y,
-            });
-            points.push(Point { x: middle, y: to.y });
-        }
-        (false, false) => {
-            let middle = f64::midpoint(from.y, to.y);
-            points.push(Point {
-                x: from.x,
-                y: middle,
-            });
-            points.push(Point { x: to.x, y: middle });
-        }
-        (true, false) => points.push(Point { x: to.x, y: from.y }),
-        (false, true) => points.push(Point { x: from.x, y: to.y }),
-    }
-    points.push(to);
-    points.push(end.point);
-    tidy(points)
 }
 
 /// Drops repeated points and the middle of three points in a line.
@@ -1057,29 +1018,32 @@ pub fn object_extent(kind: &ObjectKind) -> Option<Bounds> {
             Some(layout) => union(*bounds, layout_extent(&layout)),
             None => *bounds,
         }),
-        kind => {
-            let bounds = kind.bounds()?;
-            let rotation = object_rotation(kind);
-            if rotation == 0.0 {
-                return Some(bounds);
-            }
-            let middle = centre(bounds);
-            let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(sx, sy)| {
-                let turned = turn(
-                    Point {
-                        x: sx * bounds.width / 2.0,
-                        y: sy * bounds.height / 2.0,
-                    },
-                    rotation,
-                );
-                Point {
-                    x: middle.x + turned.x,
-                    y: middle.y + turned.y,
-                }
-            });
-            points_extent(&corners)
-        }
+        kind => kind
+            .bounds()
+            .map(|bounds| turned_extent(bounds, object_rotation(kind))),
     }
+}
+
+/// The box an object of `bounds` turned by `rotation` degrees about its centre covers.
+fn turned_extent(bounds: Bounds, rotation: f64) -> Bounds {
+    if rotation == 0.0 {
+        return bounds;
+    }
+    let middle = centre(bounds);
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(sx, sy)| {
+        let turned = turn(
+            Point {
+                x: sx * bounds.width / 2.0,
+                y: sy * bounds.height / 2.0,
+            },
+            rotation,
+        );
+        Point {
+            x: middle.x + turned.x,
+            y: middle.y + turned.y,
+        }
+    });
+    points_extent(&corners).unwrap_or(bounds)
 }
 
 fn layout_extent(layout: &TextLayout) -> Bounds {
@@ -1173,6 +1137,8 @@ fn steps(size: f64) -> u32 {
 fn count(value: usize) -> f64 {
     value as f64
 }
+
+mod elbow;
 
 #[cfg(test)]
 mod tests;
