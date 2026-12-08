@@ -174,7 +174,7 @@ describe('SheetGrid', () => {
     expect(screen.queryByRole('button', { name: 'Elimina foglio' })).toBeNull();
   });
 
-  test('a list validation refuses a value outside it, and offers its items', () => {
+  test('a list validation refuses a typed value outside it', () => {
     sheet.setValidations(0, [
       {
         ranges: [{ firstRow: 4, firstColumn: 0, lastRow: 4, lastColumn: 0 }],
@@ -189,8 +189,7 @@ describe('SheetGrid', () => {
     const { cell, grid } = mount();
     fireEvent.mouseDown(cell('A5'));
     fireEvent.keyDown(grid, { key: 'F2' });
-    const editor = screen.getByRole('combobox', { name: 'A5' }) as HTMLInputElement;
-    expect(editor.getAttribute('list')).toBeTruthy();
+    const editor = screen.getByRole('textbox', { name: 'A5' }) as HTMLInputElement;
 
     fireEvent.change(editor, { target: { value: 'Forse' } });
     fireEvent.keyDown(editor, { key: 'Enter' });
@@ -625,5 +624,150 @@ describe('SheetGrid', () => {
     expect(screen.queryByRole('textbox', { name: 'A1' })).toBeNull();
     act(() => ref.current!.refresh());
     expect(ref.current!.selection).toEqual({ top: 0, left: 0, bottom: 0, right: 0 });
+  });
+});
+
+describe('SheetGrid list validation', () => {
+  const presence = () => {
+    sheet.setValidations(0, [
+      {
+        ranges: [{ firstRow: 4, firstColumn: 0, lastRow: 6, lastColumn: 0 }],
+        kind: 'list',
+        formulas: ['"Presente,Assente,Ferie"'],
+        allowBlank: true,
+        dropdown: true,
+        errorStyle: 'stop',
+        showError: true,
+      },
+    ]);
+    sheet.setInput(0, 4, 0, 'Assente');
+  };
+  const arrow = () => screen.queryByRole('button', { name: 'Show choices' });
+  const options = () => within(screen.getByRole('listbox')).getAllByRole('option');
+  const label = (option: HTMLElement) => option.textContent?.replace('✓', '');
+
+  test('the arrow shows only on the active cell of a list, when the grid is editable', () => {
+    presence();
+    const { cell } = mount();
+    fireEvent.mouseDown(cell('A1'));
+    expect(arrow()).toBeNull();
+    fireEvent.mouseDown(cell('A6'));
+    expect(arrow()).not.toBeNull();
+    fireEvent.mouseDown(cell('B6'));
+    expect(arrow()).toBeNull();
+  });
+
+  test('the arrow opens every choice, even with a value in the cell, the current one checked', () => {
+    presence();
+    const { cell } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    fireEvent.click(arrow()!);
+
+    expect(options().map(label)).toEqual(['(Empty)', 'Presente', 'Assente', 'Ferie']);
+    const checked = options().filter((option) => option.getAttribute('aria-selected') === 'true');
+    expect(checked.map(label)).toEqual(['Assente']);
+    expect(document.activeElement).toBe(checked[0]);
+  });
+
+  test('choosing a value writes it in one step of the history, and closes the list', () => {
+    presence();
+    const { cell, grid, onChange } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    fireEvent.click(arrow()!);
+    fireEvent.click(screen.getByRole('option', { name: 'Ferie' }));
+
+    expect(sheet.input(0, 4, 0)).toBe('Ferie');
+    expect(cell('A5').textContent).toBe('Ferie');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onChange).toHaveBeenCalled();
+    expect(document.activeElement).toBe(grid);
+
+    fireEvent.keyDown(grid, { key: 'z', ctrlKey: true });
+    expect(sheet.input(0, 4, 0)).toBe('Assente');
+  });
+
+  test('the empty choice clears the cell', () => {
+    presence();
+    const { cell } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    fireEvent.click(arrow()!);
+    fireEvent.click(screen.getByRole('option', { name: '(Empty)' }));
+    expect(sheet.input(0, 4, 0)).toBe('');
+  });
+
+  test('Alt+Down opens the list, the arrow keys move through it and Enter chooses', () => {
+    presence();
+    const { cell, grid } = mount();
+    fireEvent.mouseDown(cell('A6'));
+    fireEvent.keyDown(grid, { key: 'ArrowDown', altKey: true });
+
+    const listbox = screen.getByRole('listbox');
+    expect(options().map(label)).toEqual(['Presente', 'Assente', 'Ferie']);
+    expect(document.activeElement).toBe(options()[0]);
+    fireEvent.keyDown(listbox, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(options()[1]);
+    fireEvent.keyDown(listbox, { key: 'End' });
+    expect(document.activeElement).toBe(options()[2]);
+    fireEvent.keyDown(listbox, { key: 'p' });
+    expect(document.activeElement).toBe(options()[0]);
+    fireEvent.keyDown(listbox, { key: 'Enter' });
+
+    expect(sheet.input(0, 5, 0)).toBe('Presente');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect((screen.getByLabelText('Cell') as HTMLInputElement).value).toBe('A6');
+  });
+
+  test('Alt+Down while typing opens the list on the choice the text starts', () => {
+    presence();
+    const { cell, grid } = mount();
+    fireEvent.mouseDown(cell('A6'));
+    fireEvent.keyDown(grid, { key: 'f' });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'A6' }), { key: 'ArrowDown', altKey: true });
+
+    expect(screen.queryByRole('textbox', { name: 'A6' })).toBeNull();
+    expect(label(document.activeElement as HTMLElement)).toBe('Ferie');
+    expect(sheet.input(0, 5, 0)).toBe('');
+  });
+
+  test('Escape closes the list without a change and gives the focus back to the grid', () => {
+    presence();
+    const { cell, grid, onChange } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    fireEvent.click(arrow()!);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(grid);
+    expect(sheet.input(0, 4, 0)).toBe('Assente');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test('a press outside the list closes it', () => {
+    presence();
+    const { cell } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    fireEvent.click(arrow()!);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  test('a read-only grid shows no arrow and opens no list', () => {
+    presence();
+    const { cell, grid } = mount({ editable: false });
+    fireEvent.mouseDown(cell('A5'));
+    expect(arrow()).toBeNull();
+    fireEvent.keyDown(grid, { key: 'ArrowDown', altKey: true });
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  test('in a frozen pane the arrow is drawn in that pane', () => {
+    presence();
+    sheet.setFrozen(0, 0, 1);
+    const { grid } = mount();
+    const frozen = document.querySelector('.rely-sheet-pane-left [aria-label="A5"]') as HTMLElement;
+    fireEvent.mouseDown(frozen);
+    expect(arrow()!.closest('.rely-sheet-pane-left')).not.toBeNull();
+    fireEvent.keyDown(grid, { key: 'ArrowDown', altKey: true });
+    expect(screen.getByRole('listbox')).not.toBeNull();
   });
 });

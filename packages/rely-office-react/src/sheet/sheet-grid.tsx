@@ -67,7 +67,15 @@ import {
   NamesPanel,
   ValidationPanel,
 } from './sheet-panels.js';
-import { SheetContextMenu, SizePanel, type MenuPosition, type SheetMenuItem } from './sheet-menus.js';
+import {
+  SheetContextMenu,
+  SizePanel,
+  ValidationListMenu,
+  type MenuPosition,
+  type SheetMenuItem,
+  type ValidationAnchor,
+  type ValidationChoice,
+} from './sheet-menus.js';
 import { RelyOfficeError, SheetEngineError, WorkbookTooLargeToEditError, toSheetEngineError } from '../runtime/shared.js';
 
 const DEFAULT_ROW_HEIGHT = rowHeightPixels(15);
@@ -154,6 +162,14 @@ interface ChartDrag {
 
 /** A new chart's size: 4.8 by 2.9 inches, as Excel makes one. */
 const NEW_CHART_EMU = { width: 4_389_120, height: 2_651_760 };
+
+/** The choices of a cell with a list validation, opened from its arrow. */
+interface ListMenu extends CellPosition {
+  anchor: ValidationAnchor;
+  choices: ValidationChoice[];
+  current: string;
+  start: number;
+}
 
 interface OpenFilter {
   column: number;
@@ -306,6 +322,7 @@ const SheetGridView = forwardRef(function SheetGridView(
   const [panel, setPanel] = useState<Panel>(null);
   const [bordersOpen, setBordersOpen] = useState(false);
   const [openFilter, setOpenFilter] = useState<OpenFilter | null>(null);
+  const [listMenu, setListMenu] = useState<ListMenu | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [chosenChart, setChosenChart] = useState<number | null>(null);
   const [chartError, setChartError] = useState<string | null>(null);
@@ -609,6 +626,11 @@ const SheetGridView = forwardRef(function SheetGridView(
 
   const focusGrid = () => viewport.current?.focus();
 
+  // The choices of a list belong to the cell they opened from: moving away, or to another sheet, closes them.
+  useEffect(() => {
+    setListMenu(null);
+  }, [workbook.index, selection.anchor.row, selection.anchor.column]);
+
   const updateHints = (text: string, caret: number | null) => {
     const token = caret === null ? null : functionTokenAt(text, caret);
     const names = token ? suggestFunctions(functionNames, token.prefix) : [];
@@ -620,11 +642,10 @@ const SheetGridView = forwardRef(function SheetGridView(
     updateHints(text, caret);
   };
 
-  const commit = useCallback(
-    (move?: { rows: number; columns: number }) => {
-      if (!editing) return;
-      const { row, column, text } = editing;
-      const done = mutate(() => {
+  /** Write what was typed, or chosen from a list, into a cell; a value its validation stops is refused. */
+  const writeInput = useCallback(
+    (row: number, column: number, text: string): boolean =>
+      mutate(() => {
         sheet.setInput(workbook.index, row, column, text);
         const check = sheet.validation(workbook.index, row, column);
         const rule = check.validation;
@@ -633,7 +654,15 @@ const SheetGridView = forwardRef(function SheetGridView(
           sheet.undo();
           throw new Error(rule.error ?? words.invalidValue);
         }
-      });
+      }),
+    [sheet, workbook.index, mutate, words.invalidValue],
+  );
+
+  const commit = useCallback(
+    (move?: { rows: number; columns: number }) => {
+      if (!editing) return;
+      const { row, column, text } = editing;
+      const done = writeInput(row, column, text);
       if (!done) return;
       closing.current = true;
       setEditing(null);
@@ -641,7 +670,7 @@ const SheetGridView = forwardRef(function SheetGridView(
       if (move) moveTo({ row: row + move.rows, column: column + move.columns });
       focusGrid();
     },
-    [editing, sheet, workbook.index, mutate, moveTo, words.invalidValue],
+    [editing, writeInput, moveTo],
   );
 
   const startEditing = (text?: string) => {
@@ -928,6 +957,8 @@ const SheetGridView = forwardRef(function SheetGridView(
       selectRows(selected.top, selected.bottom);
     } else if (event.key === ' ' && command) {
       selectColumns(selected.left, selected.right);
+    } else if (event.key === 'ArrowDown' && event.altKey && !command && activeList) {
+      openListMenu();
     } else if (event.key in steps) {
       const [rowStep, columnStep] = steps[event.key];
       moveTo({ row: from.row + rowStep, column: from.column + columnStep }, event.shiftKey);
@@ -1218,8 +1249,6 @@ const SheetGridView = forwardRef(function SheetGridView(
           : rectangle({ top: editingCell.row, left: editingCell.column, bottom: editingCell.row, right: editingCell.column });
       })()
     : null;
-  const validationItems = editing ? sheet.validation(workbook.index, editing.row, editing.column).items : [];
-  const listId = `rely-sheet-list-${workbook.index}`;
   const anchorName = cellName(selection.anchor);
   const rangeName =
     single ? anchorName : `${cellName({ row: selected.top, column: selected.left })}:${cellName({ row: selected.bottom, column: selected.right })}`;
@@ -1251,7 +1280,10 @@ const SheetGridView = forwardRef(function SheetGridView(
         return;
       }
     }
-    if (event.key === 'Enter') {
+    if (event.key === 'ArrowDown' && event.altKey && activeList) {
+      event.preventDefault();
+      openListMenu();
+    } else if (event.key === 'Enter') {
       event.preventDefault();
       commit({ rows: event.shiftKey ? -1 : 1, columns: 0 });
     } else if (event.key === 'Tab') {
@@ -1293,12 +1325,76 @@ const SheetGridView = forwardRef(function SheetGridView(
       : { top: selection.anchor.row, left: selection.anchor.column, bottom: selection.anchor.row, right: selection.anchor.column };
   })();
 
+  /**
+   * The list validation of the active cell, when its arrow is offered: the grid is editable, the
+   * rule is a list that shows its choices in the cell and has some.
+   */
+  const activeList = (() => {
+    if (!editable) return null;
+    const { row, column } = selection.anchor;
+    const check = sheet.validation(workbook.index, row, column);
+    const rule = check.validation;
+    if (!rule || rule.kind !== 'list' || rule.dropdown === false || check.items.length === 0) return null;
+    return { row, column, items: check.items, allowBlank: rule.allowBlank !== false };
+  })();
+
+  /**
+   * Open the choices of the active cell under it, as its arrow or Alt+Down does. An edit under way
+   * is dropped: what was typed only picks the choice the list starts on.
+   */
+  const openListMenu = () => {
+    if (!activeList) return;
+    const { row, column } = activeList;
+    const typed = editing ? editing.text.trim().toLowerCase() : '';
+    if (editing) {
+      closing.current = true;
+      setEditing(null);
+      setHints(null);
+    }
+    setMessage(null);
+    const current = sheet.input(workbook.index, row, column);
+    const choices: ValidationChoice[] = [
+      ...(activeList.allowBlank && current !== '' ? [{ value: '', label: words.validationClear }] : []),
+      ...activeList.items.map((item) => ({ value: item, label: item })),
+    ];
+    const typedAt = typed === '' ? -1 : choices.findIndex((choice) => choice.value.toLowerCase().startsWith(typed));
+    const checkedAt = choices.findIndex((choice) => choice.value === current);
+    const box = viewport.current?.getBoundingClientRect();
+    const area = activeArea;
+    const x = columns.offset(area.left) - (area.left >= frozenColumns ? scroll.left : 0);
+    const y = rows.offset(area.top) - (area.top >= frozenRows ? scroll.top : 0);
+    const height = rows.offset(area.bottom + 1) - rows.offset(area.top);
+    const left = (box?.left ?? 0) + Math.max(0, x);
+    const top = (box?.top ?? 0) + Math.max(0, y);
+    setListMenu({
+      row,
+      column,
+      choices,
+      current,
+      start: typedAt >= 0 ? typedAt : Math.max(0, checkedAt),
+      anchor: { left, top, bottom: top + height, width: columns.offset(area.right + 1) - columns.offset(area.left) },
+    });
+  };
+
+  const closeListMenu = useCallback((refocus: boolean) => {
+    setListMenu(null);
+    if (refocus) viewport.current?.focus();
+  }, []);
+
+  const chooseFromList = (value: string) => {
+    if (!listMenu) return;
+    setListMenu(null);
+    writeInput(listMenu.row, listMenu.column, value);
+    viewport.current?.focus();
+  };
+
   /** What every pane draws over its cells: the selection, the fill handle and the editor. */
   const overlays = (pane: 'main' | 'top' | 'left' | 'corner'): ReactElement => {
     const paneOf = ({ row, column }: CellPosition) =>
       row < frozenRows ? (column < frozenColumns ? 'corner' : 'top') : column < frozenColumns ? 'left' : 'main';
     const selectionRectangle = rectangle(selected);
     const handleHere = editable && !editing && paneOf({ row: selected.bottom, column: selected.right }) === pane;
+    const arrowHere = activeList !== null && paneOf({ row: activeArea.top, column: activeArea.right }) === pane;
     return (
       <>
         {others.map((other) => (
@@ -1326,6 +1422,34 @@ const SheetGridView = forwardRef(function SheetGridView(
         ) : null}
         <div className="rely-sheet-active" style={rectangle(activeArea)} />
         {filling ? <div className="rely-sheet-fill-target" style={rectangle(filling.target)} /> : null}
+        {arrowHere ? (
+          <button
+            type="button"
+            className="rely-sheet-validation-arrow"
+            tabIndex={-1}
+            aria-label={words.validationChoices}
+            title={words.validationChoices}
+            aria-haspopup="listbox"
+            aria-expanded={listMenu !== null}
+            style={{
+              top: rows.offset(activeArea.top) + 2,
+              left: columns.offset(activeArea.right + 1) - 18,
+              height: Math.max(8, rows.offset(activeArea.bottom + 1) - rows.offset(activeArea.top) - 4),
+            }}
+            onMouseDown={(event) => {
+              // Keeps the focus, and an edit under way, where it is until the click opens the list.
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (listMenu) closeListMenu(true);
+              else openListMenu();
+            }}
+          >
+            {'▾'}
+          </button>
+        ) : null}
         {handleHere ? (
           <div
             className="rely-sheet-fill-handle"
@@ -1350,7 +1474,6 @@ const SheetGridView = forwardRef(function SheetGridView(
               aria-label={cellName(editingCell)}
               style={editingArea}
               value={editingCell.text}
-              list={validationItems.length > 0 ? listId : undefined}
               autoFocus
               onChange={(event) => typeInto(event.target.value, event.target.selectionStart)}
               onSelect={(event) => updateHints(event.currentTarget.value, event.currentTarget.selectionStart)}
@@ -1881,6 +2004,7 @@ const SheetGridView = forwardRef(function SheetGridView(
             onScroll={(event) => {
               setScroll({ top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft });
               setOpenFilter(null);
+              setListMenu(null);
             }}
             onKeyDown={onKeyDown}
             onCopy={copySelection}
@@ -1951,13 +2075,6 @@ const SheetGridView = forwardRef(function SheetGridView(
                   })
                 : null}
               {overlays('main')}
-              {validationItems.length > 0 ? (
-                <datalist id={listId}>
-                  {validationItems.map((item) => (
-                    <option key={item} value={item} />
-                  ))}
-                </datalist>
-              ) : null}
             </div>
           </div>
           {frozenRows > 0 ? (
@@ -1992,6 +2109,18 @@ const SheetGridView = forwardRef(function SheetGridView(
                 {overlays('corner')}
               </div>
             </div>
+          ) : null}
+          {listMenu ? (
+            <ValidationListMenu
+              key={`${listMenu.row}:${listMenu.column}`}
+              label={cellName(listMenu)}
+              choices={listMenu.choices}
+              current={listMenu.current}
+              start={listMenu.start}
+              anchor={listMenu.anchor}
+              onChoose={chooseFromList}
+              onClose={closeListMenu}
+            />
           ) : null}
           {openFilter ? (
             <FilterMenu

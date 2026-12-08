@@ -1231,6 +1231,75 @@
   color: var(--rely-accent);
 }
 
+/* The arrow of the active cell when a list validation offers its choices. */
+.rely-sheet-validation-arrow {
+  position: absolute;
+  z-index: 2;
+  width: 16px;
+  padding: 0;
+  border: 1px solid var(--rely-border);
+  border-radius: 3px;
+  background: var(--rely-surface);
+  color: var(--rely-muted);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rely-sheet-validation-arrow:hover,
+.rely-sheet-validation-arrow[aria-expanded='true'] {
+  border-color: var(--rely-accent);
+  color: var(--rely-accent);
+}
+
+.rely-sheet-validation-menu {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  max-width: 320px;
+  max-height: 260px;
+  padding: 4px 0;
+  overflow-y: auto;
+  border: 1px solid var(--rely-border);
+  border-radius: var(--rely-radius);
+  background: var(--rely-surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
+}
+
+.rely-sheet-validation-option {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 10px 4px 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.rely-sheet-validation-option:hover,
+.rely-sheet-validation-option:focus-visible,
+.rely-sheet-validation-option:focus {
+  outline: none;
+  background: var(--rely-accent-soft);
+}
+
+.rely-sheet-validation-option[aria-selected='true'] {
+  color: var(--rely-accent);
+}
+
+.rely-sheet-validation-empty {
+  color: var(--rely-muted);
+  font-style: italic;
+}
+
+.rely-sheet-validation-check {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 14px;
+  text-align: center;
+}
+
 .rely-sheet-filter-menu,
 .rely-sheet-border-menu,
 .rely-sheet-hints {

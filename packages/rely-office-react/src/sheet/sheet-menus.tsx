@@ -186,3 +186,154 @@ export function SizePanel({
     </form>
   );
 }
+
+/** One choice of a list validation; `value` is what the cell gets, '' to empty it. */
+export interface ValidationChoice {
+  value: string;
+  label: string;
+}
+
+/** The cell a list menu opens from, in the coordinates of the page. */
+export interface ValidationAnchor {
+  left: number;
+  top: number;
+  bottom: number;
+  width: number;
+}
+
+const TYPEAHEAD_PAUSE_MS = 700;
+
+/**
+ * The choices of a cell with a list validation, as the arrow of Excel and Google Sheets opens
+ * them: every item of the list, whatever the cell holds, the current one checked. It opens under
+ * the cell (above it when there is no room below), focused on the current choice; the arrow keys,
+ * Home, End and typing the start of an item move through it, Enter or Space chooses, Escape or
+ * Tab or a press outside it closes it.
+ */
+export function ValidationListMenu({
+  label,
+  choices,
+  current,
+  start,
+  anchor,
+  onChoose,
+  onClose,
+}: {
+  label: string;
+  choices: ValidationChoice[];
+  /** The value of the cell, checked in the list when it is one of the choices. */
+  current: string;
+  /** The choice focused when it opens; the checked one, or the first, when not given. */
+  start?: number;
+  anchor: ValidationAnchor;
+  onChoose: (value: string) => void;
+  /** `refocus` is false when a press elsewhere closed it, so the focus stays where it went. */
+  onClose: (refocus: boolean) => void;
+}): ReactElement {
+  const menu = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ x: anchor.left, y: anchor.bottom });
+  const typed = useRef({ text: '', at: 0 });
+  const checked = choices.findIndex((choice) => choice.value === current);
+
+  // Kept inside the window: with no room under the cell it opens above it.
+  useLayoutEffect(() => {
+    const element = menu.current;
+    if (!element || typeof window === 'undefined') return;
+    const { width, height } = element.getBoundingClientRect();
+    const below = anchor.bottom + height + 4 <= window.innerHeight;
+    const y = below ? anchor.bottom : anchor.top - height;
+    setPlace({
+      x: Math.max(0, Math.min(anchor.left, window.innerWidth - width - 4)),
+      y: Math.max(0, Math.min(y, window.innerHeight - height - 4)),
+    });
+  }, [anchor]);
+
+  useEffect(() => {
+    const options = menu.current?.querySelectorAll<HTMLElement>('[role="option"]');
+    const first = options?.[start ?? Math.max(0, checked)];
+    first?.focus();
+    first?.scrollIntoView?.({ block: 'nearest' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it opens, the focus is the reader's afterwards
+  }, []);
+
+  useEffect(() => {
+    const outside = (event: Event) => {
+      const target = event.target as Element | null;
+      if (!menu.current || menu.current.contains(target)) return;
+      // The arrow toggles the menu itself; closing here would reopen it on the click.
+      if (target?.closest?.('.rely-sheet-validation-arrow')) return;
+      onClose(false);
+    };
+    window.addEventListener('pointerdown', outside);
+    window.addEventListener('mousedown', outside);
+    return () => {
+      window.removeEventListener('pointerdown', outside);
+      window.removeEventListener('mousedown', outside);
+    };
+  }, [onClose]);
+
+  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
+    const options = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+    const at = options.indexOf(document.activeElement as HTMLElement);
+    const focus = (index: number) => {
+      const option = options[Math.max(0, Math.min(index, options.length - 1))];
+      option?.focus();
+      option?.scrollIntoView?.({ block: 'nearest' });
+    };
+    if (event.key === 'ArrowDown') focus(at + 1);
+    else if (event.key === 'ArrowUp') focus(at < 0 ? options.length - 1 : at - 1);
+    else if (event.key === 'Home') focus(0);
+    else if (event.key === 'End') focus(options.length - 1);
+    else if (event.key === 'PageDown') focus(at + 8);
+    else if (event.key === 'PageUp') focus(at - 8);
+    else if ((event.key === 'Enter' || event.key === ' ') && at >= 0) onChoose(choices[at].value);
+    else if (event.key === 'Escape' || event.key === 'Tab') onClose(true);
+    else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      // Typeahead: the letters typed in a short while name the item to go to.
+      const now = Date.now();
+      const text = (now - typed.current.at > TYPEAHEAD_PAUSE_MS ? '' : typed.current.text) + event.key.toLowerCase();
+      typed.current = { text, at: now };
+      const from = text.length === 1 ? at + 1 : Math.max(0, at);
+      for (let step = 0; step < choices.length; step += 1) {
+        const index = (from + step) % choices.length;
+        if (choices[index].label.toLowerCase().startsWith(text)) {
+          focus(index);
+          break;
+        }
+      }
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  return (
+    <div
+      ref={menu}
+      className="rely-sheet-validation-menu"
+      role="listbox"
+      aria-label={label}
+      style={{ left: place.x, top: place.y, minWidth: Math.max(120, anchor.width) }}
+      onKeyDown={keys}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {choices.map((choice, index) => (
+        <div
+          key={`${index}:${choice.value}`}
+          role="option"
+          tabIndex={-1}
+          aria-selected={index === checked}
+          className={['rely-sheet-validation-option', choice.value === '' ? 'rely-sheet-validation-empty' : '']
+            .filter(Boolean)
+            .join(' ')}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => onChoose(choice.value)}
+        >
+          <span className="rely-sheet-validation-check" aria-hidden="true">
+            {index === checked ? '\u2713' : ''}
+          </span>
+          {choice.label}
+        </div>
+      ))}
+    </div>
+  );
+}
