@@ -64,17 +64,14 @@ function touching(edges: readonly number[], lines: readonly number[]): number[] 
 
 /**
  * A moved box snapped to `lines` when one of its edges or its centre comes within `threshold`
- * units of one, each axis on its own; on a grid of `grid` units its corner snaps to the grid
- * instead when no line is nearer.
+ * units of one, each axis on its own; on a grid of `grid` units its corner always lands on the
+ * grid when no line is that near.
  */
 export function snapMove(box: BoardBounds, lines: SnapLines, threshold: number, grid?: number): SnapResult {
   const axis = (start: number, size: number, candidates: readonly number[]) => {
     const edges = [start, start + size / 2, start + size];
     let shift = nearest(edges, candidates, threshold);
-    if (shift === null && grid) {
-      const onGrid = Math.round(start / grid) * grid - start;
-      if (Math.abs(onGrid) <= threshold) shift = onGrid;
-    }
+    if (shift === null && grid) shift = Math.round(start / grid) * grid - start;
     const moved = start + (shift ?? 0);
     return { shift: shift ?? 0, guides: shift === null ? [] : touching([moved, moved + size / 2, moved + size], candidates) };
   };
@@ -84,15 +81,14 @@ export function snapMove(box: BoardBounds, lines: SnapLines, threshold: number, 
 }
 
 /**
- * One edge of a box being resized, snapped to the nearest line (or grid step) within `threshold`;
- * the edge and the guide it touches.
+ * One edge of a box being resized, snapped to the nearest line within `threshold`, else on a grid
+ * of `grid` units to the nearest grid step; the edge and the guide it touches.
  */
 export function snapEdge(edge: number, lines: readonly number[], threshold: number, grid?: number): { edge: number; guide: number | null } {
   const shift = nearest([edge], lines, threshold);
   if (shift !== null) return { edge: edge + shift, guide: edge + shift };
   if (grid) {
-    const onGrid = Math.round(edge / grid) * grid;
-    if (Math.abs(onGrid - edge) <= threshold) return { edge: onGrid, guide: null };
+    return { edge: Math.round(edge / grid) * grid, guide: null };
   }
   return { edge, guide: null };
 }

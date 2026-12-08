@@ -31,6 +31,17 @@ below 1.0, a minor version may change the API.
   screen readers no longer announce them as toggle buttons.
 - Text: in a shared text, another client's edit no longer moves the local caret to the end of the
   text, and Ctrl+Z and Ctrl+Y work under React StrictMode (Next.js in development).
+- Whiteboard: Enter, Space and Delete pressed on a button of the contents panel (or the vote, the
+  timer, a hint) work the button instead of editing or deleting the canvas selection.
+- Whiteboard: F2 or Enter on a selected image or pen stroke no longer opens a text box that
+  writes a stray `text` into the object.
+- Whiteboard: images show under React StrictMode instead of using revoked blob addresses.
+- Whiteboard: a click on a connector endpoint without dragging no longer rebinds it to a side
+  or adds an undo step.
+- Whiteboard: Enter finishes a frame title or a connector label instead of adding a space or a
+  raw line break.
+- Whiteboard: with snap to grid on, every move and resize lands on the 24 unit grid, not only
+  those dropped within 6 pixels of a line.
 
 ## 0.19.0
 

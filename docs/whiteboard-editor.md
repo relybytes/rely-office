@@ -63,7 +63,9 @@ where the line now ends, so it never shows away from an object it still claims. 
 objects move with it stay bound. The drag is one undo step.
 
 **Label editor.** Editing a label (double click, Enter) opens the box centred on `routeMiddle`,
-where the renderer draws the label, for every route.
+where the renderer draws the label, for every route. Enter finishes the label (and a frame's
+title), Shift+Enter breaks a label's line. A click on an endpoint handle without moving it changes
+nothing: the end stays bound as it was and no undo step is added.
 
 **Style of new connectors.** The route, outline (colour, style, width) and arrows last chosen in
 the properties for a selection of connectors become the style of the next connector (the tool, L
@@ -168,7 +170,11 @@ its picture.
   its editor and replaces the text with that character. Single-key tool shortcuts then apply only
   with nothing selected or with a selection that holds no text. With a creation tool or the
   connector tool on (a locked note tool keeps the last note selected), C, Q and the tool keys keep
-  their meaning and Enter edits the selection. Shift+1 and Shift+2 (by key position) keep fitting
+  their meaning and Enter edits the selection. Enter and F2 edit only an object with a text to
+  edit (a note, a shape, a text, a frame's title, a connector's label); on an image or a pen
+  stroke they do nothing. Enter, Space, Delete and Backspace pressed on a button or a link of a
+  panel (the contents, a vote, the timer, a hint) belong to it and never act on the canvas.
+  Shift+1 and Shift+2 (by key position) keep fitting
   the view and the selection, so `!` and `@` do not start a text.
 - Ctrl+/ (the palette) and Ctrl+] and Ctrl+[ (the drawing order, `}` and `{` with Shift) go by the
   character the key types. Only on a layout whose key there types no ASCII character (Cyrillic,
@@ -289,8 +295,9 @@ movement of a drag, never per move), so a board of 1,000 objects stays quick. Co
 freehand strokes are never snapped to. Alt held during the drag turns snapping off.
 
 The grid button next to the background menu ("Aggancia alla griglia") also snaps a moved box's
-corner, and a resized edge, to the 24 unit grid when no object is nearer. It is the viewer's
-choice, kept on the device (below), not part of the board.
+corner, and a resized edge, to the 24 unit grid when no object is nearer: with it on, every move
+and resize lands on the grid, however far from a line it is dropped. It is the viewer's choice,
+kept on the device (below), not part of the board.
 
 - **Shift** on a resize keeps the proportions: a corner follows the side pulled further, a side
   handle scales the other side about the middle. An image always keeps them.
