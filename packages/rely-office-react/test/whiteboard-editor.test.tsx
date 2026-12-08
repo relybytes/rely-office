@@ -83,7 +83,12 @@ describe('WhiteboardEditor', () => {
     // Tab follows the reading order: the frame, then its notes.
     fireEvent.keyDown(root, { key: 'Tab' });
     expect(ref.current!.selection()).toEqual(['f']);
+    // With a selection, Tab stops at its floating toolbar first, then walks on to the next object.
     fireEvent.keyDown(root, { key: 'Tab' });
+    expect(document.activeElement?.closest('.rely-board-properties')).not.toBeNull();
+    expect(ref.current!.selection()).toEqual(['f']);
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(document.activeElement).toBe(root);
     expect(ref.current!.selection()).toEqual(['a']);
     fireEvent.keyDown(root, { key: 'ArrowRight' });
     fireEvent.keyDown(root, { key: 'ArrowDown', shiftKey: true });

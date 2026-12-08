@@ -197,9 +197,6 @@ function insideControls(target: EventTarget | null): boolean {
   return Boolean((target as Element | null)?.closest?.('input, textarea, select, [contenteditable="true"], [role="menu"], [role="dialog"]'));
 }
 
-/** What the context menu's Copy left, for its Paste: a copy made with the keys travels the system clipboard too. */
-let menuClipboard: BoardClipboard | null = null;
-
 /** How long a reaction shows at its sender's pointer. */
 const REACTION_MS = 3000;
 /** Below this width a board opens to view, not to edit. */
@@ -502,7 +499,26 @@ const ROUTE_ICONS: Record<BoardRoute, string> = {
   curved: 'M3 13 C3 5 13 11 13 3',
 };
 
-/** A press moving less than this, in board units, is a click. */
+/**
+ * Whether a key press types one of `chars`; else, on a layout whose key at that place types no
+ * ASCII character (Cyrillic, Greek, a dead key), whether it is the key at `code`. A key that types
+ * an ASCII character of its own is never taken by its place: on the Italian layout the `Slash` key
+ * types "-" and `BracketRight` types "+", and Ctrl with those zooms the page.
+ */
+function keyIs(event: { key: string; code?: string }, chars: readonly string[], code: string): boolean {
+  if (chars.includes(event.key)) return true;
+  return event.code === code && !/^[\x20-\x7e]$/.test(event.key);
+}
+
+/** Two presses within this many milliseconds make a double click, at most, on any system. */
+const DOUBLE_CLICK_MS = 500;
+
+/** Whether `object` is a text object holding nothing but blanks. */
+function isEmptyText(object: BoardObject | undefined): boolean {
+  return object?.type === 'text' && !(object.text ?? '').trim();
+}
+
+/** A press moving less than this, in screen pixels (board units times the zoom), is a click. */
 const CLICK_DISTANCE = 6;
 
 /**
@@ -663,8 +679,14 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const [palette, setPalette] = useState<{ at: BoardPoint; emoji: boolean } | null>(null);
   const [recentInserts, setRecentInserts] = useState<string[]>([]);
   const [dropping, setDropping] = useState(false);
-  // Where the pointer last was over the board: pastes and the palette insert there.
-  const lastPointer = useRef<BoardPoint | null>(null);
+  // Where the pointer is over the board, on the screen: pastes and the palette insert there. It is
+  // kept in screen coordinates, so a scroll or a zoom under a still pointer moves the point with
+  // the view, and it is forgotten when the pointer leaves the board or the window loses focus.
+  const lastClient = useRef<[number, number] | null>(null);
+  // The last copy this editor made and the text it put on the system clipboard with it: the context
+  // menu's Paste, which cannot read the board's own data type there, uses it while that text is
+  // still what the system clipboard holds.
+  const lastCopy = useRef<{ copy: BoardClipboard; text: string } | null>(null);
   // Where an image chosen from the palette goes once its file is picked.
   const pendingImageAt = useRef<BoardPoint | null>(null);
   // The object whose connection dots show after the pointer rested on it, and the timer for it.
@@ -689,13 +711,22 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   // The context menu: where it shows on the stage, and the board point it acts at.
   const [menu, setMenu] = useState<{ x: number; y: number; at: BoardPoint; onObject: boolean } | null>(null);
   const rightClickDropped = useRef(false);
+  // When and where the last press on a connection dot was: the second press of a double click
+  // there, and the double click itself, belong to that click and do nothing more.
+  const dotPress = useRef<{ time: number; client: [number, number] } | null>(null);
   const longPress = useRef<{ timeout: ReturnType<typeof setTimeout>; client: [number, number] } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const shapeCaretRef = useRef<HTMLButtonElement>(null);
   const [toolbarSize, setToolbarSize] = useState({ width: 0, height: 0 });
   // Asks the floating toolbar to put the focus in its alternative text field.
   const [altFocus, setAltFocus] = useState(0);
   // A text object being typed that holds nothing yet: it reaches the board with its first character.
   const [draft, setDraft] = useState<BoardObject | null>(null);
+  // What reaches the board with the draft's first character: the arrow of a quick create from a text.
+  const [draftWith, setDraftWith] = useState<BoardObject[]>([]);
+  // Texts removed because their editing ended empty: an undo that brings one back empty goes one
+  // step further, to the text it had.
+  const emptiedTexts = useRef(new Set<string>());
   // The height a text object was dragged to: its box grows with the text but never below it.
   const minHeights = useRef(new Map<string, number>());
   const hover = useRef(new HoverState()).current;
@@ -786,6 +817,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     [camera],
   );
 
+  /** The board point under the pointer; null when the pointer is not over the board. */
+  const pointerPoint = (): BoardPoint | null => (lastClient.current ? toBoard(lastClient.current[0], lastClient.current[1]) : null);
+
   /** Zoom and scroll so `extent` fills the view, 40 pixels inside its edges. */
   const fitBox = useCallback(
     (extent: BoardBounds) => {
@@ -850,7 +884,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   /** Add objects, refusing past the limit; selects them. */
   const add = useCallback(
     (added: BoardObject[], select = true, alongside?: () => void): boolean => {
-      if (objects.length + added.length > MAX_OBJECTS) {
+      // The limit is checked against the room as it is now, not as this render saw it: images
+      // dropped together, or inserted by the host one after another, each count the ones before.
+      if ((shared.read().objects ?? []).length + added.length > MAX_OBJECTS) {
         setNotice(labels.objectLimit);
         return false;
       }
@@ -864,7 +900,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       if (select) setSelection(added.map((object) => object.id));
       return true;
     },
-    [labels, objects.length, shared],
+    [labels, shared],
   );
 
   /** Patches for objects moved to their new places, with the connectors on them routed again. */
@@ -1060,7 +1096,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   };
 
   /** Where the palette and the keyboard insert: the pointer, else next to the selection, else the middle of the view. */
-  const insertionPoint = (): BoardPoint => lastPointer.current ?? besideSelection(200, 200);
+  const insertionPoint = (): BoardPoint => pointerPoint() ?? besideSelection(200, 200);
 
   /** An object joins the frame its centre falls in. */
   const framed = <T extends BoardObject>(object: T): T => {
@@ -1240,6 +1276,12 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       if (rightClickDropped.current) setDrag(null);
       return;
     }
+    if (!(event.target as Element).getAttribute?.('data-dot') && secondPressOnDot(event.clientX, event.clientY)) {
+      // The second press of a double click on a dot, which is gone from under it: it belongs to
+      // that click, and the editor the click opened keeps the keyboard.
+      event.preventDefault();
+      return;
+    }
     rootRef.current?.focus({ preventScroll: true });
     svgRef.current?.setPointerCapture?.(event.pointerId);
     pointers.current.set(event.pointerId, [event.clientX, event.clientY]);
@@ -1254,7 +1296,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       return;
     }
     const point = toBoard(event.clientX, event.clientY);
-    lastPointer.current = point;
+    lastClient.current = [event.clientX, event.clientY];
     snapLines.current = null;
     setMenu(null);
     if (event.pointerType === 'touch') startLongPress(event.clientX, event.clientY);
@@ -1298,6 +1340,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       return;
     }
     if (dot && isNode(dotSource)) {
+      dotPress.current = { time: Date.now(), client: [event.clientX, event.clientY] };
       setDrag({ kind: 'dot', fromId: dotSource.id, side: dot, start: point });
       return;
     }
@@ -1402,7 +1445,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
 
   const handleMove = (clientX: number, clientY: number, keys: EndKeys, held: DragKeys) => {
     const point = toBoard(clientX, clientY);
-    lastPointer.current = point;
+    lastClient.current = [clientX, clientY];
     setPresence({ pointer: point });
     const drag = dragRef.current;
     if (!drag) {
@@ -1699,7 +1742,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         return;
       }
       case 'connector': {
-        const click = Math.hypot(point[0] - current.start[0], point[1] - current.start[1]) < CLICK_DISTANCE;
+        // Measured on the screen, as for the dots: the same hand makes a click at any zoom.
+        const click = Math.hypot(point[0] - current.start[0], point[1] - current.start[1]) * camera.zoom < CLICK_DISTANCE;
         // A click arms the connector: a line follows the pointer to the next click.
         if (current.dot) {
           resetDwell();
@@ -1765,6 +1809,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       // Text reaches the board with its first character: left empty, it leaves nothing behind.
       if (dragged) minHeights.current.set(object.id, object.height);
       setDraft(object);
+      setDraftWith([]);
       setSelection([]);
       if (options.viaTool && !keep) setTool('select');
       setEditing(object.id);
@@ -1794,7 +1839,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
    * drag from a dot leaves the tool as it was.
    */
   const finishConnector = (current: Extract<Drag, { kind: 'connector' }>) => {
-    if (Math.hypot(current.current[0] - current.start[0], current.current[1] - current.start[1]) < CLICK_DISTANCE) return;
+    if (Math.hypot(current.current[0] - current.start[0], current.current[1] - current.start[1]) * camera.zoom < CLICK_DISTANCE) return;
     const { connector, target } = tentative(current);
     if (current.dot && !target && !current.keys.free && 'objectId' in current.from) {
       const source = byId.get(current.from.objectId);
@@ -1847,6 +1892,16 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       connector.points = routed(connector, new Map([...byId, [clone.id, clone]]));
       added.push(connector);
     }
+    if (clone.type === 'text') {
+      // An empty text never reaches the board: the copy and its arrow are added with its first
+      // character, as one step, and leave nothing behind when the editing ends empty.
+      setDraft(clone);
+      setDraftWith(added.slice(1));
+      setSelection([]);
+      bringIntoView(clone);
+      setEditing(clone.id);
+      return;
+    }
     if (!add(added, false)) return;
     setSelection([clone.id]);
     bringIntoView(clone);
@@ -1892,8 +1947,19 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     add([ink], false);
   };
 
+  /**
+   * Whether a press at this point of the screen is the second of a double click on a connection
+   * dot: the first click already made the next object, and the dot is gone from under the pointer.
+   */
+  const secondPressOnDot = (clientX: number, clientY: number): boolean => {
+    const last = dotPress.current;
+    return last !== null && Date.now() - last.time < DOUBLE_CLICK_MS && Math.hypot(clientX - last.client[0], clientY - last.client[1]) < 8;
+  };
+
   const onDoubleClick = (event: ReactMouseEvent<SVGSVGElement>) => {
     if (!canEdit) return;
+    // A double click on a dot is its click: no note in the gap, no label editor on the new arrow.
+    if (secondPressOnDot(event.clientX, event.clientY)) return;
     const point = toBoard(event.clientX, event.clientY);
     // Inside a frame away from its edge nothing is hit: the note joins the frame.
     const hit = objectAt(objects, point, slack, lineSlack, frameReach);
@@ -1950,9 +2016,13 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     };
   }, []);
 
-  // Space held for panning is let go of when the page loses the keyboard, so panning never sticks.
+  // Space held for panning is let go of when the page loses the keyboard, so panning never sticks;
+  // the pointer is forgotten too, so nothing is inserted where it last crossed the board.
   useEffect(() => {
-    const release = () => setSpaceDown(false);
+    const release = () => {
+      setSpaceDown(false);
+      lastClient.current = null;
+    };
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') release();
     };
@@ -1983,12 +2053,36 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     minHeights.current.delete(left);
     if (draft?.id === left) {
       setDraft(null);
+      setDraftWith([]);
       return;
     }
     const object = shared.object(left);
-    if (object?.type === 'text' && !(object.text ?? '').trim()) removeIds([left]);
+    if (object?.type === 'text' && !(object.text ?? '').trim()) {
+      emptiedTexts.current.add(left);
+      removeIds([left]);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the end of an editing matters
   }, [editing]);
+
+  /**
+   * One step back. A text removed because its editing ended empty comes back empty from that
+   * step: one more step brings back the text it had, so an undo never leaves an invisible text.
+   */
+  const undo = () => {
+    const gone = [...emptiedTexts.current].filter((id) => !shared.object(id));
+    if (!shared.undo()) return;
+    if (gone.some((id) => isEmptyText(shared.object(id)))) shared.undo();
+  };
+
+  /** One step forward; past the emptying of a text, on to its removal. */
+  const redo = () => {
+    const written = [...emptiedTexts.current].filter((id) => {
+      const object = shared.object(id);
+      return object !== undefined && !isEmptyText(object);
+    });
+    if (!shared.redo()) return;
+    if (written.some((id) => isEmptyText(shared.object(id)))) shared.redo();
+  };
 
   // Keyboard and clipboard ------------------------------------------------------------------
 
@@ -1996,15 +2090,65 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   // What Tab walks through: connectors too, unless the viewer left them out.
   const tabOrder = useMemo(() => (tabConnectors ? order : order.filter((id) => byId.get(id)?.type !== 'connector')), [byId, order, tabConnectors]);
 
+  /** The next object in the Tab order (the previous one when `backward`), selected and brought into view. */
+  const walk = (backward: boolean) => {
+    if (tabOrder.length === 0) return;
+    const at = selection.length === 1 ? tabOrder.indexOf(selection[0]!) : -1;
+    const next = tabOrder[(at + (backward ? -1 : 1) + tabOrder.length) % tabOrder.length]!;
+    setSelection([next]);
+    const object = byId.get(next);
+    if (object) bringIntoView(object);
+  };
+
+  /**
+   * The keys of the floating toolbar, one stop of the Tab order between the selection and the next
+   * object: the arrows (and Home, End) move between its controls, Tab walks on to the next object,
+   * Shift+Tab and Esc go back to the canvas. Up and Down keep working a menu's value, and Left and
+   * Right a text field's caret until it reaches the field's end. True when the key was used.
+   */
+  const toolbarKey = (event: ReactKeyboardEvent<HTMLDivElement>, toolbar: HTMLElement, target: HTMLElement): boolean => {
+    const key = event.key;
+    if (key === 'Tab') {
+      event.preventDefault();
+      rootRef.current?.focus({ preventScroll: true });
+      if (!event.shiftKey) walk(false);
+      return true;
+    }
+    if (key === 'Escape') {
+      event.preventDefault();
+      rootRef.current?.focus({ preventScroll: true });
+      return true;
+    }
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return false;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+      const start = target.selectionStart ?? 0;
+      const end = target.selectionEnd ?? 0;
+      const atStart = start === 0 && end === 0;
+      const atEnd = start === target.value.length && end === target.value.length;
+      if ((key === 'ArrowLeft' || key === 'Home') && !atStart) return false;
+      if ((key === 'ArrowRight' || key === 'End') && !atEnd) return false;
+    }
+    const controls = [...toolbar.querySelectorAll<HTMLElement>('button, select, input, textarea')].filter((control) => !(control as HTMLButtonElement).disabled);
+    const at = controls.indexOf(target);
+    if (controls.length === 0 || at < 0) return false;
+    const next = key === 'Home' ? 0 : key === 'End' ? controls.length - 1 : (at + (key === 'ArrowRight' ? 1 : -1) + controls.length) % controls.length;
+    event.preventDefault();
+    controls[next]?.focus();
+    return true;
+  };
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
+    const floating = toolbarRef.current;
+    if (floating && target !== rootRef.current && floating.contains(target) && toolbarKey(event, floating, target)) return;
     if (target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     // AltGr arrives as Ctrl and Alt: the character it types is no command.
     const command = (event.ctrlKey || event.metaKey) && !event.getModifierState?.('AltGraph');
     const key = event.key;
     if (target !== rootRef.current && target.closest?.('[role="toolbar"], [role="dialog"]')) {
-      // In a toolbar or a dialog Enter, Space, Tab and the arrows work its controls; Esc goes back
-      // to the canvas (and closes a dialog); the commands with Ctrl still apply.
+      // In the main toolbar or a dialog Enter, Space, Tab and the arrows work its controls; Esc goes
+      // back to the canvas (and closes a dialog); the commands with Ctrl still apply.
       if (key === 'Escape' && target.closest('[role="toolbar"]')) {
         event.preventDefault();
         rootRef.current?.focus({ preventScroll: true });
@@ -2039,13 +2183,13 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (command && key.toLowerCase() === 'z') {
       event.preventDefault();
       if (!canEdit) return;
-      if (event.shiftKey) shared.redo();
-      else shared.undo();
+      if (event.shiftKey) redo();
+      else undo();
       return;
     }
     if (command && key.toLowerCase() === 'y') {
       event.preventDefault();
-      if (canEdit) shared.redo();
+      if (canEdit) redo();
       return;
     }
     if (command && key.toLowerCase() === 'd') {
@@ -2058,15 +2202,15 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       setSelection(objects.map((object) => object.id));
       return;
     }
-    if (command && (key === '/' || event.code === 'Slash')) {
+    if (command && keyIs(event, ['/'], 'Slash')) {
       event.preventDefault();
       openPalette();
       return;
     }
-    if (command && (event.code === 'BracketRight' || event.code === 'BracketLeft' || key === ']' || key === '[')) {
+    const up = keyIs(event, [']', '}'], 'BracketRight');
+    if (command && (up || keyIs(event, ['[', '{'], 'BracketLeft'))) {
       // Ctrl+] and Ctrl+[ step through the drawing order; with Shift, all the way.
       event.preventDefault();
-      const up = event.code === 'BracketRight' || key === ']';
       restack(event.shiftKey ? (up ? 'front' : 'back') : up ? 'forward' : 'backward');
       return;
     }
@@ -2098,13 +2242,16 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       return;
     }
     if (key === 'Tab') {
+      // With a selection, Tab goes to its floating toolbar first; Tab there walks on (see toolbarKey).
+      const first = !event.shiftKey && target === rootRef.current ? toolbarRef.current?.querySelector<HTMLElement>('button:not(:disabled), select, input, textarea') : null;
+      if (first) {
+        event.preventDefault();
+        first.focus();
+        return;
+      }
       if (tabOrder.length === 0) return;
       event.preventDefault();
-      const at = selection.length === 1 ? tabOrder.indexOf(selection[0]!) : -1;
-      const next = tabOrder[(at + (event.shiftKey ? -1 : 1) + tabOrder.length) % tabOrder.length]!;
-      setSelection([next]);
-      const object = byId.get(next);
-      if (object) bringIntoView(object);
+      walk(event.shiftKey);
       return;
     }
     if (key === 'Escape' && (held?.kind === 'connector' || held?.kind === 'dot' || held?.kind === 'endpoint')) {
@@ -2142,20 +2289,24 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       moveBy(moveSet(selection), dx, dy);
       return;
     }
+    // Every key below types a character: with the single-key shortcuts off none of them acts, and
+    // Enter is the way into a text.
+    if (!singleKeys) return;
     if (event.shiftKey && (event.code === 'Digit1' || event.code === 'Digit2')) {
       if (event.code === 'Digit1') fitView();
       else zoomToSelection();
       return;
     }
-    if (canEdit && holdsText(only) && key.length === 1 && key !== ' ' && !event.altKey) {
+    if (canEdit && tool === 'select' && holdsText(only) && key.length === 1 && key !== ' ' && !event.altKey) {
       // Typing on a selected note, shape or text starts editing it: the character replaces its text.
+      // Only with the select tool: with a creation or the connector tool on, C, Q and the tool keys
+      // keep their meaning, and Enter edits the selected object.
       event.preventDefault();
       shared.stopCapturing();
       writeText(only, key);
       setEditing(only.id);
       return;
     }
-    if (!singleKeys) return;
     if (key === '?') {
       setShortcuts(true);
       return;
@@ -2210,9 +2361,34 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     setPalette({ at: insertionPoint(), emoji });
   };
 
-  const closePalette = () => {
+  /** The palette closed: the canvas takes the keyboard back, unless the person moved it elsewhere. */
+  const closePalette = (refocus: boolean) => {
     setPalette(null);
+    if (refocus) rootRef.current?.focus({ preventScroll: true });
+  };
+
+  /** The shortcuts dialog closed, by its button, Esc or a key: the canvas takes the keyboard back. */
+  const closeShortcuts = () => {
+    setShortcuts(false);
     rootRef.current?.focus({ preventScroll: true });
+  };
+
+  /** Esc closes the shortcuts dialog from any of its controls; Tab and Shift+Tab stay inside it. */
+  const onShortcutsKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeShortcuts();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')];
+    if (controls.length === 0) return;
+    const at = controls.indexOf(document.activeElement as HTMLElement);
+    const next = event.shiftKey ? (at <= 0 ? controls.length - 1 : at - 1) : at === controls.length - 1 ? 0 : at + 1;
+    event.preventDefault();
+    event.stopPropagation();
+    controls[next]?.focus();
   };
 
   // Context menu --------------------------------------------------------------------------------
@@ -2293,7 +2469,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     items.push({ id: 'copy', label: labels.copy, shortcut: 'Ctrl+C', run: copyFromMenu });
     if (!canEdit) return items;
     items.push(
-      { id: 'paste', label: labels.paste, shortcut: 'Ctrl+V', run: () => pasteFromMenu(lastPointer.current ?? at) },
+      { id: 'paste', label: labels.paste, shortcut: 'Ctrl+V', run: () => pasteFromMenu(pointerPoint() ?? at) },
       { id: 'duplicate', label: labels.duplicate, shortcut: 'Ctrl+D', run: duplicate },
       { id: 'forward', label: labels.bringForward, shortcut: 'Ctrl+]', separator: true, run: () => restack('forward') },
       { id: 'backward', label: labels.sendBackward, shortcut: 'Ctrl+[', run: () => restack('backward') },
@@ -2334,16 +2510,17 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (editing || selected.length === 0 || insideControls(event.target)) return;
     event.preventDefault();
     const copy = clipboardOf(selected);
-    menuClipboard = copy;
+    const text = selected.map(textOf).filter(Boolean).join('\n');
+    lastCopy.current = { copy, text };
     event.clipboardData.setData(BOARD_CLIPBOARD_TYPE, JSON.stringify(copy));
-    event.clipboardData.setData('text/plain', selected.map(textOf).filter(Boolean).join('\n'));
+    event.clipboardData.setData('text/plain', text);
   };
 
   /** A copy for the context menu: kept for its Paste, its text put on the system clipboard when the browser allows. */
   const copyFromMenu = () => {
     if (selected.length === 0) return;
-    menuClipboard = clipboardOf(selected);
     const text = selected.map(textOf).filter(Boolean).join('\n');
+    lastCopy.current = { copy: clipboardOf(selected), text };
     try {
       void globalThis.navigator?.clipboard?.writeText?.(text)?.catch(() => undefined);
     } catch {
@@ -2378,23 +2555,35 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     });
   };
 
-  /** The context menu's Paste: what its Copy (or Ctrl+C) left, else the text of the system clipboard. */
+  /**
+   * The context menu's Paste, as Ctrl+V would: the system clipboard first. While it still holds the
+   * text this editor's last copy put there, that copy is pasted as board objects; anything copied
+   * since (in another application too) is pasted as text. When the system clipboard cannot be
+   * read, the last copy is pasted.
+   */
   const pasteFromMenu = (at: BoardPoint) => {
     if (!canEdit) return;
-    if (menuClipboard) {
-      pasteBoard(menuClipboard, at);
+    const own = lastCopy.current;
+    const fallback = () => {
+      if (own) pasteBoard(own.copy, at);
+    };
+    let reading: Promise<string> | undefined;
+    try {
+      reading = globalThis.navigator?.clipboard?.readText?.();
+    } catch {
+      reading = undefined;
+    }
+    if (!reading) {
+      fallback();
       return;
     }
-    try {
-      void globalThis.navigator?.clipboard
-        ?.readText?.()
-        ?.then((text) => {
-          if (text.trim()) add(pastedText(text, at));
-        })
-        .catch(() => undefined);
-    } catch {
-      // No clipboard to read: nothing is pasted.
-    }
+    reading.then(
+      (text) => {
+        if (own && text === own.text) pasteBoard(own.copy, at);
+        else if (text.trim()) add(pastedText(text, at));
+      },
+      fallback,
+    );
   };
 
   const onCut = (event: ReactClipboardEvent<HTMLDivElement>) => {
@@ -2407,7 +2596,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (editing || !canEdit || insideControls(event.target)) return;
     const data = event.clipboardData;
     // At the local pointer, alone or in a room; the middle of the view when it is off the board.
-    const at: BoardPoint = lastPointer.current ?? viewportCentre();
+    const at: BoardPoint = pointerPoint() ?? viewportCentre();
     const copied = parseClipboard(data.getData(BOARD_CLIPBOARD_TYPE));
     if (copied) {
       event.preventDefault();
@@ -2451,8 +2640,18 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       }
       height = Math.max(height, minHeights.current.get(editedObject.id) ?? 0, 1);
       if (!byId.has(editedObject.id)) {
-        // The draft's first character: the object reaches the board, as one step to undo.
-        if (text.length > 0 && add([{ ...editedObject, text, height }])) setDraft(null);
+        // The draft's first character: the object reaches the board, with the arrow of a quick
+        // create routed to it, as one step to undo.
+        if (text.length === 0) return;
+        const object = { ...editedObject, text, height } as BoardObject;
+        const placed = new Map([...byId, [object.id, object]]);
+        const companions = draftWith
+          .filter((item) => item.type !== 'connector' || [item.from, item.to].every((end) => !('objectId' in end) || placed.has(end.objectId)))
+          .map((item) => (item.type === 'connector' ? { ...item, points: routed(item, placed) } : item));
+        if (!add([object, ...companions], false)) return;
+        setDraft(null);
+        setDraftWith([]);
+        setSelection([object.id]);
         return;
       }
       shared.updateObject(editedObject.id, { text, height });
@@ -2719,8 +2918,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     );
   })();
 
-  /** The object announced to a screen reader: its kind and text, its place in the Tab order, what it is connected to. */
-  const announcement = useMemo(() => {
+  /** What a screen reader is told of the selection: its kind and text, its place in the Tab order, what it is connected to. */
+  const describeSelection = (): string => {
     if (selection.length === 0) return '';
     if (selection.length > 1) return labels.announceMany(selection.length);
     const object = byId.get(selection[0]!);
@@ -2747,7 +2946,15 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       }
     }
     return names.length > 0 ? `${said}, ${labels.connectedTo([...new Set(names)])}` : said;
-  }, [byId, labels, objects, selection, tabOrder]);
+  };
+  // Said once when the selection changes, never again while it stays: typing in the selected note,
+  // a peer's edit or a connector routed again would otherwise read the whole object out each time.
+  const [announcement, setAnnouncement] = useState('');
+  const selectionKey = selection.join(' ');
+  useEffect(() => {
+    setAnnouncement(describeSelection());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new selection is announced
+  }, [selectionKey]);
 
   // The floating toolbar's size, measured after it is drawn, places it next time.
   useLayoutEffect(() => {
@@ -2795,7 +3002,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         return <rect x={box.x} y={box.y} width={box.width} height={box.height} fill="rgba(37, 99, 235, 0.08)" stroke={SELECTION_COLOR} strokeWidth={stroke} strokeDasharray={`${4 / camera.zoom}`} pointerEvents="none" />;
       }
       case 'connector': {
-        if (Math.hypot(drag.current[0] - drag.start[0], drag.current[1] - drag.start[1]) < CLICK_DISTANCE) return null;
+        if (Math.hypot(drag.current[0] - drag.start[0], drag.current[1] - drag.start[1]) * camera.zoom < CLICK_DISTANCE) return null;
         const { connector, target } = tentative(drag);
         // Dragged from a dot onto empty space: the copy the drop will add, under the pointer.
         const source = 'objectId' in drag.from ? byId.get(drag.from.objectId) : undefined;
@@ -2867,7 +3074,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     insertImage: (bytes, options = {}) => insertImage(bytes, options.at, options.altText ?? '', options.select !== false),
     insertObjects,
     viewportCenter: viewportCentre,
-    pointer: () => lastPointer.current,
+    pointer: pointerPoint,
     openQuickInsert: () => openPalette(),
     element: () => rootRef.current,
     align: alignSelection,
@@ -3401,7 +3608,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
               return (
                 <span key={name} className="rely-board-split">
                   {button}
-                  <button type="button" className="rely-tool rely-board-caret" aria-haspopup="menu" aria-expanded={shapeMenu} title={labels.shapeMenu} aria-label={labels.shapeMenu} onClick={() => setShapeMenu((open) => !open)}>
+                  <button ref={shapeCaretRef} type="button" className="rely-tool rely-board-caret" aria-haspopup="menu" aria-expanded={shapeMenu} title={labels.shapeMenu} aria-label={labels.shapeMenu} onClick={() => setShapeMenu((open) => !open)}>
                     <BoardIcon name="caret" size={12} />
                   </button>
                   {shapeMenu && (
@@ -3410,9 +3617,14 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
                       current={geometry}
                       onPick={(chosen) => {
                         setShapeMenu(false);
+                        // The canvas takes the keyboard; the new shape's text editor takes it next.
+                        rootRef.current?.focus({ preventScroll: true });
                         insertShape(chosen);
                       }}
-                      onClose={() => setShapeMenu(false)}
+                      onClose={(refocus) => {
+                        setShapeMenu(false);
+                        if (refocus) shapeCaretRef.current?.focus();
+                      }}
                     />
                   )}
                 </span>
@@ -3438,10 +3650,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
           )}
           {canEdit && (
             <div className="rely-tool-group" role="group">
-              <button type="button" className="rely-tool" disabled={!shared.canUndo()} title={labels.undo} aria-label={labels.undo} onClick={() => shared.undo()}>
+              <button type="button" className="rely-tool" disabled={!shared.canUndo()} title={labels.undo} aria-label={labels.undo} onClick={undo}>
                 <BoardIcon name="undo" />
               </button>
-              <button type="button" className="rely-tool" disabled={!shared.canRedo()} title={labels.redo} aria-label={labels.redo} onClick={() => shared.redo()}>
+              <button type="button" className="rely-tool" disabled={!shared.canRedo()} title={labels.redo} aria-label={labels.redo} onClick={redo}>
                 <BoardIcon name="redo" />
               </button>
             </div>
@@ -3550,6 +3762,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
             onPointerLeave={() => {
+              // Off the board there is no pointer to insert at: the palette and a paste fall back.
+              lastClient.current = null;
+              if (!dragRef.current) pending.current = null;
               setPresence({ pointer: null });
               updateHover(null);
             }}
@@ -3632,6 +3847,13 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
             )}
             {handles}
             {preview}
+            {draft && editing === draft.id && draftWith.length > 0 && (
+              <g className="rely-board-draft" pointerEvents="none">
+                {draftWith.map((item) => (
+                  <BoardObjectView key={item.id} object={item} />
+                ))}
+              </g>
+            )}
           </svg>
           {editor}
           {properties}
@@ -3697,7 +3919,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         </div>
       )}
       {shortcuts && (
-        <div className="rely-board-dialog" role="dialog" aria-modal="true" aria-label={labels.shortcuts}>
+        <div className="rely-board-dialog" role="dialog" aria-modal="true" aria-label={labels.shortcuts} onKeyDown={onShortcutsKeyDown}>
           <h3>{labels.shortcuts}</h3>
           <dl>
             {labels.shortcutList.map(([keys, action]) => (
@@ -3727,7 +3949,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
             className="rely-tool"
             // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog's main action
             autoFocus
-            onClick={() => setShortcuts(false)}
+            onClick={closeShortcuts}
           >
             {labels.close}
           </button>

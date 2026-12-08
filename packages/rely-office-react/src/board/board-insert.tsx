@@ -35,13 +35,17 @@ export function GeometryIcon({ geometry }: Readonly<{ geometry: BoardShapeGeomet
   );
 }
 
-/** The menu of the five geometries: a click inserts one, a drag places it where it is dropped. */
+/**
+ * The menu of the five geometries: a click inserts one, a drag places it where it is dropped. Esc
+ * and Tab close it and give the keyboard back to the button that opened it (`onClose(true)`);
+ * the keyboard moving elsewhere closes it where the keyboard went (`onClose(false)`).
+ */
 export function ShapeMenu({
   labels,
   current,
   onPick,
   onClose,
-}: Readonly<{ labels: WhiteboardEditorLabels; current: BoardShapeGeometry; onPick: (geometry: BoardShapeGeometry) => void; onClose: () => void }>) {
+}: Readonly<{ labels: WhiteboardEditorLabels; current: BoardShapeGeometry; onPick: (geometry: BoardShapeGeometry) => void; onClose: (refocus: boolean) => void }>) {
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"], button')?.focus();
@@ -49,10 +53,10 @@ export function ShapeMenu({
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' || event.key === 'Tab') {
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      onClose(true);
     } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
       event.preventDefault();
       items[(at + 1) % items.length]?.focus();
@@ -62,7 +66,18 @@ export function ShapeMenu({
     }
   };
   return (
-    <div ref={menu} className="rely-board-shape-menu" role="menu" aria-label={labels.shapeMenu} onKeyDown={onKeyDown}>
+    <div
+      ref={menu}
+      className="rely-board-shape-menu"
+      role="menu"
+      aria-label={labels.shapeMenu}
+      onKeyDown={onKeyDown}
+      onBlur={(event) => {
+        // The keyboard left for something else; the button beside the menu toggles it itself.
+        const next = event.relatedTarget as Node | null;
+        if (next && !event.currentTarget.parentElement?.contains(next)) onClose(false);
+      }}
+    >
       {SHAPE_GEOMETRIES.map((geometry) => (
         <button
           key={geometry}
@@ -129,7 +144,15 @@ export function QuickInsertPalette({
   recent,
   columns = 1,
   onClose,
-}: Readonly<{ labels: WhiteboardEditorLabels; title: string; entries: readonly InsertEntry[]; recent: readonly string[]; columns?: number; onClose: () => void }>) {
+}: Readonly<{
+  labels: WhiteboardEditorLabels;
+  title: string;
+  entries: readonly InsertEntry[];
+  recent: readonly string[];
+  columns?: number;
+  /** Closes the palette; `refocus` when it closed by Esc or a choice, false when the keyboard went elsewhere. */
+  onClose: (refocus: boolean) => void;
+}>) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listId = useId();
@@ -149,7 +172,7 @@ export function QuickInsertPalette({
 
   const choose = (entry: InsertEntry | undefined) => {
     if (!entry) return;
-    if (entry.run() !== true) onClose();
+    if (entry.run() !== true) onClose(true);
     else setQuery('');
   };
 
@@ -168,7 +191,7 @@ export function QuickInsertPalette({
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      onClose(true);
     }
   };
 
@@ -191,7 +214,7 @@ export function QuickInsertPalette({
         }}
         onKeyDown={onKeyDown}
         onBlur={(event) => {
-          if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null)) onClose();
+          if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null)) onClose(false);
         }}
       />
       <ul id={listId} role="listbox" aria-label={title} className={columns > 1 ? 'rely-board-palette-grid' : undefined} style={columns > 1 ? { gridTemplateColumns: `repeat(${columns}, 1fr)` } : undefined}>
