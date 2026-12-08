@@ -681,7 +681,7 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
             ) : null}
             {pageView && sidePanel ? <div className="rely-page-band-slot rely-page-band-slot-header">{headerBand}</div> : null}
             {!pageView && sidePanel ? headerBand : null}
-            <div ref={surface} className="rely-document-content" {...contextMenu.handlers}>
+            <div ref={surface} className="rely-document-surface" {...contextMenu.handlers}>
               <EditorContent editor={editor} />
             </div>
             {pageView && !sidePanel ? (
