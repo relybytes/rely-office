@@ -174,12 +174,64 @@ export function routeMiddle(connector: BoardConnector): BoardPoint | null {
   return points[points.length - 1]!;
 }
 
-/** Whether `point` is on `object`, `slack` units around lines included. */
-export function hits(object: BoardObject, point: BoardPoint, slack: number): boolean {
+/** Half the width of the band around a connector that takes a press, in screen pixels. */
+export const CONNECTOR_HIT_REACH = 6;
+/** How far from a frame's outline a connector end still binds to the frame, in screen pixels. */
+export const FRAME_EDGE_REACH = 8;
+
+function insidePolygon(point: BoardPoint, polygon: readonly BoardPoint[]): boolean {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index, index += 1) {
+    const [xi, yi] = polygon[index]!;
+    const [xj, yj] = polygon[previous]!;
+    if (yi > point[1] !== yj > point[1] && point[0] < ((xj - xi) * (point[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function nearPolygon(point: BoardPoint, polygon: readonly BoardPoint[], slack: number): boolean {
+  if (insidePolygon(point, polygon)) return true;
+  for (let index = 0; index < polygon.length; index += 1) {
+    if (distanceToSegment(point, polygon[index]!, polygon[(index + 1) % polygon.length]!) <= slack) return true;
+  }
+  return false;
+}
+
+/** Whether `local` (unturned) is on a shape's own outline or inside it, `slack` units around it included. */
+function onShape(geometry: BoardShapeGeometry, bounds: BoardBounds, local: BoardPoint, slack: number): boolean {
+  const [cx, cy] = centreOf(bounds);
+  const { x, y, width, height } = bounds;
+  switch (geometry) {
+    case 'ellipse': {
+      const rx = width / 2 + slack;
+      const ry = height / 2 + slack;
+      if (rx <= 0 || ry <= 0) return false;
+      return ((local[0] - cx) / rx) ** 2 + ((local[1] - cy) / ry) ** 2 <= 1;
+    }
+    case 'diamond':
+      return nearPolygon(local, [[cx, y], [x + width, cy], [cx, y + height], [x, cy]], slack);
+    case 'triangle':
+      return nearPolygon(local, [[cx, y], [x + width, y + height], [x, y + height]], slack);
+    default:
+      return local[0] >= x - slack && local[0] <= x + width + slack && local[1] >= y - slack && local[1] <= y + height + slack;
+  }
+}
+
+function frameTitleHit(frame: BoardFrame, point: BoardPoint): boolean {
+  const titleTop = frame.y - FRAME_TITLE_GAP - FRAME_TITLE_FONT_SIZE * LINE_HEIGHT;
+  return point[0] >= frame.x && point[0] <= frame.x + Math.max(120, frame.width / 2) && point[1] >= titleTop && point[1] < frame.y;
+}
+
+/**
+ * Whether `point` is on `object`: `slack` units around a box or an outline, `lineSlack` units
+ * around a connector or a stroke (beyond half its width). Ellipses, diamonds and triangles are
+ * taken by their own outline, not by their box.
+ */
+export function hits(object: BoardObject, point: BoardPoint, slack: number, lineSlack: number = slack): boolean {
   if (object.type === 'connector') {
     const points = routePolyline(object);
     for (let index = 1; index < points.length; index += 1) {
-      if (distanceToSegment(point, points[index - 1]!, points[index]!) <= slack + (object.stroke?.width ?? 2) / 2) return true;
+      if (distanceToSegment(point, points[index - 1]!, points[index]!) <= lineSlack + (object.stroke?.width ?? 2) / 2) return true;
     }
     return false;
   }
@@ -193,30 +245,62 @@ export function hits(object: BoardObject, point: BoardPoint, slack: number): boo
   }
   const bounds = boundsOf(object)!;
   const local = turn(point, centreOf(bounds), -rotationOf(object));
-  if (object.type === 'frame') {
-    // A frame is taken by its title, its edge, or anywhere inside when nothing else is there.
-    const titleTop = bounds.y - FRAME_TITLE_GAP - FRAME_TITLE_FONT_SIZE * LINE_HEIGHT;
-    if (local[0] >= bounds.x && local[0] <= bounds.x + Math.max(120, bounds.width / 2) && local[1] >= titleTop && local[1] < bounds.y) return true;
-  }
-  return (
-    local[0] >= bounds.x - slack &&
-    local[0] <= bounds.x + bounds.width + slack &&
-    local[1] >= bounds.y - slack &&
-    local[1] <= bounds.y + bounds.height + slack
-  );
+  // A frame is taken by its title, its edge, or anywhere inside when nothing else is there.
+  if (object.type === 'frame' && frameTitleHit(object, local)) return true;
+  if (object.type === 'shape') return onShape(object.geometry ?? 'rectangle', bounds, local, slack);
+  return onShape('rectangle', bounds, local, slack);
 }
 
 /** The frontmost object at `point`: frames only when no other object is there. */
-export function objectAt(objects: readonly BoardObject[], point: BoardPoint, slack: number): BoardObject | null {
+export function objectAt(objects: readonly BoardObject[], point: BoardPoint, slack: number, lineSlack: number = slack): BoardObject | null {
   for (let index = objects.length - 1; index >= 0; index -= 1) {
     const object = objects[index]!;
-    if (object.type !== 'frame' && hits(object, point, slack)) return object;
+    if (object.type !== 'frame' && hits(object, point, slack, lineSlack)) return object;
   }
   for (let index = objects.length - 1; index >= 0; index -= 1) {
     const object = objects[index]!;
-    if (object.type === 'frame' && hits(object, point, slack)) return object;
+    if (object.type === 'frame' && hits(object, point, slack, lineSlack)) return object;
   }
   return null;
+}
+
+/** Whether `point` is on a frame's title strip or within `reach` units of its outline. */
+export function onFrameEdge(frame: BoardFrame, point: BoardPoint, reach: number): boolean {
+  if (frameTitleHit(frame, point)) return true;
+  const { x, y, width, height } = frame;
+  const outside = point[0] < x - reach || point[0] > x + width + reach || point[1] < y - reach || point[1] > y + height + reach;
+  if (outside) return false;
+  const inside = point[0] > x + reach && point[0] < x + width - reach && point[1] > y + reach && point[1] < y + height - reach;
+  return !inside;
+}
+
+/**
+ * What a connector end at `point` binds to: the frontmost object there other than a connector,
+ * a frame only by its title strip or within `frameReach` units of its outline (empty space inside
+ * a frame leaves the end free), never one of `except`.
+ */
+export function connectTargetAt(
+  objects: readonly BoardObject[],
+  point: BoardPoint,
+  slack: number,
+  frameReach: number,
+  except: ReadonlySet<string> = new Set(),
+): Exclude<BoardObject, BoardConnector> | null {
+  for (let index = objects.length - 1; index >= 0; index -= 1) {
+    const object = objects[index]!;
+    if (object.type === 'connector' || object.type === 'frame' || except.has(object.id)) continue;
+    if (hits(object, point, slack)) return object;
+  }
+  for (let index = objects.length - 1; index >= 0; index -= 1) {
+    const object = objects[index]!;
+    if (object.type === 'frame' && !except.has(object.id) && onFrameEdge(object, point, frameReach)) return object;
+  }
+  return null;
+}
+
+/** A connector with its ends swapped and its route walked the other way: its arrow points back. */
+export function reversed(connector: BoardConnector): BoardConnector {
+  return { ...connector, from: connector.to, to: connector.from, points: connector.points ? [...connector.points].reverse() : connector.points };
 }
 
 /** The axis-aligned box an object covers, its rotation included; a connector's route. */
