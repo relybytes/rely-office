@@ -1316,6 +1316,10 @@ const SheetGridView = forwardRef(function SheetGridView(
       const index = chosenChart;
       setChosenChart(null);
       mutate(() => sheet.removeChart(workbook.index, index));
+    } else if (event.key === 'Escape' && listMenu) {
+      // The choices of a list close first, should the focus have stayed on the grid; the
+      // copy frame and the selection wait for the next Escape.
+      closeListMenu(true);
     } else if (event.key === 'Escape' && chosenChart !== null) {
       setChosenChart(null);
     } else if (event.key === 'Escape' && painter) {

@@ -742,6 +742,30 @@ describe('SheetGrid list validation', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  test('Escape closes the list before the copy frame', () => {
+    presence();
+    const { cell, grid } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    const clipboardData = { setData: () => undefined, getData: () => '' };
+    fireEvent.copy(grid, { clipboardData });
+    expect(grid.querySelector('.rely-sheet-marquee')).not.toBeNull();
+
+    fireEvent.click(arrow()!);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(grid.querySelector('.rely-sheet-marquee')).not.toBeNull();
+
+    // With the focus left on the grid, its own Escape closes the list first too.
+    fireEvent.keyDown(grid, { key: 'ArrowDown', altKey: true });
+    expect(screen.getByRole('listbox')).not.toBeNull();
+    fireEvent.keyDown(grid, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(grid.querySelector('.rely-sheet-marquee')).not.toBeNull();
+
+    fireEvent.keyDown(grid, { key: 'Escape' });
+    expect(grid.querySelector('.rely-sheet-marquee')).toBeNull();
+  });
+
   test('a press outside the list closes it', () => {
     presence();
     const { cell } = mount();
