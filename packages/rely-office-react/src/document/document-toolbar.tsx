@@ -350,7 +350,7 @@ export function DocumentToolbar({
                 .run()
             }
           >
-            <option value="">{'↕'}</option>
+            <option value="">{labels.lineSpacing}</option>
             {LINE_SPACINGS.map((value) => (
               <option key={value} value={String(value)}>
                 {spacingName(value)}

@@ -40,7 +40,10 @@ function accessibleName(element: HTMLElement): string {
   return (element.getAttribute('aria-label') ?? element.textContent ?? '').trim() || (element.getAttribute('title') ?? '').trim();
 }
 
-/** Check every button of each container: a name, and words or an icon rather than a symbol. */
+/**
+ * Check every button of each container: a name, and words or an icon rather than a symbol; and
+ * the face of every select (its chosen option) for a symbol.
+ */
 function expectNamedIconButtons(containers: HTMLElement[]): number {
   let checked = 0;
   for (const container of containers) {
@@ -52,6 +55,12 @@ function expectNamedIconButtons(containers: HTMLElement[]): number {
       // A button with text says something: a word, not a lone letter or sign standing for an icon.
       if (text !== '') expect(/\p{L}{3,}/u.test(text), `"${where}" shows "${text}" instead of an icon`).toBe(true);
       checked += 1;
+    }
+    // A closed select shows its chosen option as its face: words there too, never a symbol.
+    for (const select of Array.from(container.querySelectorAll('select'))) {
+      const face = (select.selectedOptions[0]?.textContent ?? '').trim();
+      const where = accessibleName(select) || select.outerHTML.slice(0, 120);
+      expect(GLYPH.test(face), `the select "${where}" shows a symbol: "${face}"`).toBe(false);
     }
   }
   return checked;
