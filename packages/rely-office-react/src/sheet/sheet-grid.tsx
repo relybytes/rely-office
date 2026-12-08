@@ -109,8 +109,11 @@ const ICON_COLOURS = ['#c92a2a', '#f08c00', '#2f9e44', '#1971c2', '#6741d9'];
 interface Selection {
   anchor: CellPosition;
   focus: CellPosition;
-  /** Set when whole rows or columns were chosen by their headers, or by Shift+Space and Ctrl+Space. */
-  whole?: 'rows' | 'columns';
+  /**
+   * Set when whole rows or columns were chosen by their headers, or by Shift+Space and Ctrl+Space,
+   * and `all` when Ctrl+A chose the whole sheet.
+   */
+  whole?: 'rows' | 'columns' | 'all';
 }
 
 type Axis = 'row' | 'column';
@@ -256,6 +259,8 @@ interface CopiedRange {
   /** The text put on the clipboard with it: a paste of other text is not this copy. */
   text: string;
   sheet: number;
+  /** The name of the sheet, to tell when another sheet now stands at `sheet`. */
+  sheetName: string;
   window: CellWindow;
   /** A cut moves the cells on its paste, once; a copy copies them, formulas following. */
   mode: 'copy' | 'cut';
@@ -387,6 +392,8 @@ const SheetGridView = forwardRef(function SheetGridView(
   // Set while an edit is being closed on purpose, so the blur that follows does not commit it.
   const closing = useRef(false);
 
+  // The sheet shown at the last render, by name: what `settleAfterChange` keeps open.
+  const openSheet = useRef({ name: '', index: 0 });
   const workbook = useMemo(() => {
     const sheets = sheet.sheets();
     const index = shownSheet(sheets, Math.min(activeSheet, sheets.length - 1));
@@ -406,6 +413,30 @@ const SheetGridView = forwardRef(function SheetGridView(
     };
     // `revision` stands for every edit of the workbook, which changes in place.
   }, [sheet, activeSheet, revision]);
+  openSheet.current = { name: workbook.summary?.name ?? '', index: workbook.index };
+
+  /**
+   * After the workbook changed (an edit here, an undo, another client's operation): the open sheet
+   * stays open when sheets were inserted, moved or removed before it, a pending cut is called off,
+   * as in Excel, and a copy whose sheet moved is forgotten, so a paste never takes the cells now at
+   * its old place.
+   */
+  const settleAfterChange = useCallback(() => {
+    const names = sheet.sheets().map((summary) => summary.name);
+    const open = openSheet.current;
+    if (names[open.index] !== open.name) {
+      const found = names.indexOf(open.name);
+      if (found >= 0) {
+        setActiveSheet(found);
+        openSheet.current = { name: open.name, index: found };
+      }
+    }
+    const own = copied.current;
+    if (own && (own.mode === 'cut' || names[own.sheet] !== own.sheetName)) {
+      copied.current = null;
+      setMarquee(null);
+    }
+  }, [sheet]);
 
   const functionNames = useMemo(() => sheet.functionNames(), [sheet]);
   const frozenRows = workbook.summary.frozenRows ?? 0;
@@ -455,6 +486,7 @@ const SheetGridView = forwardRef(function SheetGridView(
   useEffect(() => {
     if (!collaboration) return;
     const stopChanges = collaboration.subscribe(() => {
+      settleAfterChange();
       refresh();
       onChangeRef.current?.();
     });
@@ -463,7 +495,7 @@ const SheetGridView = forwardRef(function SheetGridView(
       stopChanges();
       stopPresence();
     };
-  }, [collaboration]);
+  }, [collaboration, settleAfterChange]);
 
   useEffect(() => {
     collaboration?.setSelection({ sheet: workbook.index, window: selected });
@@ -474,8 +506,13 @@ const SheetGridView = forwardRef(function SheetGridView(
     // `presence` stands for every change of the others' selections.
     [collaboration, workbook.index, presence],
   );
-  const rowCount = Math.max(MINIMUM_ROWS, Math.max(workbook.summary.rows, selected.bottom + 1) + EXTRA_ROWS);
-  const columnCount = Math.max(MINIMUM_COLUMNS, Math.max(workbook.summary.columns, selected.right + 1) + EXTRA_COLUMNS);
+  // The grid reaches past the data and the selection; a selection of whole columns (or of the
+  // whole sheet) ends at the last row drawn, so it keeps the rows without adding more each time
+  // it is made, and the same for whole rows and the columns.
+  const allRows = selection.whole === 'columns' || selection.whole === 'all';
+  const allColumns = selection.whole === 'rows' || selection.whole === 'all';
+  const rowCount = Math.max(MINIMUM_ROWS, workbook.summary.rows + EXTRA_ROWS, selected.bottom + 1 + (allRows ? 0 : EXTRA_ROWS));
+  const columnCount = Math.max(MINIMUM_COLUMNS, workbook.summary.columns + EXTRA_COLUMNS, selected.right + 1 + (allColumns ? 0 : EXTRA_COLUMNS));
 
   const visible: CellWindow = useMemo(() => {
     const top = Math.min(rows.indexAt(scroll.top + frozenHeight), rowCount - 1);
@@ -562,9 +599,12 @@ const SheetGridView = forwardRef(function SheetGridView(
   /** Run an edit of the workbook; a refusal of rely-office is shown and changes nothing. */
   const mutate = useCallback(
     (edit: () => void): boolean => {
+      // A grid that cannot be changed changes nothing, whatever control asks.
+      if (!editable) return false;
       try {
         edit();
         setMessage(null);
+        settleAfterChange();
         refresh();
         onChange?.();
         return true;
@@ -573,7 +613,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         return false;
       }
     },
-    [onChange, refusal],
+    [editable, onChange, refusal, settleAfterChange],
   );
 
   /** Put the painter's look on a target: a single cell takes the whole source from there. */
@@ -668,6 +708,29 @@ const SheetGridView = forwardRef(function SheetGridView(
     [scrollIntoView],
   );
 
+  /**
+   * The cell `rowStep` rows and `columnStep` columns from `from`, passing over hidden rows and
+   * columns (size 0, hidden or filtered out) as every spreadsheet does; where only hidden ones are
+   * left before the sheet's edge, the cell stays where it was on that axis.
+   */
+  const shownStep = useCallback(
+    (from: CellPosition, rowStep: number, columnStep: number): CellPosition => {
+      const along = (start: number, delta: number, size: (index: number) => number) => {
+        if (delta === 0) return start;
+        const direction = Math.sign(delta);
+        let index = start + delta;
+        // Hidden runs are finite: a cap keeps a broken size function from looping.
+        for (let guard = 0; index >= 0 && size(index) === 0 && guard < 1_048_576; guard += 1) index += direction;
+        return index < 0 ? (size(0) === 0 ? start : 0) : index;
+      };
+      return {
+        row: along(from.row, rowStep, (index) => rows.size(index)),
+        column: along(from.column, columnStep, (index) => columns.size(index)),
+      };
+    },
+    [rows, columns],
+  );
+
   const focusGrid = () => viewport.current?.focus();
 
   /**
@@ -721,10 +784,10 @@ const SheetGridView = forwardRef(function SheetGridView(
       closing.current = true;
       setEditing(null);
       setHints(null);
-      if (move) moveTo({ row: row + move.rows, column: column + move.columns });
+      if (move) moveTo(shownStep({ row, column }, move.rows, move.columns));
       focusGrid();
     },
-    [editing, writeInput, moveTo],
+    [editing, writeInput, moveTo, shownStep],
   );
 
   const startEditing = (text?: string) => {
@@ -748,6 +811,7 @@ const SheetGridView = forwardRef(function SheetGridView(
     if (!moved) return;
     setEditing(null);
     setMessage(null);
+    settleAfterChange();
     refresh();
     onChange?.();
   };
@@ -1079,6 +1143,20 @@ const SheetGridView = forwardRef(function SheetGridView(
     return words.newSheetName(workbook.sheets.length + 1);
   };
 
+  // Set by Escape in a tab's name field, so the blur that follows does not keep the name.
+  const renameCancelled = useRef(false);
+  /** Rename sheet `index` to `name` when it changed; the field closes unless the name is refused. */
+  const commitRename = (index: number, name: string): boolean => {
+    const trimmed = name.trim();
+    if (trimmed === '' || trimmed === workbook.sheets[index]?.name) {
+      setRenaming(null);
+      return true;
+    }
+    if (!mutate(() => sheet.renameSheet(index, trimmed))) return false;
+    setRenaming(null);
+    return true;
+  };
+
   const addSheet = () => {
     const names = new Set(workbook.sheets.map((summary) => summary.name));
     let number = workbook.sheets.length + 1;
@@ -1097,9 +1175,17 @@ const SheetGridView = forwardRef(function SheetGridView(
     const after = shownIndexes.filter((index) => index > tab);
     const hidden = sheets.flatMap((each, index) => (each.hidden ? [{ name: each.name, index }] : []));
     const colour = summary.tabColor?.toUpperCase();
+    // Deleting or hiding the open sheet's tab moves the view on; deleting or hiding another tab
+    // keeps the open sheet open (`settleAfterChange` follows it to its new place). A moved sheet
+    // becomes the open one, as the tab acted on, so a second Move moves it again.
+    const open = tab === workbook.index;
     const changedTabs = (active: number) => {
       setActiveSheet(active);
       focusActiveTab.current = true;
+    };
+    const keptTabs = (active: number) => {
+      if (open) changedTabs(active);
+      else focusActiveTab.current = true;
     };
     const move = (to: number) => {
       if (mutate(() => sheet.moveSheet(tab, to))) changedTabs(to);
@@ -1128,7 +1214,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         destructive: true,
         disabled: sheets.length < 2,
         onSelect: () => {
-          if (mutate(() => sheet.removeSheet(tab))) changedTabs(Math.max(0, tab - 1));
+          if (mutate(() => sheet.removeSheet(tab))) keptTabs(Math.max(0, tab - 1));
         },
       },
       {
@@ -1145,7 +1231,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         label: words.hideSheet,
         disabled: shownIndexes.length < 2,
         onSelect: () => {
-          if (mutate(() => sheet.setSheetHidden(tab, true))) changedTabs(shownSheet(sheet.sheets(), tab));
+          if (mutate(() => sheet.setSheetHidden(tab, true))) keptTabs(shownSheet(sheet.sheets(), tab));
         },
       },
       {
@@ -1299,18 +1385,18 @@ const SheetGridView = forwardRef(function SheetGridView(
       moveTo(dataEdge(from, rowStep, columnStep), event.shiftKey);
     } else if (event.key in steps) {
       const [rowStep, columnStep] = steps[event.key];
-      moveTo({ row: from.row + rowStep, column: from.column + columnStep }, event.shiftKey);
+      moveTo(shownStep(from, rowStep, columnStep), event.shiftKey);
     } else if (event.key === 'Home') {
       moveTo(command ? { row: 0, column: 0 } : { row: from.row, column: 0 }, event.shiftKey);
     } else if (event.key === 'End' && command) {
       moveTo({ row: usedWindow.bottom, column: usedWindow.right }, event.shiftKey);
     } else if (event.key === 'PageDown' || event.key === 'PageUp') {
       const page = Math.max(1, visible.bottom - visible.top - 1);
-      moveTo({ row: Math.max(0, from.row + (event.key === 'PageDown' ? page : -page)), column: from.column }, event.shiftKey);
+      moveTo(shownStep(from, Math.max(-from.row, event.key === 'PageDown' ? page : -page), 0), event.shiftKey);
     } else if (event.key === 'Tab' || event.key === 'Enter') {
       const backwards = event.shiftKey;
       const step = event.key === 'Tab' ? { row: 0, column: backwards ? -1 : 1 } : { row: backwards ? -1 : 1, column: 0 };
-      moveTo({ row: anchor.row + step.row, column: anchor.column + step.column });
+      moveTo(shownStep(anchor, step.row, step.column));
     } else if (event.key === 'F2') {
       startEditing();
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && editable && chosenChart !== null) {
@@ -1444,7 +1530,7 @@ const SheetGridView = forwardRef(function SheetGridView(
 
   /** Keep a copy or a cut of the selection for a paste in this workbook, and frame it. */
   const remember = (text: string, mode: 'copy' | 'cut') => {
-    const range: CopiedRange = { text, sheet: workbook.index, window: selected, mode };
+    const range: CopiedRange = { text, sheet: workbook.index, sheetName: workbook.summary.name, window: selected, mode };
     copied.current = range;
     setMarquee(range);
   };
@@ -1507,7 +1593,7 @@ const SheetGridView = forwardRef(function SheetGridView(
       setSelection({ anchor: { row: used.top, column: used.left }, focus: { row: used.bottom, column: used.right } });
       return;
     }
-    setSelection({ anchor: { row: 0, column: 0 }, focus: { row: rowCount - 1, column: columnCount - 1 } });
+    setSelection({ anchor: { row: 0, column: 0 }, focus: { row: rowCount - 1, column: columnCount - 1 }, whole: 'all' });
   };
 
   const paste = (event: ClipboardEvent<HTMLDivElement>) => {
@@ -2626,16 +2712,21 @@ const SheetGridView = forwardRef(function SheetGridView(
               choices={openFilter.choices}
               shown={openFilter.shown}
               position={openFilter.position}
-              onClose={() => setOpenFilter(null)}
-              onApply={(shown) => {
-                if (filter) mutate(() => sheet.setFilterColumn(workbook.index, openFilter.column - filter.left, shown));
+              onClose={() => {
                 setOpenFilter(null);
+                focusGrid();
+              }}
+              onApply={(shown) => {
+                if (filter && editable) mutate(() => sheet.setFilterColumn(workbook.index, openFilter.column - filter.left, shown));
+                setOpenFilter(null);
+                focusGrid();
               }}
               onSort={(descending) => {
-                if (filterWindow) {
+                if (filterWindow && editable) {
                   mutate(() => sheet.sortRange(workbook.index, filterWindow, [{ column: openFilter.column, descending }], true));
                 }
                 setOpenFilter(null);
+                focusGrid();
               }}
             />
           ) : null}
@@ -2772,11 +2863,22 @@ const SheetGridView = forwardRef(function SheetGridView(
               autoFocus
               onChange={(event) => setRenaming({ index, name: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === 'Escape') setRenaming(null);
+                if (event.key === 'Escape') {
+                  // Escape cancels: the blur that follows keeps the old name.
+                  renameCancelled.current = true;
+                  setRenaming(null);
+                  focusActiveTab.current = true;
+                  return;
+                }
                 if (event.key !== 'Enter') return;
-                if (mutate(() => sheet.renameSheet(index, renaming.name.trim()))) setRenaming(null);
+                if (commitRename(index, renaming.name)) focusActiveTab.current = true;
               }}
-              onBlur={() => setRenaming(null)}
+              onBlur={() => {
+                // As in Excel, LibreOffice and Google Sheets, leaving the field keeps the name typed.
+                if (!renameCancelled.current) commitRename(index, renaming.name);
+                renameCancelled.current = false;
+                setRenaming(null);
+              }}
             />
           ) : (
             <button

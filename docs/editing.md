@@ -953,7 +953,10 @@ column).items`) offers its choices as Excel and Google Sheets do:
   sheet), where there is no room outside, it goes inside the cell, left of a filter button, and
   hides while the cell is typed into. Its hit area is at least 24 by 24 pixels. A right click on
   it opens the cell's menu, as on the rest of the cell. A list whose rule sets `dropdown: false`
-  shows no arrow; a read-only grid shows none, as its values cannot change.
+  shows no arrow; a read-only grid shows none, as its values cannot change. A read-only grid's
+  autofilter menu neither sorts nor filters: every edit of a grid with `editable={false}` is
+  refused, whatever control asks for it. Closing the autofilter menu (Escape, OK, a sort) gives the
+  keyboard back to the grid.
 - A click on the arrow, or Alt+Down on the active cell, opens a list (`role="listbox"`) of every
   item, whatever the cell holds, under the cell (above it when there is no room below) and kept
   inside the window, at most 260 pixels high and scrolled beyond (`overscroll-behavior: contain`,
@@ -1006,7 +1009,11 @@ one step of the history and one shared operation:
   sheet shown), Unhide sheet (a submenu of the hidden sheets) and Tab colour (a submenu of eight
   colours and No colour, each a `menuitemcheckbox`). Hidden sheets leave the tab bar; when the
   sheet shown is hidden, the grid shows the next sheet shown. A coloured tab has a line of its
-  colour under its name.
+  colour under its name. Deleting or hiding another sheet's tab keeps the open sheet open; a
+  moved sheet becomes the open one. The open sheet is followed by name, so a sheet inserted,
+  duplicated, moved or removed before it, here, by an undo or by another client, never switches
+  the grid to another sheet. A name typed in a tab is kept when the field loses the focus, as with
+  Enter; Escape keeps the old name.
 - A chart on the grid (right click on its frame, or Shift+F10 while it is chosen): Edit chart (the
   charts panel) and Delete chart (`removeChart`). Pictures a file carries have no menu: the engine
   has no call that removes them.
