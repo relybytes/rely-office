@@ -238,8 +238,17 @@ S, T, C, P, E, I, F). A double click on the canvas adds a note; a drag moves, th
 and rotate; a connector dropped on an object snaps to its nearest side and follows it. The
 connector tool draws by a drag or by two clicks and stays on until Esc; C again changes the route,
 and new connectors take the style last chosen in the properties (route, outline, arrows), which
-also hold a label field and a button to reverse the direction. An object
-whose centre is dropped in a frame belongs to it, and a frame moves its members. Text is laid out
+also hold a label field and a button to reverse the direction. A selected object shows four
+connection dots: a drag from one draws a connector with a live preview of its real route (Ctrl
+leaves an end free, Alt fixes the side, an end dropped on a body follows the side facing the other
+object), a click adds the next object on that side already connected, and Ctrl+Arrow does the same
+from the keyboard. The shape button keeps the last geometry and its caret lists them all (R and O
+choose the rectangle and the ellipse), Q locks a tool, typing on a selected note starts editing
+it, and Ctrl+/ opens a quick insert palette with notes, shapes, emoji stickers and the host's own
+`insertItems`. Files and text dropped on the canvas are inserted where they land, and the handle's
+`insertImage`, `insertObjects`, `viewportCenter` and `pointer` let a host insert as well. An object
+whose centre is dropped in a frame belongs to it, a frame drawn around objects takes them in, and
+a frame moves its members; inside a frame a press is empty space. Text is laid out
 by the core's shared geometry, so it breaks where the PDF breaks it. The view pans with the hand,
 the wheel or Space and a drag, and zooms from 1% to 400% with Ctrl and the wheel (never the page),
 a pinch or the menu; Shift+2 and `zoomToSelection()` zoom to the selection. Every action has a key (`?` lists them), Tab follows the reading order and "Elenco contenuti"

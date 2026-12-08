@@ -20,6 +20,38 @@ below 1.0, a minor version may change the API.
 - Whiteboard: Shift+2, the zoom menu and the new handle method `zoomToSelection()` zoom to the
   selection.
 - New labels: `zoomToSelection`, `strokeStyle`, `reverse`, `connectorHint(route)`.
+- Whiteboard: connection dots on a selected note, shape, text or image (and on one the pointer
+  rests on for 400 ms): a drag from a dot draws a connector, a click adds the next object on that
+  side, connected by an elbow arrow, as one undo step. Dragged to empty space, a dot adds a
+  connected copy where it is dropped. Ctrl+Arrow does the same from the keyboard, Alt+Arrow walks
+  along the connectors.
+- Whiteboard: a connector being drawn shows its real route, the target's outline and its four
+  sides; an end within 12 pixels of a side snaps to it, an end on the body binds to the centre
+  (the line leaves the side facing the other end), Alt fixes the nearest side, Ctrl leaves the end
+  free.
+- Whiteboard: the shape button keeps the last geometry and its caret opens a menu of all five, from
+  which a shape is inserted with a click or dragged onto the canvas; R and O choose the rectangle
+  and the ellipse; new shapes have a light fill.
+- Whiteboard: Q, a padlock button or a double click on a tool locks a creation tool.
+- Whiteboard: typing on a selected note, shape or text starts editing it; Tab while typing in a
+  note makes the next note, Ctrl+Enter the next connected shape; a paste lands at the pointer
+  without a room too. The `singleKeyShortcuts` prop turns the one-character shortcuts off.
+- Whiteboard: frames are containers: a press inside one is empty space (a marquee, or a note that
+  joins the frame on a double click), and a frame drawn, resized or dropped around objects takes
+  them in; a frame lights up as the target of a drag.
+- Whiteboard: files and text dropped on the canvas are inserted at the drop point
+  ("Rilascia per inserire"); the `onExternalDrop` prop lets the host claim a drop. The handle gains
+  `insertImage(bytes, { at, altText })`, `insertObjects(objects, { at })`, `viewportCenter()`,
+  `pointer()` and `openQuickInsert()`, each insertion one undo step and one change for the peers.
+- Whiteboard: the quick insert palette (Ctrl+/) searches notes, shapes, text, frame, the connector
+  tool, images, emoji stickers (a text of size 64) and the host's `insertItems`, in Italian and
+  English, the recently used first.
+- New exports: `BOARD_EMOJI`, `newEmoji`, and the types `WhiteboardInsertItem`,
+  `WhiteboardInsertContext`, `WhiteboardInsertOptions`, `WhiteboardInsertResult`,
+  `WhiteboardInsertRefusal`, `BoardEmojiName`.
+- New labels: `sides`, `connectionDot(side)`, `connectorModifiers`, `shapeMenu`, `lockTool`,
+  `toolLockedHint(tool)`, `dropHint`, `quickInsert`, `quickInsertPlaceholder`, `quickInsertEmpty`,
+  `noteOf(color)`, `imageFromComputer`, `emoji`, `emojiNames`; new entries in `shortcutList`.
 
 ### Fixed
 
