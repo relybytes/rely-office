@@ -39,10 +39,14 @@ export function isApplePlatform(): boolean {
   }
 }
 
-/** The modifiers as a Mac menu writes them, in the order it writes them. */
+/**
+ * The modifiers as a Mac menu writes them, in the order it writes them. Shift is also read in
+ * the words a localised menu writes it with (Italian `Maiusc`, German `Umschalt`, French `Maj`,
+ * Spanish `Mayús`).
+ */
 const APPLE_MODIFIERS: [RegExp, string][] = [
   [/^(alt|option)$/i, '⌥'],
-  [/^shift$/i, '⇧'],
+  [/^(shift|maiusc|umschalt|maj|may[uú]s)$/i, '⇧'],
   [/^(ctrl|cmd|meta)$/i, '⌘'],
 ];
 

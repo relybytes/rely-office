@@ -17,7 +17,7 @@ import {
   type ReactElement,
 } from 'react';
 import { Icon } from '../icons.js';
-import { shortcutHint } from '../keyboard.js';
+import { isCommand, shortcutHint } from '../keyboard.js';
 
 /** One entry of a context menu. */
 export interface ContextMenuItem {
@@ -220,6 +220,20 @@ function MenuPanel({
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (isCommand(event) && !event.altKey) {
+      const chord = event.key.toLowerCase();
+      // Save goes on to the editor's root, which calls the host's save; bookmark and reload
+      // never reach the browser. Both are kept from the browser even with the menu focused.
+      if (chord === 's' && !event.shiftKey) {
+        event.preventDefault();
+        return;
+      }
+      if (chord === 'd' || chord === 'r') {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+    }
     // The editor's own keys never see what happens in the menu.
     event.stopPropagation();
     const list = entries();
