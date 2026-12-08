@@ -794,12 +794,21 @@ export const SlideEditor = forwardRef(function SlideEditor(
       return undefined;
     },
   });
+  /**
+   * An action of the thumbnail menu that changes the list: the focus goes to the thumbnail of
+   * the slide that is current after it. The thumbnails are keyed by place, so the one the menu
+   * gives the focus back to may now show another slide, or be gone.
+   */
+  const thenFocus = (action: () => void, next: () => number) => () => {
+    action();
+    focusThumbnail(next());
+  };
   const slideItems = (): ContextMenuItem[] => [
-    { id: 'addSlide', label: words.addSlide, run: addSlide },
-    { id: 'duplicateSlide', label: words.duplicateSlide, shortcut: 'Ctrl+D', run: duplicateSlide },
-    { id: 'deleteSlide', label: words.deleteSlide, shortcut: 'Del', destructive: true, disabled: presentation.slides.length <= 1, run: deleteSlide },
-    { id: 'moveSlideUp', label: words.moveSlideUp, separator: true, disabled: slideIndex === 0, run: () => moveSlide(-1) },
-    { id: 'moveSlideDown', label: words.moveSlideDown, disabled: slideIndex >= presentation.slides.length - 1, run: () => moveSlide(1) },
+    { id: 'addSlide', label: words.addSlide, run: thenFocus(addSlide, () => slideIndex + 1) },
+    { id: 'duplicateSlide', label: words.duplicateSlide, shortcut: 'Ctrl+D', run: thenFocus(duplicateSlide, () => slideIndex + 1) },
+    { id: 'deleteSlide', label: words.deleteSlide, shortcut: 'Del', destructive: true, disabled: presentation.slides.length <= 1, run: thenFocus(deleteSlide, () => Math.max(0, slideIndex - 1)) },
+    { id: 'moveSlideUp', label: words.moveSlideUp, separator: true, disabled: slideIndex === 0, run: thenFocus(() => moveSlide(-1), () => slideIndex - 1) },
+    { id: 'moveSlideDown', label: words.moveSlideDown, disabled: slideIndex >= presentation.slides.length - 1, run: thenFocus(() => moveSlide(1), () => slideIndex + 1) },
     { id: 'hideSlide', label: words.hideSlide, separator: true, checked: slide?.hidden ?? false, run: toggleHidden },
   ];
 
