@@ -798,6 +798,26 @@ plus 5 (64 when it has none).
 `copy_range` pastes a rectangle with relative references moved by the offset and absolute ones
 kept, clearing the target first, as a spreadsheet's paste does.
 
+`move_range(sheet, from, target_sheet, to)` (in `cut.rs`) is a cut and paste, on the same sheet or
+onto another one. The cells go with their formulas, looks and comments, and with the merges that
+lie all inside the rectangle and the conditional formats and validations whose ranges all do; the
+source is left empty and without a look, and what the cells it lands on held (content, looks,
+comments, the merges that cross them) is replaced. Every formula keeps reading the cells it read,
+as in Excel and LibreOffice:
+
+- a moved formula keeps its references to the cells that stayed: `=A1*10` cut from `Foglio1!B1` to
+  another sheet reads `=Foglio1!A1*10` there, so it still computes from `Foglio1!A1`;
+- a reference anywhere in the workbook (cells, charts, defined names, stored values) that lies all
+  inside the rectangle names where its cells went: `=B1` reads `=D3` once `B1` is cut to `D3`, and
+  `=Dati!C1` once it is cut to another sheet. A range only part of which moved keeps its cells;
+- a conditional format or validation that stays follows only with its absolute references, since
+  it reads the relative ones from each cell it covers; one that moves follows with all of them.
+
+A reference to a cell the move lands on still names that cell (Excel makes it `#REF!`), and the
+pivot tables, the filter and the pictures and charts stay where they were. A move onto itself
+changes nothing; a target past the grid, or one that would bring the target sheet past
+`MAX_MERGES` or `MAX_RULES`, is refused with `OUT_OF_BOUNDS`. Tested in `cut/tests.rs`.
+
 `move_rows(sheet, from, count, to)` and `move_columns` take a band out and put it back before the
 row or column `to` names, as dragging headers does in Excel and Google Sheets: nothing is inserted
 or deleted, the rows between close the gap (`Shift::MoveRows`, a permutation). Everything that

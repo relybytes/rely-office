@@ -571,8 +571,6 @@ pub(crate) fn offset_relative(expression: &Expr, rows: i64, columns: i64) -> Exp
     })
 }
 
-/// A copy of an expression where `replace` may substitute any node; the others are copied with
-/// their children transformed.
 /// A formula with every reference that names no sheet given `sheet`.
 pub(crate) fn qualify_references(expression: &Expr, sheet: &str) -> Expr {
     transform(expression, &mut |node| match node {
@@ -599,7 +597,9 @@ pub(crate) fn qualify_references(expression: &Expr, sheet: &str) -> Expr {
     })
 }
 
-fn transform(expression: &Expr, replace: &mut dyn FnMut(&Expr) -> Option<Expr>) -> Expr {
+/// A copy of an expression where `replace` may substitute any node; the others are copied with
+/// their children transformed.
+pub(crate) fn transform(expression: &Expr, replace: &mut dyn FnMut(&Expr) -> Option<Expr>) -> Expr {
     if let Some(replaced) = replace(expression) {
         return replaced;
     }

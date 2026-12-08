@@ -165,8 +165,14 @@ below 1.0, a minor version may change the API.
   never reach the browser either. The keys of every editor are listed in
   `docs/keyboard-shortcuts.md`.
 - Spreadsheet engine: `SheetDocument.moveRange(sheet, window, targetSheet, row, column)` moves a
-  range as a cut and paste does (formulas as written, the look with the cells, the source left
-  empty) as one undo step, in Node, in the browser and in a shared workbook.
+  range as a cut and paste does, as one undo step, in Node, in the browser and in a shared
+  workbook. The cells go with their looks, comments, and the merges, conditional formats and
+  validations that lie all inside the range; the source is left empty. Every formula keeps
+  reading the cells it read: a moved formula names the source sheet for the cells that stayed
+  when it lands on another sheet, and the references of the workbook to the moved cells follow
+  them. In a shared workbook it is a new mutator: a room that checks the operations it accepts
+  must allow `moveRange(number, CellWindow, number, number, number)`
+  (sheet, source window, target sheet, row, column).
 - Spreadsheet: Ctrl+A chooses the used range, then the whole sheet; Ctrl+Arrow jumps to the edge
   of the data; Home, Ctrl+Home, Ctrl+End, Page Up and Page Down move; a copied or cut range is
   framed by a dashed line until Escape or its paste.
