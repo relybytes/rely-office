@@ -15,6 +15,7 @@ import {
   useState,
   useSyncExternalStore,
   type ClipboardEvent as ReactClipboardEvent,
+  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -27,11 +28,13 @@ import type {
   BoardAnchor,
   BoardBounds,
   BoardConnector,
+  BoardEndpoint,
   BoardFrame,
   BoardInk,
   BoardJson,
   BoardMarker,
   BoardMediaFile,
+  BoardNote,
   BoardObject,
   BoardPaletteColor,
   BoardPoint,
@@ -41,6 +44,7 @@ import type {
 } from '../model.js';
 import { PoweredBy } from '../powered-by.js';
 import {
+  boardAnchorPoint,
   boardExtent,
   boardTextHeight,
   nearestBoardAnchor,
@@ -50,9 +54,23 @@ import {
   boardStrokeBounds,
 } from '../runtime/boards.js';
 import { BoardImageError, imageUrl, prepareBoardImage } from './board-images.js';
+import { GeometryIcon, QuickInsertPalette, SHAPE_DRAG_TYPE, ShapeMenu, type InsertEntry } from './board-insert.js';
 import {
   BOARD_CLIPBOARD_TYPE,
   BOARD_PALETTE,
+  BOARD_SIDES,
+  DIRECTION_OF,
+  OPPOSITE_SIDE,
+  SIDE_OF,
+  arrowDirection,
+  holdsText,
+  isNode,
+  neighbourInDirection,
+  newEmoji,
+  placeConnectedClone,
+  type BoardDirection,
+  type BoardNode,
+  type BoardSide,
   CANVAS_COLOR,
   CONNECTOR_HIT_REACH,
   FRAME_EDGE_REACH,
@@ -93,7 +111,7 @@ import {
   type BoardClipboard,
 } from './board-model.js';
 import { BoardObjectView, textLayout } from './board-view.js';
-import { ITALIAN_WHITEBOARD_EDITOR_LABELS, type BoardReaction, type WhiteboardEditorLabels } from './labels.js';
+import { BOARD_EMOJI, ENGLISH_WHITEBOARD_EDITOR_LABELS, ITALIAN_WHITEBOARD_EDITOR_LABELS, type BoardEmojiName, type BoardReaction, type WhiteboardEditorLabels } from './labels.js';
 import { REACTION_EMOJI, ReactionPicker, TimerControl, VotePanel } from './workshop.js';
 
 /** The tools of the toolbar. */
@@ -111,6 +129,12 @@ const TOOL_KEYS: Record<string, WhiteboardTool> = {
   i: 'image',
   f: 'frame',
 };
+
+/** Keys that choose the shape tool with a geometry of their own. */
+const GEOMETRY_KEYS: Record<string, BoardShapeGeometry> = { r: 'rectangle', o: 'ellipse' };
+
+/** The tools a lock keeps after each object; the others stay on anyway. */
+const CREATION_TOOLS: readonly WhiteboardTool[] = ['note', 'shape', 'text', 'frame'];
 
 const TOOL_ICONS: Record<WhiteboardTool, string> = {
   select: '↖',
@@ -171,6 +195,49 @@ export interface WhiteboardEditorProps {
   /** False hides the "Powered by RelyBytes S.r.l." line, which needs RelyBytes S.r.l.'s written permission. */
   poweredBy?: boolean;
   className?: string;
+  /**
+   * False turns off every shortcut of a single character (tools, Q, L, ?, + and -), for people
+   * whose assistive technology types characters; shortcuts with Ctrl, Alt or Shift stay. True by
+   * default.
+   */
+  singleKeyShortcuts?: boolean;
+  /** The host's own entries of the quick insert palette (Ctrl+/), after the built-in ones. */
+  insertItems?: readonly WhiteboardInsertItem[];
+  /**
+   * A drop on the canvas, before the editor looks at it: true claims it (the editor does nothing
+   * more), so a host can take its own rows, such as files from its drive.
+   */
+  onExternalDrop?: (event: ReactDragEvent<HTMLElement>, at: BoardPoint) => boolean;
+}
+
+/** What an entry of the host in the quick insert palette gets when it runs. */
+export interface WhiteboardInsertContext {
+  /** Where to insert: the pointer, else next to the selection, else the middle of the view. */
+  at: BoardPoint;
+  handle: WhiteboardEditorHandle;
+}
+
+/** An entry the host adds to the quick insert palette. */
+export interface WhiteboardInsertItem {
+  id: string;
+  label: string;
+  /** Other words the entry is found by, in any language. */
+  keywords?: readonly string[];
+  icon?: ReactNode;
+  run: (context: WhiteboardInsertContext) => void;
+}
+
+/** Why an insertion added nothing. */
+export type WhiteboardInsertRefusal = 'readOnly' | 'objectLimit' | 'imageLimit' | 'svg' | 'imageType' | 'unreadable' | 'invalid';
+
+/** The objects an insertion added, by id, or why it added nothing. */
+export type WhiteboardInsertResult = { ok: true; ids: string[] } | { ok: false; reason: WhiteboardInsertRefusal };
+
+export interface WhiteboardInsertOptions {
+  /** Where the middle of what is inserted goes; by default the pointer, next to the selection or the middle of the view. */
+  at?: BoardPoint;
+  /** Select what was inserted (true by default). */
+  select?: boolean;
 }
 
 export interface WhiteboardEditorHandle {
@@ -184,6 +251,22 @@ export interface WhiteboardEditorHandle {
   fitView(): void;
   /** Zoom so the selection fills the view (Shift+2); nothing when nothing is selected. */
   zoomToSelection(): void;
+  /**
+   * Add an image (PNG, JPEG, GIF or WebP bytes) as one step of the undo, within the board's limits;
+   * a refusal also shows the editor's notice.
+   */
+  insertImage(bytes: Uint8Array, options?: WhiteboardInsertOptions & { altText?: string }): Promise<WhiteboardInsertResult>;
+  /**
+   * Add objects as one step of the undo, with new ids, placed by the middle of their box:
+   * connectors between them stay attached, and what does not hold as a board is dropped.
+   */
+  insertObjects(objects: readonly BoardObject[], options?: WhiteboardInsertOptions): WhiteboardInsertResult;
+  /** The board point in the middle of the view. */
+  viewportCenter(): BoardPoint;
+  /** The board point under the pointer; null when the pointer is not over the board. */
+  pointer(): BoardPoint | null;
+  /** Open the quick insert palette (Ctrl+/). */
+  openQuickInsert(): void;
   /** The shared board the editor works on. */
   shared: SharedBoard;
 }
@@ -209,15 +292,89 @@ const HANDLES: Record<Handle, [number, number]> = {
 type Drag =
   | { kind: 'pan'; start: [number, number]; camera: Camera }
   | { kind: 'move'; start: BoardPoint; originals: Map<string, BoardObject>; moved: boolean }
+  // A press on a connection dot: a click adds the next object, a drag becomes a connector.
+  | { kind: 'dot'; fromId: string; side: BoardSide; start: BoardPoint }
   | { kind: 'marquee'; start: BoardPoint; current: BoardPoint; additive: boolean }
   | { kind: 'resize'; id: string; handle: Handle; original: BoardObject }
   | { kind: 'rotate'; id: string; original: BoardObject }
   | { kind: 'create'; tool: 'note' | 'shape' | 'text' | 'frame'; start: BoardPoint; current: BoardPoint }
-  // `armed`: a click (not a drag) started the connector; the next click ends it.
-  | { kind: 'connector'; start: BoardPoint; fromId: string | null; current: BoardPoint; armed: boolean }
-  | { kind: 'endpoint'; id: string; end: 'from' | 'to'; current: BoardPoint }
+  // `armed`: a click (not a drag) started the connector; the next click ends it. `dot`: it was
+  // dragged out of a connection dot, so a drop on empty space adds a copy of the object there.
+  | { kind: 'connector'; start: BoardPoint; from: BoardEndpoint; current: BoardPoint; armed: boolean; keys: EndKeys; dot?: boolean }
+  | { kind: 'endpoint'; id: string; end: 'from' | 'to'; current: BoardPoint; keys: EndKeys }
   | { kind: 'ink'; points: BoardPoint[] }
   | { kind: 'erase' };
+
+/** The keys held while a connector end moves: Ctrl (or Cmd) leaves it free, Alt fixes the side. */
+interface EndKeys {
+  free: boolean;
+  side: boolean;
+}
+
+function keysOf(event: { ctrlKey: boolean; metaKey: boolean; altKey: boolean }): EndKeys {
+  return { free: event.ctrlKey || event.metaKey, side: event.altKey };
+}
+
+/** How far outside an object's edge its connection dots sit, and their radius, in screen pixels. */
+const DOT_OFFSET = 14;
+const DOT_RADIUS = 5;
+/** Over a target, a connector end within this many screen pixels of a side snaps to it. */
+const SNAP_REACH = 12;
+/** The connection dots of an object smaller than this on screen are hidden. */
+const DOT_MIN_SIZE = 40;
+/** How long the pointer rests on an object before its connection dots show. */
+const DOT_DWELL_MS = 400;
+/** A new shape's fill: light, so it is readable and takes a press anywhere inside. */
+const SHAPE_FILL: BoardPaletteColor = 'gray';
+
+/** Where a side anchor of an object lies; the middle of its box's side when the runtime is not there. */
+function anchorPoint(object: BoardObject, side: BoardSide): BoardPoint {
+  try {
+    const point = boardAnchorPoint(object, side);
+    if (point) return point;
+  } catch {
+    // Computed below.
+  }
+  const bounds = boundsOf(object)!;
+  const centre = centreOf(bounds);
+  const local: BoardPoint =
+    side === 'top' ? [centre[0], bounds.y] : side === 'bottom' ? [centre[0], bounds.y + bounds.height] : side === 'left' ? [bounds.x, centre[1]] : [bounds.x + bounds.width, centre[1]];
+  return turn(local, centre, rotationOf(object));
+}
+
+/** Where a connection dot of an object is drawn: `offset` units outside its side, turned with it. */
+function dotPoint(object: BoardObject, side: BoardSide, offset: number): BoardPoint {
+  const bounds = boundsOf(object)!;
+  const centre = centreOf(bounds);
+  const [dx, dy] = side === 'top' ? [0, -1] : side === 'bottom' ? [0, 1] : side === 'left' ? [-1, 0] : [1, 0];
+  const normal = turn([centre[0] + dx, centre[1] + dy], centre, rotationOf(object));
+  const anchor = anchorPoint(object, side);
+  return [anchor[0] + (normal[0] - centre[0]) * offset, anchor[1] + (normal[1] - centre[1]) * offset];
+}
+
+/** Whether an object shows connection dots at `zoom`: a node at least 40 pixels on screen. */
+function showsDots(object: BoardObject | undefined, zoom: number): object is BoardNode {
+  return isNode(object) && Math.min(object.width, object.height) * zoom >= DOT_MIN_SIZE;
+}
+
+/** The four connection dots of an object, in the overlay layer. */
+const ConnectionDots = memo(function ConnectionDots({ object, zoom, coarse, labels }: Readonly<{ object: BoardNode; zoom: number; coarse: boolean; labels: WhiteboardEditorLabels }>) {
+  return (
+    <g className="rely-board-dots">
+      {BOARD_SIDES.map((side) => {
+        const [x, y] = dotPoint(object, side, DOT_OFFSET / zoom);
+        return (
+          <g key={side}>
+            {coarse && <circle data-dot={side} data-dot-object={object.id} className="rely-board-hit-target" cx={x} cy={y} r={10 / zoom} fill="transparent" />}
+            <circle data-dot={side} data-dot-object={object.id} className="rely-board-dot" cx={x} cy={y} r={DOT_RADIUS / zoom} fill="#FFFFFF" stroke={SELECTION_COLOR} strokeWidth={1.5 / zoom}>
+              <title>{labels.connectionDot(labels.sides[side])}</title>
+            </circle>
+          </g>
+        );
+      })}
+    </g>
+  );
+});
 
 function newShared(initial: WhiteboardEditorProps['board']): SharedBoard {
   const shared = new SharedBoard(new Y.Doc());
@@ -340,6 +497,31 @@ const HoverOutline = memo(function HoverOutline({
   );
 });
 
+/** The dots of the object the pointer rested on, in a layer of its own like the hover outline. */
+const DwellDots = memo(function DwellDots({
+  dwell,
+  byId,
+  zoom,
+  coarse,
+  labels,
+  selection,
+}: Readonly<{ dwell: HoverState; byId: ReadonlyMap<string, BoardObject>; zoom: number; coarse: boolean; labels: WhiteboardEditorLabels; selection: readonly string[] }>) {
+  const id = useSyncExternalStore(dwell.subscribe, dwell.get, dwell.get);
+  const object = id ? byId.get(id) : undefined;
+  if (!showsDots(object, zoom) || selection.includes(object.id)) return null;
+  return <ConnectionDots object={object} zoom={zoom} coarse={coarse} labels={labels} />;
+});
+
+/** A small padlock, open or shut, for the tool lock. */
+function LockIcon({ shut }: Readonly<{ shut: boolean }>) {
+  return (
+    <svg viewBox="0 0 16 16" width={16} height={16} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <rect x={3} y={7} width={10} height={7} rx={1.5} />
+      <path d={shut ? 'M5 7 V5 a3 3 0 0 1 6 0 V7' : 'M5 7 V5 a3 3 0 0 1 5.8 -1'} />
+    </svg>
+  );
+}
+
 /** Whether the main pointer is a finger: handles then get a larger invisible target. */
 function coarsePointer(): boolean {
   try {
@@ -395,6 +577,22 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const [shownText, setShownText] = useState<string | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const [connectorStyle, setConnectorStyle] = useState<ConnectorStyle>(DEFAULT_CONNECTOR_STYLE);
+  // The tool lock (Q): a creation tool stays on after each object.
+  const [locked, setLocked] = useState(false);
+  const [shapeMenu, setShapeMenu] = useState(false);
+  // The quick insert palette: where it inserts, and whether it shows the emoji.
+  const [palette, setPalette] = useState<{ at: BoardPoint; emoji: boolean } | null>(null);
+  const [recentInserts, setRecentInserts] = useState<string[]>([]);
+  const [dropping, setDropping] = useState(false);
+  // Where the pointer last was over the board: pastes and the palette insert there.
+  const lastPointer = useRef<BoardPoint | null>(null);
+  // Where an image chosen from the palette goes once its file is picked.
+  const pendingImageAt = useRef<BoardPoint | null>(null);
+  // The object whose connection dots show after the pointer rested on it, and the timer for it.
+  const dwell = useRef(new HoverState()).current;
+  const dwellTimer = useRef<{ id: string; timeout: ReturnType<typeof setTimeout> } | null>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const singleKeys = props.singleKeyShortcuts !== false;
   // A text object being typed that holds nothing yet: it reaches the board with its first character.
   const [draft, setDraft] = useState<BoardObject | null>(null);
   // The height a text object was dragged to: its box grows with the text but never below it.
@@ -550,12 +748,17 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
 
   /** Add objects, refusing past the limit; selects them. */
   const add = useCallback(
-    (added: BoardObject[], select = true): boolean => {
+    (added: BoardObject[], select = true, alongside?: () => void): boolean => {
       if (objects.length + added.length > MAX_OBJECTS) {
         setNotice(labels.objectLimit);
         return false;
       }
-      shared.addObjects(added);
+      // One step of the undo and one change for the peers, whatever goes with the objects.
+      shared.stopCapturing();
+      shared.transact(() => {
+        shared.addObjects(added);
+        alongside?.();
+      });
       shared.stopCapturing();
       if (select) setSelection(added.map((object) => object.id));
       return true;
@@ -730,29 +933,72 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     add([connector]);
   }, [add, byId, canEdit, newConnector, selected]);
 
-  const insertImage = useCallback(
-    async (bytes: Uint8Array, at?: BoardPoint) => {
-      if (!canEdit) return;
-      try {
-        const image = await prepareBoardImage(bytes);
-        const total = shared.mediaFiles().reduce((sum, item) => sum + item.bytes.length, 0);
-        if (shared.mediaFiles().length >= 100 || total + image.bytes.length > 20 * 1024 * 1024) {
-          setNotice(labels.imageLimit);
-          return;
-        }
-        const scale = Math.min(1, 400 / Math.max(image.width, image.height));
-        const width = Math.max(1, Math.round(image.width * scale));
-        const height = Math.max(1, Math.round(image.height * scale));
-        const centre = at ?? [camera.x + size.width / 2 / camera.zoom, camera.y + size.height / 2 / camera.zoom];
-        shared.addMedia(image.path, image.bytes);
-        add([{ id: newObjectId(), type: 'image', x: Math.round(centre[0] - width / 2), y: Math.round(centre[1] - height / 2), width, height, media: image.path, altText: '' }]);
-      } catch (error) {
-        const reason = error instanceof BoardImageError ? error.reason : 'unreadable';
-        setNotice(reason === 'svg' ? labels.svgRefused : reason === 'type' ? labels.imageTypeRefused : reason === 'tooLarge' ? labels.imageLimit : labels.imageUnreadable);
+  /** The board point in the middle of the view. */
+  const viewportCentre = (): BoardPoint => [camera.x + size.width / 2 / camera.zoom, camera.y + size.height / 2 / camera.zoom];
+
+  /** Where something of `width` by `height` goes without a point: right of the selection, else the middle of the view. */
+  const besideSelection = (width: number, height: number): BoardPoint => {
+    const extent = selectionExtent(selection);
+    if (extent) return [Math.round(extent.x + extent.width + 40 + width / 2), Math.round(extent.y + height / 2)];
+    return viewportCentre();
+  };
+
+  /** Where the palette and the keyboard insert: the pointer, else next to the selection, else the middle of the view. */
+  const insertionPoint = (): BoardPoint => lastPointer.current ?? besideSelection(200, 200);
+
+  /** An object joins the frame its centre falls in. */
+  const framed = <T extends BoardObject>(object: T): T => {
+    const bounds = boundsOf(object);
+    const frame = bounds ? frameAt(objects, centreOf(bounds)) : null;
+    return frame ? { ...object, frameId: frame.id } : object;
+  };
+
+  const insertImage = async (bytes: Uint8Array, at?: BoardPoint, altText = '', select = true): Promise<WhiteboardInsertResult> => {
+    if (!canEdit) return { ok: false, reason: 'readOnly' };
+    try {
+      const image = await prepareBoardImage(bytes);
+      const total = shared.mediaFiles().reduce((sum, item) => sum + item.bytes.length, 0);
+      if (shared.mediaFiles().length >= 100 || total + image.bytes.length > 20 * 1024 * 1024) {
+        setNotice(labels.imageLimit);
+        return { ok: false, reason: 'imageLimit' };
       }
-    },
-    [add, camera, canEdit, labels, shared, size],
-  );
+      const scale = Math.min(1, 400 / Math.max(image.width, image.height));
+      const width = Math.max(1, Math.round(image.width * scale));
+      const height = Math.max(1, Math.round(image.height * scale));
+      const centre = at ?? besideSelection(width, height);
+      const object = framed<BoardObject>({ id: newObjectId(), type: 'image', x: Math.round(centre[0] - width / 2), y: Math.round(centre[1] - height / 2), width, height, media: image.path, altText: altText.slice(0, 500) });
+      // The bytes and the object travel in one change: a peer never sees an image without its bytes.
+      if (!add([object], select, () => shared.addMedia(image.path, image.bytes))) return { ok: false, reason: 'objectLimit' };
+      return { ok: true, ids: [object.id] };
+    } catch (error) {
+      const reason = error instanceof BoardImageError ? error.reason : 'unreadable';
+      setNotice(reason === 'svg' ? labels.svgRefused : reason === 'type' ? labels.imageTypeRefused : reason === 'tooLarge' ? labels.imageLimit : labels.imageUnreadable);
+      return { ok: false, reason: reason === 'svg' ? 'svg' : reason === 'type' ? 'imageType' : reason === 'tooLarge' ? 'imageLimit' : 'unreadable' };
+    }
+  };
+
+  /** Objects from the host, with new ids, the middle of their box at `at`, as one step. */
+  const insertObjects = (input: readonly BoardObject[], options: WhiteboardInsertOptions = {}): WhiteboardInsertResult => {
+    if (!canEdit) return { ok: false, reason: 'readOnly' };
+    let clean: BoardObject[];
+    try {
+      clean = normaliseBoard({ formatVersion: '1.0', objects: [...input] }).board.objects ?? [];
+    } catch {
+      return { ok: false, reason: 'invalid' };
+    }
+    if (clean.length === 0) return { ok: false, reason: 'invalid' };
+    const box = unionOf(clean.map(extentOf).filter((extent): extent is BoardBounds => extent !== null));
+    const at = options.at ?? besideSelection(box?.width ?? 0, box?.height ?? 0);
+    const offset: BoardPoint = box ? [Math.round(at[0] - box.x - box.width / 2), Math.round(at[1] - box.y - box.height / 2)] : [0, 0];
+    const placed = copiesOf(clean, offset).map((object) => {
+      if (object.frameId) return object;
+      const { frameId: _none, ...rest } = object;
+      return rest as BoardObject;
+    });
+    const loose = placed.filter((object) => !object.frameId && object.type !== 'frame' && object.type !== 'connector').map((object) => object.id);
+    if (!add(placed, options.select !== false, () => settleFrames(loose, new Set()))) return { ok: false, reason: 'objectLimit' };
+    return { ok: true, ids: placed.map((object) => object.id) };
+  };
 
   const setPresence = useCallback(
     (patch: Partial<BoardPresence>) => {
@@ -778,20 +1024,100 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const lineSlack = CONNECTOR_HIT_REACH / camera.zoom;
   const frameReach = FRAME_EDGE_REACH / camera.zoom;
 
+  const resetDwell = () => {
+    if (dwellTimer.current) clearTimeout(dwellTimer.current.timeout);
+    dwellTimer.current = null;
+    dwell.set(null);
+  };
+  useEffect(() => () => {
+    if (dwellTimer.current) clearTimeout(dwellTimer.current.timeout);
+  }, []);
+
+  /**
+   * The connection dots of an unselected object show after the pointer rests on it for 400 ms, and
+   * stay while the pointer is on them; a press is needed to make anything.
+   */
+  const updateDwell = (hit: BoardObject | null, point: BoardPoint) => {
+    if (hit && showsDots(hit, camera.zoom) && !selection.includes(hit.id)) {
+      if (dwell.get() === hit.id || dwellTimer.current?.id === hit.id) return;
+      resetDwell();
+      const id = hit.id;
+      dwellTimer.current = {
+        id,
+        timeout: setTimeout(() => {
+          dwellTimer.current = null;
+          dwell.set(id);
+        }, DOT_DWELL_MS),
+      };
+      return;
+    }
+    const shown = dwell.get();
+    const object = shown ? byId.get(shown) : undefined;
+    const extent = object ? extentOf(object) : null;
+    const reach = (DOT_OFFSET + SNAP_REACH) / camera.zoom;
+    const near = !hit && extent && point[0] >= extent.x - reach && point[0] <= extent.x + extent.width + reach && point[1] >= extent.y - reach && point[1] <= extent.y + extent.height + reach;
+    if (!near) resetDwell();
+  };
+
   /** The outline under the pointer and the cursor that tells what a press there does. */
   const updateHover = (point: BoardPoint | null) => {
     const svg = svgRef.current;
     if (!point || tool !== 'select' || spaceDown || editing) {
       hover.set(null);
+      resetDwell();
       if (svg) svg.style.cursor = '';
       return;
     }
-    const hit = objectAt(objects, point, slack, lineSlack);
+    const hit = objectAt(objects, point, slack, lineSlack, frameReach);
     hover.set(hit?.id ?? null);
+    if (canEdit) updateDwell(hit, point);
     if (svg) svg.style.cursor = !hit ? '' : selection.includes(hit.id) && canEdit ? 'move' : hit.type === 'connector' ? 'pointer' : '';
   };
 
+  /**
+   * What a connector end at `point` binds to, the same for the preview and the drop: nothing with
+   * Ctrl (or Cmd) held; else the target's side when within 12 pixels of it, the nearest side with
+   * Alt held, otherwise its centre (the line then leaves where it crosses the outline). A frame,
+   * taken by its edge, binds by its nearest side.
+   */
+  const resolveEnd = (point: BoardPoint, keys: EndKeys, except: ReadonlySet<string>): { end: BoardEndpoint; target: Exclude<BoardObject, BoardConnector> | null } => {
+    const free = { end: { point: [Math.round(point[0]), Math.round(point[1])] as BoardPoint }, target: null };
+    if (keys.free) return free;
+    const target = connectTargetAt(objects, point, slack, frameReach, except);
+    if (!target) return free;
+    if (target.type === 'frame') return { end: { objectId: target.id, anchor: anchorOf(target, point) }, target };
+    const reach = SNAP_REACH / camera.zoom;
+    const snapped = BOARD_SIDES.find((side) => {
+      const at = anchorPoint(target, side);
+      return Math.hypot(at[0] - point[0], at[1] - point[1]) <= reach;
+    });
+    const anchor: BoardAnchor = snapped ?? (keys.side ? anchorOf(target, point) : 'center');
+    return { end: { objectId: target.id, anchor }, target };
+  };
+
+  /** The connector a connector drag would make now, routed as it will be, and what its end binds to. */
+  const tentative = (current: Extract<Drag, { kind: 'connector' }>): { connector: BoardConnector; target: Exclude<BoardObject, BoardConnector> | null } => {
+    const except = new Set('objectId' in current.from ? [current.from.objectId] : []);
+    const { end, target } = resolveEnd(current.current, current.keys, except);
+    const connector = newConnector(current.from, end);
+    connector.points = routed(connector, byId);
+    if (connector.points.length === 0) connector.points = [current.start, current.current];
+    return { connector, target };
+  };
+
+  /** A connector dragged out of the dot on `side` of `source`. */
+  const dotConnector = (source: BoardNode, side: BoardSide, current: BoardPoint, keys: EndKeys): Extract<Drag, { kind: 'connector' }> => ({
+    kind: 'connector',
+    start: anchorPoint(source, side),
+    from: { objectId: source.id, anchor: side },
+    current,
+    armed: false,
+    keys,
+    dot: true,
+  });
+
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    setShapeMenu(false);
     if (event.button === 2) {
       // A right click lets go of a connector waiting for its second click.
       if (dragRef.current?.kind === 'connector') setDrag(null);
@@ -811,15 +1137,19 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       return;
     }
     const point = toBoard(event.clientX, event.clientY);
+    lastPointer.current = point;
     const target = event.target as Element;
     const handle = target.getAttribute?.('data-handle');
     const endpoint = target.getAttribute?.('data-endpoint');
+    const dot = target.getAttribute?.('data-dot') as BoardSide | null;
+    const dotSource = dot ? byId.get(target.getAttribute('data-dot-object') ?? '') : undefined;
     if (editing) setEditing(null);
     hover.set(null);
+    if (!dot) resetDwell();
     const waiting = dragRef.current;
     if (waiting?.kind === 'connector' && waiting.armed) {
       // The second click of a connector: it ends where the button comes up.
-      setDrag({ ...waiting, current: point });
+      setDrag({ ...waiting, current: point, keys: keysOf(event) });
       return;
     }
 
@@ -846,6 +1176,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       if (!hit) setDrag({ kind: 'pan', start: [event.clientX, event.clientY], camera });
       return;
     }
+    if (dot && isNode(dotSource)) {
+      setDrag({ kind: 'dot', fromId: dotSource.id, side: dot, start: point });
+      return;
+    }
     if (handle === 'rotate' && selected.length === 1) {
       setDrag({ kind: 'rotate', id: selected[0]!.id, original: selected[0]! });
       return;
@@ -855,7 +1189,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       return;
     }
     if (endpoint && selected.length === 1 && selected[0]!.type === 'connector') {
-      setDrag({ kind: 'endpoint', id: selected[0]!.id, end: endpoint as 'from' | 'to', current: point });
+      setDrag({ kind: 'endpoint', id: selected[0]!.id, end: endpoint as 'from' | 'to', current: point, keys: keysOf(event) });
       return;
     }
     switch (tool) {
@@ -866,8 +1200,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         setDrag({ kind: 'create', tool, start: point, current: point });
         return;
       case 'connector': {
-        const hit = connectTargetAt(objects, point, slack, frameReach);
-        setDrag({ kind: 'connector', start: point, fromId: hit?.id ?? null, current: point, armed: false });
+        // A press on an object's body starts from its centre, near a side from that side.
+        const keys = keysOf(event);
+        const { end } = resolveEnd(point, keys, new Set());
+        setDrag({ kind: 'connector', start: point, from: end, current: point, armed: false, keys });
         return;
       }
       case 'pen':
@@ -880,7 +1216,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       default:
         break;
     }
-    const hit = objectAt(objects, point, slack, lineSlack);
+    // Empty space inside a frame is empty space: a marquee starts there.
+    const hit = objectAt(objects, point, slack, lineSlack, frameReach);
     if (!hit) {
       if (!event.shiftKey) setSelection([]);
       setDrag({ kind: 'marquee', start: point, current: point, additive: event.shiftKey });
@@ -903,7 +1240,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   };
 
   const frame = useRef<number | null>(null);
-  const pending = useRef<{ clientX: number; clientY: number } | null>(null);
+  const pending = useRef<{ clientX: number; clientY: number; keys: EndKeys } | null>(null);
 
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, [event.clientX, event.clientY]);
@@ -921,19 +1258,20 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       setCamera({ zoom, x: bx - cx / zoom, y: by - cy / zoom });
       return;
     }
-    pending.current = { clientX: event.clientX, clientY: event.clientY };
+    pending.current = { clientX: event.clientX, clientY: event.clientY, keys: keysOf(event) };
     if (frame.current !== null) return;
     const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (callback: () => void) => setTimeout(callback, 0) as unknown as number;
     frame.current = schedule(() => {
       frame.current = null;
       const latest = pending.current;
       pending.current = null;
-      if (latest) handleMove(latest.clientX, latest.clientY);
+      if (latest) handleMove(latest.clientX, latest.clientY, latest.keys);
     });
   };
 
-  const handleMove = (clientX: number, clientY: number) => {
+  const handleMove = (clientX: number, clientY: number, keys: EndKeys) => {
     const point = toBoard(clientX, clientY);
+    lastPointer.current = point;
     setPresence({ pointer: point });
     const drag = dragRef.current;
     if (!drag) {
@@ -956,10 +1294,20 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       }
       case 'marquee':
       case 'create':
-      case 'connector':
-      case 'endpoint':
         setDrag({ ...drag, current: point });
         return;
+      case 'connector':
+      case 'endpoint':
+        // The preview follows at most once a frame: moves are applied on the next animation frame.
+        setDrag({ ...drag, current: point, keys });
+        return;
+      case 'dot': {
+        // Six pixels of movement turn a press on a dot into a connector.
+        if (Math.hypot(point[0] - drag.start[0], point[1] - drag.start[1]) * camera.zoom < CLICK_DISTANCE) return;
+        const source = byId.get(drag.fromId);
+        setDrag(isNode(source) ? dotConnector(source, drag.side, point, keys) : null);
+        return;
+      }
       case 'ink':
         setDrag({ kind: 'ink', points: [...drag.points, point] });
         return;
@@ -1014,6 +1362,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     const current = dragRef.current;
     setDrag(null);
     if (!current) return;
+    const keys = keysOf(event);
     // The last move may still wait for its frame: it is applied before the drop.
     pending.current = null;
     let moved = false;
@@ -1028,10 +1377,19 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       current.points.push(point);
     }
     switch (current.kind) {
-      case 'move':
-        if (moved) settleFrames(current.originals.keys(), new Set([...current.originals.values()].filter((object) => object.frameId && current.originals.has(object.frameId)).map((object) => object.id)));
+      case 'move': {
+        if (moved) {
+          const carried = new Set([...current.originals.values()].filter((object) => object.frameId && current.originals.has(object.frameId)).map((object) => object.id));
+          settleFrames(current.originals.keys(), carried);
+          // A frame dropped over objects takes them in.
+          for (const id of current.originals.keys()) {
+            const frame = shared.object(id);
+            if (frame?.type === 'frame') settleInto(frame, carried);
+          }
+        }
         shared.stopCapturing();
         return;
+      }
       case 'marquee': {
         const box = { x: Math.min(current.start[0], point[0]), y: Math.min(current.start[1], point[1]), width: Math.abs(point[0] - current.start[0]), height: Math.abs(point[1] - current.start[1]) };
         if (box.width < 2 && box.height < 2) return;
@@ -1040,25 +1398,29 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         return;
       }
       case 'create':
-        create(current.tool, current.start, point);
+        create(current.tool, current.start, point, { viaTool: true });
         return;
+      case 'dot': {
+        // A click on a dot adds the next object on that side: a note alone, anything else connected.
+        const source = byId.get(current.fromId);
+        resetDwell();
+        if (isNode(source)) quickCreate(source, DIRECTION_OF[current.side], { edit: true, connect: source.type !== 'note' });
+        return;
+      }
       case 'connector': {
         const click = Math.hypot(point[0] - current.start[0], point[1] - current.start[1]) < CLICK_DISTANCE;
         // A click arms the connector: a line follows the pointer to the next click.
-        if (click && !current.armed) setDrag({ ...current, current: point, armed: true });
-        else if (!click) finishConnector(current.start, current.fromId, point);
+        if (current.dot) {
+          resetDwell();
+          finishConnector({ ...current, current: point, keys });
+        } else if (click && !current.armed) setDrag({ ...current, current: point, armed: true });
+        else if (!click) finishConnector({ ...current, current: point, keys });
         return;
       }
       case 'endpoint': {
-        const connector = byId.get(current.id) as BoardConnector | undefined;
-        if (!connector) return;
-        // The end never lands on the object the other end is bound to: no loop onto itself.
-        const other = current.end === 'from' ? connector.to : connector.from;
-        const except = new Set([current.id, ...('objectId' in other ? [other.objectId] : [])]);
-        const hit = connectTargetAt(objects, point, slack, frameReach, except);
-        const end = hit ? { objectId: hit.id, anchor: anchorOf(hit, point) } : { point: [Math.round(point[0]), Math.round(point[1])] as BoardPoint };
-        const next = { ...connector, [current.end]: end } as BoardConnector;
-        shared.updateObject(current.id, { [current.end]: end, points: routed(next, byId) });
+        const next = movedEnd({ ...current, current: point, keys });
+        if (!next) return;
+        shared.updateObject(current.id, { [current.end]: next[current.end], points: next.points });
         shared.stopCapturing();
         return;
       }
@@ -1066,16 +1428,26 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         finishInk(current.points);
         return;
       case 'resize':
-      case 'rotate':
+      case 'rotate': {
         settleFrames([current.id], new Set());
+        // A frame resized over objects takes them in, and lets go of those left outside.
+        const frame = shared.object(current.id);
+        if (frame?.type === 'frame') settleInto(frame, new Set());
         shared.stopCapturing();
         return;
+      }
       default:
         shared.stopCapturing();
     }
   };
 
-  const create = (kind: 'note' | 'shape' | 'text' | 'frame', start: BoardPoint, end: BoardPoint) => {
+  /**
+   * A note, shape, text or frame from `start` to `end` (centred on `start` at its default size for
+   * a click). Made with a tool, the tool goes back to select and the text editor opens, unless the
+   * tool is locked; made from a menu or the palette, the editor always opens.
+   */
+  const create = (kind: 'note' | 'shape' | 'text' | 'frame', start: BoardPoint, end: BoardPoint, options: { geometry?: BoardShapeGeometry; viaTool?: boolean } = {}) => {
+    const keep = Boolean(options.viaTool && locked);
     const dragged = Math.abs(end[0] - start[0]) > 8 && Math.abs(end[1] - start[1]) > 8;
     const sizes = { note: [200, 200], shape: [160, 100], text: [240, 30], frame: [600, 400] } as const;
     const [defaultWidth, defaultHeight] = sizes[kind];
@@ -1085,7 +1457,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     const base = { id: newObjectId(), x: Math.round(box.x), y: Math.round(box.y), width: Math.round(Math.max(8, box.width)), height: Math.round(Math.max(8, box.height)) };
     let object: BoardObject;
     if (kind === 'note') object = { ...base, type: 'note', color: 'yellow', text: '', fontSize: 24, textAlign: 'center' };
-    else if (kind === 'shape') object = { ...base, type: 'shape', geometry, fill: 'none', stroke: { color: 'black', width: 2, style: 'solid' }, text: '', fontSize: 24 };
+    else if (kind === 'shape') object = { ...base, type: 'shape', geometry: options.geometry ?? geometry, fill: SHAPE_FILL, stroke: { color: 'black', width: 2, style: 'solid' }, text: '', fontSize: 24 };
     else if (kind === 'text') object = { ...base, type: 'text', text: '', fontFamily: 'sans', fontSize: 24, color: 'black', height: dragged ? base.height : Math.round(24 * 1.25) };
     else object = { ...base, type: 'frame', title: '', fill: 'none' };
     if (kind !== 'frame') {
@@ -1097,27 +1469,111 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       if (dragged) minHeights.current.set(object.id, object.height);
       setDraft(object);
       setSelection([]);
-      setTool('select');
+      if (options.viaTool && !keep) setTool('select');
       setEditing(object.id);
       return;
     }
-    if (!add([object])) return;
-    setTool('select');
-    if (kind !== 'frame') setEditing(object.id);
+    // A frame drawn around objects takes them in, in the same step.
+    if (!add([object], true, kind === 'frame' ? () => settleInto(object as BoardFrame, new Set()) : undefined)) return;
+    if (options.viaTool && !keep) setTool('select');
+    if (kind !== 'frame' && !keep) setEditing(object.id);
   };
 
-  /** A connector from `start` to `end`; the connector tool stays on for the next one. */
-  const finishConnector = (start: BoardPoint, fromId: string | null, end: BoardPoint) => {
-    if (Math.hypot(end[0] - start[0], end[1] - start[1]) < CLICK_DISTANCE) return;
-    const from = fromId ? byId.get(fromId) : undefined;
-    const target = connectTargetAt(objects, end, slack, frameReach, new Set(from ? [from.id] : []));
-    const connector = newConnector(
-      from ? { objectId: from.id, anchor: anchorOf(from, start) } : { point: [Math.round(start[0]), Math.round(start[1])] },
-      target ? { objectId: target.id, anchor: anchorOf(target, end) } : { point: [Math.round(end[0]), Math.round(end[1])] },
-    );
-    connector.points = routed(connector, byId);
-    if (connector.points.length === 0) connector.points = [start, end];
-    add([connector]);
+  /**
+   * Objects whose centre lies in `frame` or that belong to it settle into the frontmost frame at
+   * their centre: a frame drawn, resized or dropped around objects takes them in.
+   */
+  const settleInto = (frame: BoardFrame, carried: ReadonlySet<string>) => {
+    const inside = (point: BoardPoint) => point[0] >= frame.x && point[0] <= frame.x + frame.width && point[1] >= frame.y && point[1] <= frame.y + frame.height;
+    const ids = (shared.read().objects ?? [])
+      .filter((object) => object.type !== 'frame' && object.type !== 'connector' && (object.frameId === frame.id || inside(centreOf(boundsOf(object)!))))
+      .map((object) => object.id);
+    settleFrames(ids, carried);
+  };
+
+  /**
+   * The connector a drag ends with: on an object, bound; on empty space, a free end, or from a
+   * connection dot a copy of its object there, connected. The connector tool stays on, and a
+   * drag from a dot leaves the tool as it was.
+   */
+  const finishConnector = (current: Extract<Drag, { kind: 'connector' }>) => {
+    if (Math.hypot(current.current[0] - current.start[0], current.current[1] - current.start[1]) < CLICK_DISTANCE) return;
+    const { connector, target } = tentative(current);
+    if (current.dot && !target && !current.keys.free && 'objectId' in current.from) {
+      const source = byId.get(current.from.objectId);
+      if (isNode(source)) {
+        quickCreate(source, DIRECTION_OF[current.from.anchor as BoardSide] ?? 'right', { edit: true, connect: true, at: current.current, fromSide: current.from.anchor as BoardSide });
+        return;
+      }
+    }
+    if (!add([connector], !current.dot)) return;
+    // From a dot the object reached is selected, so its own dots carry the diagram on.
+    if (current.dot) setSelection([target?.id ?? connector.id]);
+  };
+
+  /** The connector an endpoint drag makes: the end resolved as for a new connector, routed again. */
+  const movedEnd = (current: Extract<Drag, { kind: 'endpoint' }>): BoardConnector | null => {
+    const connector = byId.get(current.id) as BoardConnector | undefined;
+    if (!connector) return null;
+    // The end never lands on the object the other end is bound to: no loop onto itself.
+    const other = current.end === 'from' ? connector.to : connector.from;
+    const except = new Set([current.id, ...('objectId' in other ? [other.objectId] : [])]);
+    const { end } = resolveEnd(current.current, current.keys, except);
+    const next = { ...connector, [current.end]: end } as BoardConnector;
+    return { ...next, points: routed(next, byId) };
+  };
+
+  /**
+   * Quick create: a blank copy of `source` in `direction` (or centred on `at`), joined to it by an
+   * elbow arrow in the source's outline colour when `connect`, added with the arrow as one step and
+   * selected; its text editor opens when `edit`.
+   */
+  const quickCreate = (source: BoardNode, direction: BoardDirection, options: { edit: boolean; connect: boolean; at?: BoardPoint; fromSide?: BoardSide }) => {
+    if (!canEdit) return;
+    let clone: BoardNode = placeConnectedClone(objects, source, direction);
+    if (options.at) clone = { ...clone, x: Math.round(options.at[0] - clone.width / 2), y: Math.round(options.at[1] - clone.height / 2) };
+    clone = framed(clone);
+    const added: BoardObject[] = [clone];
+    if (options.connect) {
+      const fromSide = options.fromSide ?? SIDE_OF[direction];
+      const toSide = options.at ? anchorOf(clone, anchorPoint(source, fromSide)) : OPPOSITE_SIDE[SIDE_OF[direction]];
+      const color = source.type === 'shape' ? source.stroke?.color : undefined;
+      const connector: BoardConnector = {
+        id: newObjectId(),
+        type: 'connector',
+        from: { objectId: source.id, anchor: fromSide },
+        to: { objectId: clone.id, anchor: toSide },
+        route: 'elbow',
+        endMarker: 'arrow',
+        ...(color ? { stroke: { color } } : {}),
+      };
+      connector.points = routed(connector, new Map([...byId, [clone.id, clone]]));
+      added.push(connector);
+    }
+    if (!add(added, false)) return;
+    setSelection([clone.id]);
+    bringIntoView(clone);
+    if (options.edit && holdsText(clone)) setEditing(clone.id);
+  };
+
+  /** A shape of `geometry` centred on `at`, or beside the selection; remembered as the last geometry. */
+  const insertShape = (chosen: BoardShapeGeometry, at?: BoardPoint) => {
+    setGeometry(chosen);
+    const centre = at ?? besideSelection(160, 100);
+    create('shape', centre, centre, { geometry: chosen });
+  };
+
+  const insertNote = (color: BoardPaletteColor, at: BoardPoint) => {
+    const note = framed(newNote(at, color));
+    if (add([note])) setEditing(note.id);
+  };
+
+  /** The next note while typing in one (Tab): to its right, of its colour and size, being typed in. */
+  const nextNote = (note: BoardNote) => {
+    const next = framed<BoardNote>({ ...newNote([0, 0], note.color ?? 'yellow'), x: note.x + note.width + 20, y: note.y, width: note.width, height: note.height, fontSize: note.fontSize ?? 24, textAlign: note.textAlign ?? 'center' });
+    if (!add([next])) return;
+    setEditing(next.id);
+    bringIntoView(next);
   };
 
   const finishInk = (points: BoardPoint[]) => {
@@ -1142,7 +1598,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const onDoubleClick = (event: ReactMouseEvent<SVGSVGElement>) => {
     if (!canEdit) return;
     const point = toBoard(event.clientX, event.clientY);
-    const hit = objectAt(objects, point, slack, lineSlack);
+    // Inside a frame away from its edge nothing is hit: the note joins the frame.
+    const hit = objectAt(objects, point, slack, lineSlack, frameReach);
     if (!hit) {
       const note = newNote(point);
       const frame = frameAt(objects, point);
@@ -1243,8 +1700,16 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
-    const command = event.ctrlKey || event.metaKey;
+    // AltGr arrives as Ctrl and Alt: the character it types is no command.
+    const command = (event.ctrlKey || event.metaKey) && !event.getModifierState?.('AltGraph');
     const key = event.key;
+    const held = dragRef.current;
+    if ((key === 'Control' || key === 'Meta' || key === 'Alt') && (held?.kind === 'connector' || held?.kind === 'endpoint')) {
+      // Ctrl and Alt change a connector end being drawn even when the pointer stands still.
+      event.preventDefault();
+      setDrag({ ...held, keys: keysOf(event) });
+      return;
+    }
     if (key === ' ') {
       setSpaceDown(true);
       event.preventDefault();
@@ -1272,7 +1737,30 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       setSelection(objects.map((object) => object.id));
       return;
     }
+    if (command && (key === '/' || event.code === 'Slash')) {
+      event.preventDefault();
+      openPalette();
+      return;
+    }
+    const direction = arrowDirection(key);
+    const only = selected.length === 1 ? selected[0] : undefined;
+    if (command && direction) {
+      // Ctrl+Arrow: the next object in that direction, connected; pressed again, a chain.
+      event.preventDefault();
+      if (canEdit && isNode(only)) quickCreate(only, direction, { edit: false, connect: true });
+      return;
+    }
     if (command) return;
+    if (event.altKey && direction) {
+      // Alt+Arrow walks along the connectors; never the browser's history.
+      event.preventDefault();
+      const next = only ? neighbourInDirection(objects, only, direction) : null;
+      if (next) {
+        setSelection([next.id]);
+        bringIntoView(next);
+      }
+      return;
+    }
     if (key === 'Tab') {
       if (order.length === 0) return;
       event.preventDefault();
@@ -1283,9 +1771,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       if (object) bringIntoView(object);
       return;
     }
-    if (key === 'Escape' && dragRef.current?.kind === 'connector') {
+    if (key === 'Escape' && (held?.kind === 'connector' || held?.kind === 'dot' || held?.kind === 'endpoint')) {
       // Esc drops the connector being drawn and keeps the tool for the next one.
       setDrag(null);
+      resetDwell();
       return;
     }
     if (key === 'Escape') {
@@ -1293,6 +1782,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       setSelection([]);
       setShortcuts(false);
       setFrameDelete(null);
+      setShapeMenu(false);
+      setLocked(false);
       setTool('select');
       return;
     }
@@ -1314,6 +1805,20 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       moveBy(moveSet(selection), dx, dy);
       return;
     }
+    if (event.shiftKey && (event.code === 'Digit1' || event.code === 'Digit2')) {
+      if (event.code === 'Digit1') fitView();
+      else zoomToSelection();
+      return;
+    }
+    if (canEdit && holdsText(only) && key.length === 1 && key !== ' ' && !event.altKey) {
+      // Typing on a selected note, shape or text starts editing it: the character replaces its text.
+      event.preventDefault();
+      shared.stopCapturing();
+      writeText(only, key);
+      setEditing(only.id);
+      return;
+    }
+    if (!singleKeys) return;
     if (key === '?') {
       setShortcuts(true);
       return;
@@ -1326,32 +1831,60 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       zoomAt(nextZoom(camera.zoom, -1));
       return;
     }
-    if (key === '!' || (event.shiftKey && event.code === 'Digit1')) {
+    if (key === '!') {
       fitView();
       return;
     }
-    if (key === '@' || (event.shiftKey && event.code === 'Digit2')) {
+    if (key === '@') {
       zoomToSelection();
       return;
     }
-    if (key.toLowerCase() === 'c' && tool === 'connector' && canEdit) {
+    const lower = key.toLowerCase();
+    if (lower === 'c' && tool === 'connector' && canEdit) {
       // C again goes through the routes of the next connectors.
       setConnectorStyle((style) => ({ ...style, route: ROUTES[(ROUTES.indexOf(style.route) + 1) % ROUTES.length]! }));
       return;
     }
-    if (key.toLowerCase() === 'l') {
+    if (lower === 'l') {
       connectSelected();
       return;
     }
-    const chosen = TOOL_KEYS[key.toLowerCase()];
+    if (lower === 'q' && canEdit) {
+      setLocked((value) => !value);
+      return;
+    }
+    const shapeKey = GEOMETRY_KEYS[lower];
+    if (shapeKey && canEdit) {
+      setGeometry(shapeKey);
+      setTool('shape');
+      return;
+    }
+    const chosen = TOOL_KEYS[lower];
     if (chosen && (canEdit || chosen === 'select' || chosen === 'hand')) {
       if (chosen === 'image') fileRef.current?.click();
       else setTool(chosen);
     }
   };
 
+  /** The quick insert palette, inserting at the pointer, beside the selection or in the middle of the view. */
+  const openPalette = (emoji = false) => {
+    if (!canEdit) return;
+    setShapeMenu(false);
+    setPalette({ at: insertionPoint(), emoji });
+  };
+
+  const closePalette = () => {
+    setPalette(null);
+    rootRef.current?.focus({ preventScroll: true });
+  };
+
   const onKeyUp = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === ' ') setSpaceDown(false);
+    const held = dragRef.current;
+    if ((event.key === 'Control' || event.key === 'Meta' || event.key === 'Alt') && (held?.kind === 'connector' || held?.kind === 'endpoint')) {
+      event.preventDefault();
+      setDrag({ ...held, keys: keysOf(event) });
+    }
   };
 
   const clipboardOf = (chosen: BoardObject[]): BoardClipboard => {
@@ -1382,8 +1915,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const onPaste = (event: ReactClipboardEvent<HTMLDivElement>) => {
     if (editing || !canEdit) return;
     const data = event.clipboardData;
-    const state = awareness?.getLocalState()?.board as BoardPresence | undefined;
-    const at: BoardPoint = state?.pointer ?? [camera.x + size.width / 2 / camera.zoom, camera.y + size.height / 2 / camera.zoom];
+    // At the local pointer, alone or in a room; the middle of the view when it is off the board.
+    const at: BoardPoint = lastPointer.current ?? viewportCentre();
     const copied = parseClipboard(data.getData(BOARD_CLIPBOARD_TYPE));
     if (copied) {
       event.preventDefault();
@@ -1427,7 +1960,11 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
 
   const editedObject = editing ? (byId.get(editing) ?? (draft?.id === editing ? draft : undefined)) : undefined;
   const editText = (value: string) => {
-    if (!editedObject) return;
+    if (editedObject) writeText(editedObject, value);
+  };
+
+  /** The text of `editedObject` set to `value`, within its limit; a text object's height follows. */
+  function writeText(editedObject: BoardObject, value: string) {
     const limit = editedObject.type === 'frame' || editedObject.type === 'connector' ? 200 : 5000;
     if (value.length > limit) setNotice(labels.textLimit);
     const text = value.slice(0, limit);
@@ -1448,7 +1985,13 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       }
       shared.updateObject(editedObject.id, { text, height });
     } else shared.updateObject(editedObject.id, { text });
-  };
+  }
+
+  // The caret goes to the end of the text whenever an editing starts.
+  useEffect(() => {
+    const element = editorRef.current;
+    if (element) element.setSelectionRange?.(element.value.length, element.value.length);
+  }, [editing]);
 
   const editor = (() => {
     if (!editedObject || !canEdit) return null;
@@ -1497,11 +2040,22 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
           shared.stopCapturing();
           setEditing(null);
         }}
+        ref={editorRef}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
             setEditing(null);
             rootRef.current?.focus();
+          } else if (event.key === 'Tab' && !event.shiftKey && editedObject.type === 'note') {
+            // Tab: the next note to the right, typed in at once.
+            event.preventDefault();
+            shared.stopCapturing();
+            nextNote(editedObject);
+          } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && (editedObject.type === 'shape' || editedObject.type === 'note')) {
+            // Ctrl+Enter: the next shape to the right, connected, typed in at once.
+            event.preventDefault();
+            shared.stopCapturing();
+            quickCreate(editedObject, 'right', { edit: true, connect: true });
           }
         }}
         style={{
@@ -1620,7 +2174,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       );
     });
     if (rotates(object)) {
-      const point = turn([centre[0], bounds.y - 24 / camera.zoom], centre, rotation);
+      // Above the top connection dot, never on it.
+      const point = turn([centre[0], bounds.y - 36 / camera.zoom], centre, rotation);
       items.push(
         <g key="rotate">
           {coarse && <circle data-handle="rotate" className="rely-board-hit-target" cx={point[0]} cy={point[1]} r={target / 2} fill="transparent" style={{ cursor: 'grab' }} />}
@@ -1631,6 +2186,30 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     return items;
   })();
 
+  /** The object a connector end is about to bind to: an accent outline and its four sides, the chosen one filled. */
+  const targetHighlight = (target: Exclude<BoardObject, BoardConnector>, end: BoardEndpoint) => {
+    const chosen = 'objectId' in end ? end.anchor : undefined;
+    return (
+      <g className="rely-board-connect-target">
+        {selectionOutline(target, SELECTION_COLOR, 'target')}
+        {target.type !== 'frame' &&
+          BOARD_SIDES.map((side) => {
+            const [x, y] = anchorPoint(target, side);
+            return <circle key={side} data-anchor={side} cx={x} cy={y} r={DOT_RADIUS / camera.zoom} fill={chosen === side ? SELECTION_COLOR : '#FFFFFF'} stroke={SELECTION_COLOR} strokeWidth={1.5 / camera.zoom} />;
+          })}
+      </g>
+    );
+  };
+
+  /** The connector being drawn as it will be made: its real route, style and the target it binds to. */
+  const connectorPreview = (connector: BoardConnector, target: Exclude<BoardObject, BoardConnector> | null, end: BoardEndpoint, ghost: BoardBounds | null) => (
+    <g className="rely-board-connector-preview" data-points={JSON.stringify(connector.points ?? [])} pointerEvents="none">
+      {target && targetHighlight(target, end)}
+      {ghost && <rect className="rely-board-ghost" x={ghost.x} y={ghost.y} width={ghost.width} height={ghost.height} fill="rgba(37, 99, 235, 0.06)" stroke={SELECTION_COLOR} strokeWidth={1.5 / camera.zoom} strokeDasharray={`${6 / camera.zoom}`} />}
+      <BoardObjectView object={connector} />
+    </g>
+  );
+
   const preview = (() => {
     if (!drag) return null;
     const stroke = 1.5 / camera.zoom;
@@ -1640,13 +2219,20 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         const box = { x: Math.min(drag.start[0], drag.current[0]), y: Math.min(drag.start[1], drag.current[1]), width: Math.abs(drag.current[0] - drag.start[0]), height: Math.abs(drag.current[1] - drag.start[1]) };
         return <rect x={box.x} y={box.y} width={box.width} height={box.height} fill="rgba(37, 99, 235, 0.08)" stroke={SELECTION_COLOR} strokeWidth={stroke} strokeDasharray={`${4 / camera.zoom}`} pointerEvents="none" />;
       }
-      case 'connector':
-        return <line x1={drag.start[0]} y1={drag.start[1]} x2={drag.current[0]} y2={drag.current[1]} stroke={SELECTION_COLOR} strokeWidth={2 / camera.zoom} pointerEvents="none" />;
+      case 'connector': {
+        if (Math.hypot(drag.current[0] - drag.start[0], drag.current[1] - drag.start[1]) < CLICK_DISTANCE) return null;
+        const { connector, target } = tentative(drag);
+        // Dragged from a dot onto empty space: the copy the drop will add, under the pointer.
+        const source = 'objectId' in drag.from ? byId.get(drag.from.objectId) : undefined;
+        const ghost = drag.dot && !target && !drag.keys.free && isNode(source) ? { x: drag.current[0] - source.width / 2, y: drag.current[1] - source.height / 2, width: source.width, height: source.height } : null;
+        return connectorPreview(connector, target, connector.to, ghost);
+      }
       case 'endpoint': {
-        const connector = byId.get(drag.id) as BoardConnector | undefined;
-        const points = connector?.points ?? [];
-        const fixed = drag.end === 'from' ? points[points.length - 1] : points[0];
-        return fixed ? <line x1={fixed[0]} y1={fixed[1]} x2={drag.current[0]} y2={drag.current[1]} stroke={SELECTION_COLOR} strokeWidth={2 / camera.zoom} pointerEvents="none" /> : null;
+        const next = movedEnd(drag);
+        if (!next) return null;
+        const end = next[drag.end];
+        const target = 'objectId' in end ? (byId.get(end.objectId) as Exclude<BoardObject, BoardConnector> | undefined) ?? null : null;
+        return connectorPreview(next, target, end, null);
       }
       case 'ink':
         return <polyline points={drag.points.map((point) => `${point[0]},${point[1]}`).join(' ')} fill="none" stroke={BOARD_PALETTE[penColor].hex} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" pointerEvents="none" />;
@@ -1696,20 +2282,154 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     return items;
   });
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      board: () => shared.read(),
-      media: () => shared.mediaFiles(),
-      selection: () => selection,
-      selectedFrame: () => selectedFrame,
-      fitView,
-      zoomToSelection,
-      shared,
-    }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- zoomToSelection reads the selection
-    [fitView, fitBox, byId, selectedFrame, selection, shared],
-  );
+  const api: WhiteboardEditorHandle = {
+    board: () => shared.read(),
+    media: () => shared.mediaFiles(),
+    selection: () => selection,
+    selectedFrame: () => selectedFrame,
+    fitView,
+    zoomToSelection,
+    insertImage: (bytes, options = {}) => insertImage(bytes, options.at, options.altText ?? '', options.select !== false),
+    insertObjects,
+    viewportCenter: viewportCentre,
+    pointer: () => lastPointer.current,
+    openQuickInsert: () => openPalette(),
+    shared,
+  };
+  // A new handle each render: its methods read the board, the view and the selection of now.
+  useImperativeHandle(ref, () => api);
+
+  // Quick insert -------------------------------------------------------------------------------
+
+  const paletteEntries = ((): InsertEntry[] => {
+    if (!palette) return [];
+    const at = palette.at;
+    const it = ITALIAN_WHITEBOARD_EDITOR_LABELS;
+    const en = ENGLISH_WHITEBOARD_EDITOR_LABELS;
+    const used = (id: string, run: () => boolean | void) => () => {
+      setRecentInserts((list) => [id, ...list.filter((item) => item !== id)].slice(0, 5));
+      return run();
+    };
+    const emoji = (Object.keys(BOARD_EMOJI) as BoardEmojiName[]).map(
+      (name): InsertEntry => ({
+        id: `emoji:${name}`,
+        label: labels.emojiNames[name],
+        keywords: [it.emojiNames[name], en.emojiNames[name], it.emoji, en.emoji],
+        icon: BOARD_EMOJI[name],
+        searchOnly: !palette.emoji,
+        run: used(`emoji:${name}`, () => {
+          add([framed(newEmoji(BOARD_EMOJI[name], at))]);
+        }),
+      }),
+    );
+    if (palette.emoji) return emoji;
+    const entries: InsertEntry[] = [
+      ...NOTE_COLORS.map(
+        (color): InsertEntry => ({
+          id: `note:${color}`,
+          label: labels.noteOf(labels.colors[color]),
+          keywords: [it.tools.note, en.tools.note, it.colors[color], en.colors[color], 'post-it', 'sticky'],
+          icon: <span className="rely-board-palette-swatch" style={{ background: BOARD_PALETTE[color].hex }} />,
+          run: used(`note:${color}`, () => insertNote(color, at)),
+        }),
+      ),
+      ...SHAPE_GEOMETRIES.map(
+        (value): InsertEntry => ({
+          id: `shape:${value}`,
+          label: labels.geometries[value],
+          keywords: [it.tools.shape, en.tools.shape, it.geometries[value], en.geometries[value]],
+          icon: <GeometryIcon geometry={value} />,
+          run: used(`shape:${value}`, () => insertShape(value, at)),
+        }),
+      ),
+      { id: 'text', label: labels.tools.text, keywords: [it.tools.text, en.tools.text], icon: 'T', run: used('text', () => create('text', at, at)) },
+      { id: 'frame', label: labels.tools.frame, keywords: [it.tools.frame, en.tools.frame, 'cornice', 'section', 'sezione'], icon: TOOL_ICONS.frame, run: used('frame', () => create('frame', at, at)) },
+      { id: 'connector', label: labels.tools.connector, keywords: [it.tools.connector, en.tools.connector, 'freccia', 'arrow', 'linea', 'line'], icon: TOOL_ICONS.connector, run: used('connector', () => setTool('connector')) },
+      {
+        id: 'image',
+        label: labels.imageFromComputer,
+        keywords: [it.tools.image, en.tools.image, it.imageFromComputer, en.imageFromComputer, 'foto', 'photo', 'upload', 'carica'],
+        icon: TOOL_ICONS.image,
+        run: used('image', () => {
+          pendingImageAt.current = at;
+          fileRef.current?.click();
+        }),
+      },
+      {
+        id: 'emoji',
+        label: labels.emoji,
+        keywords: [it.emoji, en.emoji, 'sticker', 'adesivo', 'emoticon'],
+        icon: BOARD_EMOJI.smile,
+        run: () => {
+          setPalette({ at, emoji: true });
+          return true;
+        },
+      },
+      ...(props.insertItems ?? []).map(
+        (item): InsertEntry => ({
+          id: `host:${item.id}`,
+          label: item.label,
+          keywords: item.keywords,
+          icon: item.icon,
+          run: used(`host:${item.id}`, () => item.run({ at, handle: api })),
+        }),
+      ),
+      ...emoji,
+    ];
+    return entries;
+  })();
+
+  const stageDragTypes = (event: ReactDragEvent<HTMLElement>): string[] => [...(event.dataTransfer?.types ?? [])];
+
+  const onStageDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!canEdit) return;
+    const types = stageDragTypes(event);
+    if (!props.onExternalDrop && !types.some((type) => type === 'Files' || type === 'text/plain' || type === 'text/html' || type === SHAPE_DRAG_TYPE)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    if (!dropping) setDropping(true);
+  };
+
+  const onStageDragLeave = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+  };
+
+  /** A drop on the canvas: the host first, then a shape from the menu, files as images, text as notes. */
+  const onStageDrop = (event: ReactDragEvent<HTMLDivElement>) => {
+    setDropping(false);
+    if (!canEdit) return;
+    event.preventDefault();
+    const at = toBoard(event.clientX, event.clientY);
+    if (props.onExternalDrop?.(event, at)) return;
+    const data = event.dataTransfer;
+    if (!data) return;
+    const dropped = data.getData(SHAPE_DRAG_TYPE) as BoardShapeGeometry;
+    if (SHAPE_GEOMETRIES.includes(dropped)) {
+      insertShape(dropped, at);
+      return;
+    }
+    const files = [...(data.files ?? [])];
+    if (files.length > 0) {
+      // Several files cascade from the drop point, 24 units apart, in the order they came.
+      void files.reduce<Promise<unknown>>(
+        (previous, file, index) => previous.then(() => file.arrayBuffer().then((buffer) => insertImage(new Uint8Array(buffer), [at[0] + index * 24, at[1] + index * 24]))),
+        Promise.resolve(),
+      );
+      return;
+    }
+    const html = data.getData('text/html');
+    const text = data.getData('text/plain') || (html ? htmlText(html) : '');
+    if (text.trim()) add(pastedText(text, at));
+  };
+
+  // The object a drag of the selection would drop into: its frame lights up as a target.
+  const dropFrame = (() => {
+    if (drag?.kind !== 'move' || !drag.moved) return null;
+    const moving = [...drag.originals.keys()].map((id) => byId.get(id)).filter((object): object is BoardObject => object !== undefined);
+    if (moving.some((object) => object.type === 'frame')) return null;
+    const box = unionOf(moving.filter((object) => object.type !== 'connector').map(extentOf).filter((extent): extent is BoardBounds => extent !== null));
+    return box ? frameAt(objects, centreOf(box)) : null;
+  })();
 
   // Properties of the selection --------------------------------------------------------------
 
@@ -2014,29 +2734,58 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       <div className="rely-toolbar-wrap">
         <div className="rely-toolbar" role="toolbar" aria-label={labels.toolbar}>
           <div className="rely-tool-group" role="group">
-            {tools.map((name) => (
-              <button
-                key={name}
-                type="button"
-                className="rely-tool"
-                aria-pressed={tool === name}
-                title={labels.tools[name]}
-                aria-label={labels.tools[name]}
-                onClick={() => (name === 'image' ? fileRef.current?.click() : setTool(name))}
-              >
-                <span aria-hidden="true">{TOOL_ICONS[name]}</span>
+            {tools.map((name) => {
+              const button = (
+                <button
+                  key={name}
+                  type="button"
+                  className="rely-tool"
+                  aria-pressed={tool === name}
+                  title={name === 'shape' ? `${labels.tools.shape}: ${labels.geometries[geometry]}` : labels.tools[name]}
+                  aria-label={labels.tools[name]}
+                  onClick={() => (name === 'image' ? fileRef.current?.click() : setTool(name))}
+                  // A double click locks a creation tool, as Q does.
+                  onDoubleClick={() => {
+                    if (!CREATION_TOOLS.includes(name)) return;
+                    setTool(name);
+                    setLocked(true);
+                  }}
+                >
+                  {name === 'shape' ? <GeometryIcon geometry={geometry} /> : <span aria-hidden="true">{TOOL_ICONS[name]}</span>}
+                </button>
+              );
+              if (name !== 'shape') return button;
+              return (
+                <span key={name} className="rely-board-split">
+                  {button}
+                  <button type="button" className="rely-tool rely-board-caret" aria-haspopup="menu" aria-expanded={shapeMenu} title={labels.shapeMenu} aria-label={labels.shapeMenu} onClick={() => setShapeMenu((open) => !open)}>
+                    <span aria-hidden="true">▾</span>
+                  </button>
+                  {shapeMenu && (
+                    <ShapeMenu
+                      labels={labels}
+                      current={geometry}
+                      onPick={(chosen) => {
+                        setShapeMenu(false);
+                        insertShape(chosen);
+                      }}
+                      onClose={() => setShapeMenu(false)}
+                    />
+                  )}
+                </span>
+              );
+            })}
+            {canEdit && (
+              <button type="button" className="rely-tool" aria-pressed={locked} title={labels.lockTool} aria-label={labels.lockTool} onClick={() => setLocked((value) => !value)}>
+                <LockIcon shut={locked} />
               </button>
-            ))}
+            )}
+            {canEdit && (
+              <button type="button" className="rely-tool" title={`${labels.quickInsert} (Ctrl+/)`} aria-label={labels.quickInsert} aria-haspopup="dialog" onClick={() => openPalette()}>
+                <span aria-hidden="true">＋</span>
+              </button>
+            )}
           </div>
-          {canEdit && tool === 'shape' && (
-            <select className="rely-tool-select" aria-label={labels.tools.shape} value={geometry} onChange={(event) => setGeometry(event.target.value as BoardShapeGeometry)}>
-              {SHAPE_GEOMETRIES.map((value) => (
-                <option key={value} value={value}>
-                  {labels.geometries[value]}
-                </option>
-              ))}
-            </select>
-          )}
           {canEdit && tool === 'pen' && (
             <div className="rely-tool-group" role="group" aria-label={labels.color}>
               {PALETTE_COLORS.map((color) => (
@@ -2115,9 +2864,13 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
           {props.toolbarEnd}
         </div>
         {properties}
-        {canEdit && tool === 'connector' && (
+        {canEdit && (drag?.kind === 'connector' || drag?.kind === 'endpoint' || tool === 'connector' || (locked && CREATION_TOOLS.includes(tool))) && (
           <div className="rely-board-hint" role="status">
-            {labels.connectorHint(labels.routes[connectorStyle.route])}
+            {drag?.kind === 'connector' || drag?.kind === 'endpoint'
+              ? labels.connectorModifiers
+              : tool === 'connector'
+                ? `${labels.connectorHint(labels.routes[connectorStyle.route])} · ${labels.connectorModifiers}`
+                : labels.toolLockedHint(labels.tools[tool])}
           </div>
         )}
       </div>
@@ -2137,7 +2890,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         </div>
       )}
       <div className="rely-board-workspace">
-        <div ref={stageRef} className="rely-board-stage">
+        <div ref={stageRef} className="rely-board-stage" onDragOver={onStageDragOver} onDragLeave={onStageDragLeave} onDrop={onStageDrop}>
           <svg
             ref={svgRef}
             className={`rely-board-canvas rely-board-tool-${drag?.kind === 'pan' ? 'panning' : spaceDown ? 'hand' : tool}`}
@@ -2205,14 +2958,40 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
               })}
             <g className="rely-board-overlay">
               <HoverOutline hover={hover} byId={byId} zoom={camera.zoom} selection={selection} />
+              {canEdit && tool === 'select' && !editing && !drag && <DwellDots dwell={dwell} byId={byId} zoom={camera.zoom} coarse={coarse} labels={labels} selection={selection} />}
+              {dropFrame && (
+                <rect
+                  className="rely-board-drop-target"
+                  x={dropFrame.x}
+                  y={dropFrame.y}
+                  width={dropFrame.width}
+                  height={dropFrame.height}
+                  fill="rgba(37, 99, 235, 0.06)"
+                  stroke={SELECTION_COLOR}
+                  strokeWidth={3 / camera.zoom}
+                  pointerEvents="none"
+                />
+              )}
             </g>
             {selected.map((object) => selectionOutline(object, SELECTION_COLOR, `own-${object.id}`))}
             {presenceLayer}
+            {/* The dots stay while the object's own text is typed: a click on one carries on the diagram. */}
+            {canEdit && tool === 'select' && (!editing || editing === selection[0]) && (!drag || drag.kind === 'dot') && selected.length === 1 && showsDots(selected[0], camera.zoom) && (
+              <ConnectionDots object={selected[0]} zoom={camera.zoom} coarse={coarse} labels={labels} />
+            )}
             {handles}
             {preview}
           </svg>
           {editor}
           {objects.length === 0 && canEdit && <div className="rely-board-empty">{labels.emptyHint}</div>}
+          {dropping && (
+            <div className="rely-board-drop-overlay" role="status">
+              {labels.dropHint}
+            </div>
+          )}
+          {palette && (
+            <QuickInsertPalette key={palette.emoji ? 'emoji' : 'all'} labels={labels} title={palette.emoji ? labels.emoji : labels.quickInsert} entries={paletteEntries} recent={recentInserts} columns={palette.emoji ? 8 : 1} onClose={closePalette} />
+          )}
         </div>
         {contents}
         {panel === 'vote' && workshop && <VotePanel shared={shared} board={board} labels={labels} canVote={canVote} voter={voter} now={now} selectedFrame={selectedFrame} />}
@@ -2286,7 +3065,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = '';
-          if (file) void file.arrayBuffer().then((buffer) => insertImage(new Uint8Array(buffer)));
+          // From the palette at its point; from the button beside the selection or in the middle of the view.
+          const at = pendingImageAt.current ?? undefined;
+          pendingImageAt.current = null;
+          if (file) void file.arrayBuffer().then((buffer) => insertImage(new Uint8Array(buffer), at));
         }}
       />
       {props.poweredBy !== false && <PoweredBy />}

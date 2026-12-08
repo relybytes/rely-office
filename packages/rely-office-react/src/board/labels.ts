@@ -8,6 +8,36 @@ export type BoardReaction = 'like' | 'heart' | 'laugh' | 'party' | 'doubt' | 'ap
 
 export const BOARD_REACTIONS: readonly BoardReaction[] = ['like', 'heart', 'laugh', 'party', 'doubt', 'applause'];
 
+/** The emoji the quick insert offers as stickers, by name. */
+export const BOARD_EMOJI = {
+  thumbsUp: '👍',
+  thumbsDown: '👎',
+  heart: '❤️',
+  star: '⭐',
+  fire: '🔥',
+  idea: '💡',
+  check: '✅',
+  cross: '❌',
+  warning: '⚠️',
+  question: '❓',
+  exclamation: '❗',
+  rocket: '🚀',
+  target: '🎯',
+  party: '🎉',
+  smile: '😀',
+  laugh: '😂',
+  thinking: '🤔',
+  eyes: '👀',
+  clap: '👏',
+  hundred: '💯',
+  pin: '📌',
+  calendar: '📅',
+  flag: '🚩',
+  lock: '🔒',
+} as const;
+
+export type BoardEmojiName = keyof typeof BOARD_EMOJI;
+
 /** The words of the whiteboard editor; a host passes its own language. */
 export interface WhiteboardEditorLabels {
   toolbar: string;
@@ -112,13 +142,39 @@ export interface WhiteboardEditorLabels {
   reactionNames: Record<BoardReaction, string>;
   shortcutList: [string, string][];
   canvas: string;
+  /** The four sides of an object, for its connection dots. */
+  sides: { top: string; right: string; bottom: string; left: string };
+  /** A connection dot: a drag connects, a click adds the next object on that side. */
+  connectionDot: (side: string) => string;
+  /** The hint while a connector is drawn: what Ctrl and Alt do. */
+  connectorModifiers: string;
+  /** The menu of shapes next to the shape tool. */
+  shapeMenu: string;
+  /** The toggle that keeps the current tool after each object (Q). */
+  lockTool: string;
+  /** The hint while a tool is locked, with the tool's name. */
+  toolLockedHint: (tool: string) => string;
+  /** Over the canvas while files, text or a shape are dragged onto it. */
+  dropHint: string;
+  /** The quick insert palette (Ctrl+/). */
+  quickInsert: string;
+  quickInsertPlaceholder: string;
+  quickInsertEmpty: string;
+  /** A palette entry: a note of a colour, given the colour's name. */
+  noteOf: (color: string) => string;
+  /** A palette entry: an image from the computer. */
+  imageFromComputer: string;
+  /** The palette entry and the grid of emoji stickers. */
+  emoji: string;
+  emojiNames: Record<BoardEmojiName, string>;
 }
 
 const SHORTCUTS_IT: [string, string][] = [
   ['V', 'Selezione'],
   ['H', 'Mano'],
   ['N', 'Nota'],
-  ['S', 'Forma'],
+  ['S', 'Forma (l’ultima usata)'],
+  ['R / O', 'Rettangolo, ellisse'],
   ['T', 'Testo'],
   ['C', 'Connettore (di nuovo: cambia il percorso)'],
   ['P', 'Penna'],
@@ -126,6 +182,13 @@ const SHORTCUTS_IT: [string, string][] = [
   ['I', 'Immagine'],
   ['F', 'Riquadro'],
   ['L', 'Collega i due oggetti selezionati'],
+  ['Q', 'Blocca lo strumento: resta attivo dopo ogni oggetto'],
+  ['Ctrl+/', 'Inserimento rapido'],
+  ['Lettera o cifra', 'Con una nota, una forma o un testo selezionato: inizia a scrivere'],
+  ['Ctrl+Frecce', 'Crea l’oggetto successivo, collegato, in quella direzione'],
+  ['Alt+Frecce', 'Seleziona l’oggetto collegato in quella direzione'],
+  ['Tab (scrivendo una nota)', 'Nota successiva a destra'],
+  ['Ctrl+Invio (scrivendo)', 'Forma successiva, collegata'],
   ['Tab / Maiusc+Tab', 'Oggetto successivo o precedente, in ordine di lettura'],
   ['Invio', 'Modifica il testo'],
   ['Esc', 'Esci dalla modifica, dalla selezione o dallo strumento; annulla la freccia in corso'],
@@ -147,7 +210,8 @@ const SHORTCUTS_EN: [string, string][] = [
   ['V', 'Select'],
   ['H', 'Hand'],
   ['N', 'Note'],
-  ['S', 'Shape'],
+  ['S', 'Shape (the last one used)'],
+  ['R / O', 'Rectangle, ellipse'],
   ['T', 'Text'],
   ['C', 'Connector (again: change the route)'],
   ['P', 'Pen'],
@@ -155,6 +219,13 @@ const SHORTCUTS_EN: [string, string][] = [
   ['I', 'Image'],
   ['F', 'Frame'],
   ['L', 'Connect the two selected objects'],
+  ['Q', 'Lock the tool: it stays on after each object'],
+  ['Ctrl+/', 'Quick insert'],
+  ['Letter or digit', 'With a note, a shape or a text selected: start typing'],
+  ['Ctrl+Arrows', 'Add the next object, connected, in that direction'],
+  ['Alt+Arrows', 'Select the connected object in that direction'],
+  ['Tab (typing in a note)', 'Next note to the right'],
+  ['Ctrl+Enter (typing)', 'Next shape, connected'],
   ['Tab / Shift+Tab', 'Next or previous object, in reading order'],
   ['Enter', 'Edit the text'],
   ['Esc', 'Leave editing, the selection or the tool; drop the connector being drawn'],
@@ -294,6 +365,45 @@ export const ITALIAN_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   },
   shortcutList: SHORTCUTS_IT,
   canvas: 'Lavagna',
+  sides: { top: 'sopra', right: 'a destra', bottom: 'sotto', left: 'a sinistra' },
+  connectionDot: (side) => `Trascina per collegare, fai clic per aggiungere ${side}`,
+  connectorModifiers: 'Ctrl per non agganciare · Alt per fissare il lato',
+  shapeMenu: 'Scegli la forma',
+  lockTool: 'Blocca lo strumento (Q)',
+  toolLockedHint: (tool) => `${tool} bloccato: resta attivo dopo ogni oggetto · Esc per sbloccare`,
+  dropHint: 'Rilascia per inserire',
+  quickInsert: 'Inserimento rapido',
+  quickInsertPlaceholder: 'Cosa vuoi inserire? Nota, rombo, riquadro…',
+  quickInsertEmpty: 'Nessun risultato',
+  noteOf: (color) => `Nota ${color.toLowerCase()}`,
+  imageFromComputer: 'Immagine dal computer',
+  emoji: 'Emoji e adesivi',
+  emojiNames: {
+    thumbsUp: 'Pollice in su',
+    thumbsDown: 'Pollice in giù',
+    heart: 'Cuore',
+    star: 'Stella',
+    fire: 'Fuoco',
+    idea: 'Idea',
+    check: 'Fatto',
+    cross: 'No',
+    warning: 'Attenzione',
+    question: 'Domanda',
+    exclamation: 'Importante',
+    rocket: 'Razzo',
+    target: 'Obiettivo',
+    party: 'Festa',
+    smile: 'Sorriso',
+    laugh: 'Risata',
+    thinking: 'Dubbio',
+    eyes: 'Occhi',
+    clap: 'Applauso',
+    hundred: 'Cento',
+    pin: 'Puntina',
+    calendar: 'Calendario',
+    flag: 'Bandiera',
+    lock: 'Lucchetto',
+  },
 };
 
 export const ENGLISH_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
@@ -418,4 +528,43 @@ export const ENGLISH_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   },
   shortcutList: SHORTCUTS_EN,
   canvas: 'Whiteboard',
+  sides: { top: 'above', right: 'to the right', bottom: 'below', left: 'to the left' },
+  connectionDot: (side) => `Drag to connect, click to add ${side}`,
+  connectorModifiers: 'Ctrl to leave unattached · Alt to fix the side',
+  shapeMenu: 'Choose the shape',
+  lockTool: 'Lock the tool (Q)',
+  toolLockedHint: (tool) => `${tool} locked: it stays on after each object · Esc to unlock`,
+  dropHint: 'Drop to insert',
+  quickInsert: 'Quick insert',
+  quickInsertPlaceholder: 'What do you want to insert? Note, diamond, frame…',
+  quickInsertEmpty: 'No results',
+  noteOf: (color) => `${color} note`,
+  imageFromComputer: 'Image from the computer',
+  emoji: 'Emoji and stickers',
+  emojiNames: {
+    thumbsUp: 'Thumbs up',
+    thumbsDown: 'Thumbs down',
+    heart: 'Heart',
+    star: 'Star',
+    fire: 'Fire',
+    idea: 'Idea',
+    check: 'Done',
+    cross: 'No',
+    warning: 'Warning',
+    question: 'Question',
+    exclamation: 'Important',
+    rocket: 'Rocket',
+    target: 'Target',
+    party: 'Party',
+    smile: 'Smile',
+    laugh: 'Laugh',
+    thinking: 'Thinking',
+    eyes: 'Eyes',
+    clap: 'Applause',
+    hundred: 'Hundred',
+    pin: 'Pin',
+    calendar: 'Calendar',
+    flag: 'Flag',
+    lock: 'Lock',
+  },
 };

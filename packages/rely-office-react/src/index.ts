@@ -140,6 +140,8 @@ export {
   ENGLISH_WHITEBOARD_EDITOR_LABELS,
   ITALIAN_WHITEBOARD_EDITOR_LABELS,
   BOARD_REACTIONS,
+  BOARD_EMOJI,
+  type BoardEmojiName,
   type BoardReaction,
   type WhiteboardEditorLabels,
 } from './board/labels.js';
@@ -148,6 +150,11 @@ export {
   type WhiteboardCollaboration,
   type WhiteboardEditorHandle,
   type WhiteboardEditorProps,
+  type WhiteboardInsertContext,
+  type WhiteboardInsertItem,
+  type WhiteboardInsertOptions,
+  type WhiteboardInsertRefusal,
+  type WhiteboardInsertResult,
   type WhiteboardTool,
 } from './board/whiteboard-editor.js';
 export { BoardObjectView, textLayout, type BoardObjectViewProps } from './board/board-view.js';
@@ -170,6 +177,7 @@ export {
   CANVAS_COLOR,
   contrast,
   copiesOf,
+  newEmoji,
   pastedText,
   readingIds,
   readingOrder,
