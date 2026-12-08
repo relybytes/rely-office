@@ -199,6 +199,37 @@ describe('SheetGrid keyboard shortcuts', () => {
     expect(sheet.input(0, 0, 2)).toBe('Totale');
   });
 
+  test('Ctrl+Arrow jumps to the edge of the data; Home, Ctrl+Home, Ctrl+End and the page keys move too', () => {
+    sheet.setInput(0, 0, 4, 'x');
+    const { grid, cell, chosen } = mount();
+    fireEvent.mouseDown(cell('A1'));
+    fireEvent.keyDown(grid, { key: 'ArrowDown', ctrlKey: true });
+    expect(chosen()).toEqual(['A3']);
+    fireEvent.keyDown(grid, { key: 'ArrowDown', ctrlKey: true });
+    expect(chosen()).toEqual(['A3']);
+    fireEvent.keyDown(grid, { key: 'ArrowUp', metaKey: true, shiftKey: true });
+    expect(chosen()).toEqual(['A1', 'A2', 'A3']);
+    fireEvent.mouseDown(cell('A1'));
+    fireEvent.keyDown(grid, { key: 'ArrowRight', ctrlKey: true });
+    expect(chosen()).toEqual(['B1']);
+    // Past a gap, the next filled cell.
+    fireEvent.keyDown(grid, { key: 'ArrowRight', ctrlKey: true });
+    expect(chosen()).toEqual(['E1']);
+    fireEvent.keyDown(grid, { key: 'ArrowLeft', ctrlKey: true });
+    expect(chosen()).toEqual(['B1']);
+    fireEvent.keyDown(grid, { key: 'End', ctrlKey: true });
+    expect(chosen()).toEqual(['E3']);
+    fireEvent.keyDown(grid, { key: 'Home' });
+    expect(chosen()).toEqual(['A3']);
+    fireEvent.mouseDown(cell('C2'));
+    fireEvent.keyDown(grid, { key: 'Home', ctrlKey: true });
+    expect(chosen()).toEqual(['A1']);
+    fireEvent.keyDown(grid, { key: 'PageDown' });
+    expect(chosen()).not.toEqual(['A1']);
+    fireEvent.keyDown(grid, { key: 'PageUp' });
+    expect(chosen()).toEqual(['A1']);
+  });
+
   test('a read-only grid still keeps Ctrl+S and Ctrl+R from the browser', () => {
     const { grid } = mount({ editable: false });
     expect(fireEvent.keyDown(grid, { key: 's', ctrlKey: true })).toBe(false);
