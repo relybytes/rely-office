@@ -24,6 +24,8 @@
   --rely-radius: 6px;
   --rely-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
   --rely-page-width: 794px;
+  /* The side of a square toolbar button; 32 pixels under a finger (see the end of the sheet). */
+  --rely-tool-size: 28px;
   --rely-format-painter-cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M2 2v20' stroke='%23000' stroke-width='2'/%3E%3Crect x='8' y='3' width='12' height='5' rx='1' fill='%23fff' stroke='%23000' stroke-width='1.5'/%3E%3Cpath d='M20 5.5h2v5h-8v3' fill='none' stroke='%23000' stroke-width='1.5'/%3E%3Crect x='12' y='13.5' width='4' height='8' fill='%23000'/%3E%3C/svg%3E") 2 12, copy;
   color: var(--rely-text);
   font-family: var(--rely-font);
@@ -44,6 +46,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
+  align-items: center;
   padding: 6px 8px;
 }
 
@@ -56,8 +59,9 @@
 .rely-tool,
 .rely-tool-select,
 .rely-toolbar-panel button {
-  min-width: 30px;
-  height: 30px;
+  box-sizing: border-box;
+  min-width: var(--rely-tool-size);
+  height: var(--rely-tool-size);
   padding: 0 6px;
   border: 1px solid transparent;
   border-radius: var(--rely-radius);
@@ -65,6 +69,62 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+/* A button with one 16 pixel icon is a square: the side padding leaves exactly the icon and
+ * the border, so nothing is squeezed; a button with words grows to fit them. */
+.rely-tool {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 calc((var(--rely-tool-size) - 18px) / 2);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* The icons of the editors (icons.tsx): inline SVG in the colour of the text. */
+.rely-icon {
+  display: block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+/* Small buttons in panels, cells and headers centre their icon the same way. */
+.rely-side-close,
+.rely-sheet-filter-button,
+.rely-sheet-validation-arrow,
+.rely-sheet-comment-replies button,
+.rely-slide-animation-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rely-sheet-filter-button .rely-icon,
+.rely-sheet-validation-arrow .rely-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.rely-sheet-hidden-marker .rely-icon {
+  width: 10px;
+  height: 10px;
+}
+
+.rely-context-menu-check,
+.rely-sheet-validation-check {
+  align-items: center;
+  justify-content: center;
+}
+
+.rely-context-menu-check .rely-icon,
+.rely-context-menu-arrow .rely-icon,
+.rely-sheet-validation-check .rely-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .rely-tool:hover:not(:disabled),
@@ -90,6 +150,7 @@
 }
 
 .rely-tool-select {
+  flex-shrink: 0;
   border-color: var(--rely-border);
   background: var(--rely-surface);
 }
@@ -1315,7 +1376,7 @@
 }
 
 .rely-sheet-validation-check {
-  display: inline-block;
+  display: inline-flex;
   flex-shrink: 0;
   width: 14px;
   text-align: center;
@@ -3258,8 +3319,9 @@
 }
 
 .rely-context-menu-check {
+  display: inline-flex;
+  flex-shrink: 0;
   width: 14px;
-  text-align: center;
 }
 
 .rely-context-menu-shortcut {
@@ -3280,5 +3342,13 @@
 @media (pointer: coarse) {
   .rely-context-menu-item {
     min-height: 40px;
+  }
+
+  .rely-document-editor,
+  .rely-sheet-grid,
+  .rely-slide-editor,
+  .rely-text-editor,
+  .rely-whiteboard-editor {
+    --rely-tool-size: 32px;
   }
 }

@@ -80,6 +80,7 @@ import { RelyOfficeError, SheetEngineError, WorkbookTooLargeToEditError, toSheet
 import { deleteKeyHint, isCommand, isTypingTarget, keepBrowserKeys, typesCharacter } from '../keyboard.js';
 import { pasteMenuItem, readClipboard, writeClipboardText } from '../menu/clipboard.js';
 import { isContextMenuKey } from '../menu/use-context-menu.js';
+import { Icon } from '../icons.js';
 
 const DEFAULT_ROW_HEIGHT = rowHeightPixels(15);
 const DEFAULT_COLUMN_WIDTH = columnWidthPixels(8.43);
@@ -1685,7 +1686,7 @@ const SheetGridView = forwardRef(function SheetGridView(
             onMouseDown={(event) => event.stopPropagation()}
             onClick={(event) => openFilterMenu(event, column)}
           >
-            {filtered ? '⧩' : '▾'}
+            <Icon name={filtered ? 'filter' : 'chevronDown'} />
           </button>
         ) : null}
       </div>
@@ -1945,7 +1946,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               else openListMenu();
             }}
           >
-            {'▾'}
+            <Icon name="chevronDown" />
           </button>
         ) : null}
         {handleHere ? (
@@ -2074,7 +2075,7 @@ const SheetGridView = forwardRef(function SheetGridView(
           )
         }
       >
-        {axis === 'row' ? '⇕' : '⇔'}
+        <Icon name={axis === 'row' ? 'expandVertical' : 'expandHorizontal'} />
       </button>
     );
   };
@@ -2175,7 +2176,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               disabled={!sheet.canUndo()}
               onClick={() => step('undo')}
             >
-              {'↶'}
+              <Icon name="undo" />
             </button>
             <button
               type="button"
@@ -2185,7 +2186,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               disabled={!sheet.canRedo()}
               onClick={() => step('redo')}
             >
-              {'↷'}
+              <Icon name="redo" />
             </button>
             <button
               type="button"
@@ -2198,11 +2199,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               }
               onDoubleClick={() => setPainter({ sheet: workbook.index, source: selected, sticky: true })}
             >
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                <path d="M2 1.5h9v4H2z" fill="none" stroke="currentColor" strokeWidth="1.3" />
-                <path d="M11 3.5h2v4H6.5v2.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
-                <path d="M5.5 10h2v5h-2z" fill="currentColor" />
-              </svg>
+              <Icon name="formatPainter" />
             </button>
           </div>
           <div className="rely-tool-group">
@@ -2216,15 +2213,15 @@ const SheetGridView = forwardRef(function SheetGridView(
                 aria-pressed={activeStyle?.font[key] ?? false}
                 onClick={() => toggle(key)}
               >
-                {{ bold: <b>B</b>, italic: <i>I</i>, underline: <u>U</u>, strike: <s>S</s> }[key]}
+                <Icon name={key === 'strike' ? 'strikethrough' : key} />
               </button>
             ))}
             <label className="rely-tool rely-tool-colour" title={words.fontColour}>
-              <span aria-hidden="true">A</span>
+              <Icon name="textColour" />
               <input type="color" aria-label={words.fontColour} onChange={(event) => applyStyle({ fontColour: event.target.value })} />
             </label>
             <label className="rely-tool rely-tool-colour" title={words.fill}>
-              <span aria-hidden="true">{'▧'}</span>
+              <Icon name="fillColour" />
               <input type="color" aria-label={words.fill} onChange={(event) => applyStyle({ fill: event.target.value })} />
             </label>
             <span className="rely-sheet-menu-anchor">
@@ -2236,7 +2233,7 @@ const SheetGridView = forwardRef(function SheetGridView(
                 aria-expanded={bordersOpen}
                 onClick={() => setBordersOpen((open) => !open)}
               >
-                {'▦'}
+                <Icon name="borders" />
               </button>
               {bordersOpen ? (
                 <BorderMenu
@@ -2253,11 +2250,11 @@ const SheetGridView = forwardRef(function SheetGridView(
           <div className="rely-tool-group">
             {(
               [
-                ['left', 'alignLeft', '≡'],
-                ['center', 'alignCenter', '≣'],
-                ['right', 'alignRight', '≢'],
+                ['left', 'alignLeft'],
+                ['center', 'alignCenter'],
+                ['right', 'alignRight'],
               ] as const
-            ).map(([align, key, glyph]) => (
+            ).map(([align, key]) => (
               <button
                 key={align}
                 type="button"
@@ -2267,7 +2264,7 @@ const SheetGridView = forwardRef(function SheetGridView(
                 aria-pressed={activeStyle?.horizontal === align}
                 onClick={() => applyStyle({ horizontal: activeStyle?.horizontal === align ? 'general' : align })}
               >
-                {glyph}
+                <Icon name={key} />
               </button>
             ))}
             <button
@@ -2278,7 +2275,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               aria-pressed={activeStyle?.wrap ?? false}
               onClick={() => applyStyle({ wrap: !(activeStyle?.wrap ?? false) })}
             >
-              {'↵'}
+              <Icon name="wrapText" />
             </button>
             <select
               className="rely-tool-select"
@@ -2295,10 +2292,10 @@ const SheetGridView = forwardRef(function SheetGridView(
           </div>
           <div className="rely-tool-group">
             <button type="button" className="rely-tool" aria-label={words.sortAscending} title={words.sortAscending} onClick={() => sort(false)}>
-              {'A↓'}
+              <Icon name="sortAscending" />
             </button>
             <button type="button" className="rely-tool" aria-label={words.sortDescending} title={words.sortDescending} onClick={() => sort(true)}>
-              {'Z↓'}
+              <Icon name="sortDescending" />
             </button>
             <button
               type="button"
@@ -2308,7 +2305,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               aria-pressed={filter !== null}
               onClick={toggleFilter}
             >
-              {'⧩'}
+              <Icon name="filter" />
             </button>
             <button
               type="button"
@@ -2318,7 +2315,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               aria-pressed={frozen}
               onClick={toggleFreeze}
             >
-              {'⊞'}
+              <Icon name="freeze" />
             </button>
             <button
               type="button"
@@ -2328,7 +2325,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               aria-pressed={panel === 'conditional'}
               onClick={() => setPanel((current) => (current === 'conditional' ? null : 'conditional'))}
             >
-              {'◐'}
+              <Icon name="conditionalFormat" />
             </button>
             <button
               type="button"
@@ -2338,7 +2335,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               aria-pressed={panel === 'validation'}
               onClick={() => setPanel((current) => (current === 'validation' ? null : 'validation'))}
             >
-              {'✓'}
+              <Icon name="validation" />
             </button>
             <button
               type="button"
@@ -2348,7 +2345,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               aria-pressed={panel === 'comments'}
               onClick={() => setPanel((current) => (current === 'comments' ? null : 'comments'))}
             >
-              {'✎'}
+              <Icon name="comment" />
             </button>
             <button
               type="button"
@@ -2361,7 +2358,7 @@ const SheetGridView = forwardRef(function SheetGridView(
                 setPanel((current) => (current === 'charts' ? null : 'charts'));
               }}
             >
-              {'▥'}
+              <Icon name="chart" />
             </button>
             <button
               type="button"
@@ -2374,7 +2371,7 @@ const SheetGridView = forwardRef(function SheetGridView(
                 setPanel((current) => (current === 'pivots' ? null : 'pivots'));
               }}
             >
-              {'⊞'}
+              <Icon name="pivotTable" />
             </button>
             <button
               type="button"
@@ -2387,30 +2384,30 @@ const SheetGridView = forwardRef(function SheetGridView(
                 setPanel((current) => (current === 'names' ? null : 'names'));
               }}
             >
-              {'N'}
+              <Icon name="name" />
             </button>
           </div>
           <div className="rely-tool-group">
             <button type="button" className="rely-tool" aria-label={words.merge} title={words.merge} onClick={() => mutate(() => sheet.mergeCells(workbook.index, selected))}>
-              {'⬚'}
+              <Icon name="mergeCells" />
             </button>
             <button type="button" className="rely-tool" aria-label={words.unmerge} title={words.unmerge} onClick={() => mutate(() => sheet.unmergeCells(workbook.index, selected))}>
-              {'⊟'}
+              <Icon name="splitCell" />
             </button>
             <button type="button" className="rely-tool" aria-label={words.insertRow} title={words.insertRow} onClick={() => mutate(() => sheet.insertRows(workbook.index, selected.top, selected.bottom - selected.top + 1))}>
-              {'+━'}
+              <Icon name="insertRow" />
             </button>
             <button type="button" className="rely-tool" aria-label={words.deleteRow} title={words.deleteRow} onClick={() => mutate(() => sheet.deleteRows(workbook.index, selected.top, selected.bottom - selected.top + 1))}>
-              {'−━'}
+              <Icon name="deleteRow" />
             </button>
             <button type="button" className="rely-tool" aria-label={words.insertColumn} title={words.insertColumn} onClick={() => mutate(() => sheet.insertColumns(workbook.index, selected.left, selected.right - selected.left + 1))}>
-              {'+┃'}
+              <Icon name="insertColumn" />
             </button>
             <button type="button" className="rely-tool" aria-label={words.deleteColumn} title={words.deleteColumn} onClick={() => mutate(() => sheet.deleteColumns(workbook.index, selected.left, selected.right - selected.left + 1))}>
-              {'−┃'}
+              <Icon name="deleteColumn" />
             </button>
             <button type="button" className="rely-tool" aria-label={words.clear} title={words.clear} onClick={() => mutate(() => sheet.clearRange(workbook.index, selected))}>
-              {'✖'}
+              <Icon name="eraser" />
             </button>
           </div>
         </div>
@@ -2817,7 +2814,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         {editable ? (
           <>
             <button type="button" className="rely-tool" aria-label={words.addSheet} title={words.addSheet} onClick={addSheet}>
-              +
+              <Icon name="plus" />
             </button>
             {workbook.sheets.length > 1 ? (
               <button
@@ -2829,7 +2826,7 @@ const SheetGridView = forwardRef(function SheetGridView(
                   if (mutate(() => sheet.removeSheet(workbook.index))) setActiveSheet(Math.max(0, workbook.index - 1));
                 }}
               >
-                {'−'}
+                <Icon name="minus" />
               </button>
             ) : null}
           </>

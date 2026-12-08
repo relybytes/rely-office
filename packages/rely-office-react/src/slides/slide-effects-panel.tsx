@@ -3,6 +3,7 @@
 
 import { useState, type ReactElement } from 'react';
 import type { Animation, Slide, Transition } from '../model.js';
+import { Icon } from '../icons.js';
 import type { SlideEditorLabels } from './labels.js';
 import { ANIMATION_PRESETS, TRANSITION_EFFECTS, animationName, withAnimationOrder } from './slide-tools.js';
 
@@ -57,7 +58,7 @@ export function SlideEffectsPanel({
       <header>
         <h2>{words.effects}</h2>
         <button type="button" className="rely-tool" aria-label={words.close} title={words.close} onClick={onClose}>
-          {'×'}
+          <Icon name="close" />
         </button>
       </header>
       <fieldset>
@@ -161,7 +162,7 @@ export function SlideEffectsPanel({
               </label>
               <span className="rely-slide-animation-actions">
                 <button type="button" aria-label={words.moveEarlier} title={words.moveEarlier} disabled={index === 0} onClick={() => onChange(withAnimationOrder(slide, index, -1))}>
-                  {'↑'}
+                  <Icon name="arrowUp" />
                 </button>
                 <button
                   type="button"
@@ -170,7 +171,7 @@ export function SlideEffectsPanel({
                   disabled={index === animations.length - 1}
                   onClick={() => onChange(withAnimationOrder(slide, index, 1))}
                 >
-                  {'↓'}
+                  <Icon name="arrowDown" />
                 </button>
                 <button
                   type="button"
@@ -178,7 +179,7 @@ export function SlideEffectsPanel({
                   title={words.removeAnimation}
                   onClick={() => onChange({ ...slide, animations: animations.filter((_, at) => at !== index) })}
                 >
-                  {'×'}
+                  <Icon name="close" />
                 </button>
               </span>
             </li>

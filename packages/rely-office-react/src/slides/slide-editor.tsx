@@ -19,6 +19,7 @@ import {
 import { mediaDataUrl, sniffImageType } from '../document/media.js';
 import type { Frame, Presentation, Slide, SlideRun, SlideShape, SlideTable, TextBody } from '../model.js';
 import { PoweredBy } from '../powered-by.js';
+import { Icon, type IconName } from '../icons.js';
 import { deleteKeyHint, isCommand, isTypingTarget, keepBrowserKeys } from '../keyboard.js';
 import { pasteMenuItem, readClipboard, writeClipboardText } from '../menu/clipboard.js';
 import { ContextMenu, type ContextMenuItem } from '../menu/context-menu.js';
@@ -909,7 +910,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
   const tableSelected = shape?.content.type === 'table';
   const cell = activeCell ?? { row: 0, column: 0 };
   const tableCell = tableSelected && shape.content.type === 'table' ? shape.content.rows[cell.row]?.cells[cell.column] : undefined;
-  const tool = (label: string, onClick: () => void, glyph: string, options: { disabled?: boolean; pressed?: boolean } = {}) => (
+  const tool = (label: string, onClick: () => void, icon: IconName, options: { disabled?: boolean; pressed?: boolean } = {}) => (
     <button
       type="button"
       className="rely-tool"
@@ -920,7 +921,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
     >
-      {glyph}
+      <Icon name={icon} />
     </button>
   );
 
@@ -950,24 +951,24 @@ export const SlideEditor = forwardRef(function SlideEditor(
       {editable ? (
         <div className="rely-toolbar" role="toolbar" aria-label={words.toolbar}>
           <div className="rely-tool-group">
-            {tool(words.undo, () => travel('undo'), '↶', { disabled: shared ? !shared.canUndo() : past.current.length === 0 })}
-            {tool(words.redo, () => travel('redo'), '↷', { disabled: shared ? !shared.canRedo() : future.current.length === 0 })}
+            {tool(words.undo, () => travel('undo'), 'undo', { disabled: shared ? !shared.canUndo() : past.current.length === 0 })}
+            {tool(words.redo, () => travel('redo'), 'redo', { disabled: shared ? !shared.canRedo() : future.current.length === 0 })}
           </div>
           <div className="rely-tool-group">
-            {tool(words.addSlide, addSlide, '+')}
-            {tool(words.duplicateSlide, duplicateSlide, '⎘', { disabled: !slide })}
-            {tool(words.deleteSlide, deleteSlide, '−', { disabled: presentation.slides.length <= 1 })}
-            {tool(words.moveSlideUp, () => moveSlide(-1), '↑', { disabled: slideIndex === 0 })}
-            {tool(words.moveSlideDown, () => moveSlide(1), '↓', { disabled: slideIndex >= presentation.slides.length - 1 })}
-            {tool(words.hideSlide, toggleHidden, '◌', {
+            {tool(words.addSlide, addSlide, 'plus')}
+            {tool(words.duplicateSlide, duplicateSlide, 'duplicate', { disabled: !slide })}
+            {tool(words.deleteSlide, deleteSlide, 'minus', { disabled: presentation.slides.length <= 1 })}
+            {tool(words.moveSlideUp, () => moveSlide(-1), 'arrowUp', { disabled: slideIndex === 0 })}
+            {tool(words.moveSlideDown, () => moveSlide(1), 'arrowDown', { disabled: slideIndex >= presentation.slides.length - 1 })}
+            {tool(words.hideSlide, toggleHidden, 'hidden', {
               disabled: !slide,
               pressed: slide?.hidden ?? false,
             })}
           </div>
           <div className="rely-tool-group">
-            {tool(words.textBox, () => placeShape(newTextShape(centred(0.5, 0.15), words.newText)), 'T', { disabled: !slide })}
-            {tool(words.rectangle, () => insertPreset('rectangle'), '▭', { disabled: !slide })}
-            {tool(words.ellipse, () => insertPreset('ellipse'), '◯', { disabled: !slide })}
+            {tool(words.textBox, () => placeShape(newTextShape(centred(0.5, 0.15), words.newText)), 'textBox', { disabled: !slide })}
+            {tool(words.rectangle, () => insertPreset('rectangle'), 'rectangle', { disabled: !slide })}
+            {tool(words.ellipse, () => insertPreset('ellipse'), 'ellipse', { disabled: !slide })}
             <span className="rely-slide-menu-anchor">
               <button
                 type="button"
@@ -978,7 +979,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
                 disabled={!slide}
                 onClick={() => setShapesOpen((open) => !open)}
               >
-                {'△▾'}
+                <Icon name="shapes" />
               </button>
               {shapesOpen ? (
                 <div className="rely-slide-shape-menu" role="menu" aria-label={words.shapes}>
@@ -997,8 +998,8 @@ export const SlideEditor = forwardRef(function SlideEditor(
                 </div>
               ) : null}
             </span>
-            {tool(words.table, () => placeShape(newTableShape(centred(0.6, 0.4), 3, 3)), '⊞', { disabled: !slide })}
-            {tool(words.image, () => fileInput.current?.click(), '▣', { disabled: !slide })}
+            {tool(words.table, () => placeShape(newTableShape(centred(0.6, 0.4), 3, 3)), 'table', { disabled: !slide })}
+            {tool(words.image, () => fileInput.current?.click(), 'image', { disabled: !slide })}
             <input
               ref={fileInput}
               type="file"
@@ -1013,18 +1014,18 @@ export const SlideEditor = forwardRef(function SlideEditor(
             />
           </div>
           <div className="rely-tool-group">
-            {tool(words.copy, copyShapes, '⧉', { disabled: selected.length === 0 })}
-            {tool(words.cut, cutShapes, '✂', { disabled: selected.length === 0 })}
-            {tool(words.paste, () => copiedShapes && pasteShapes(copiedShapes.copied), '⎀', { disabled: !slide })}
-            {tool(words.duplicate, duplicateSelection, '⿻', { disabled: selected.length === 0 })}
-            {tool(words.deleteShape, deleteSelection, '✖', { disabled: selected.length === 0 })}
-            {tool(words.bringForward, bringForward, '⬆', { disabled: selected.length !== 1 || primary === shapes.length - 1 })}
-            {tool(words.sendBackward, sendBackward, '⬇', { disabled: selected.length !== 1 || primary === 0 || shapes[(primary ?? 0) - 1]?.inherited === true })}
+            {tool(words.copy, copyShapes, 'copy', { disabled: selected.length === 0 })}
+            {tool(words.cut, cutShapes, 'cut', { disabled: selected.length === 0 })}
+            {tool(words.paste, () => copiedShapes && pasteShapes(copiedShapes.copied), 'paste', { disabled: !slide })}
+            {tool(words.duplicate, duplicateSelection, 'duplicate', { disabled: selected.length === 0 })}
+            {tool(words.deleteShape, deleteSelection, 'trash', { disabled: selected.length === 0 })}
+            {tool(words.bringForward, bringForward, 'bringForward', { disabled: selected.length !== 1 || primary === shapes.length - 1 })}
+            {tool(words.sendBackward, sendBackward, 'sendBackward', { disabled: selected.length !== 1 || primary === 0 || shapes[(primary ?? 0) - 1]?.inherited === true })}
           </div>
           <div className="rely-tool-group">
-            {tool(words.bold, () => updateText((body) => withRunStyle(body, { bold: !run?.bold })), 'B', { disabled: !textSelected, pressed: run?.bold ?? false })}
-            {tool(words.italic, () => updateText((body) => withRunStyle(body, { italic: !run?.italic })), 'I', { disabled: !textSelected, pressed: run?.italic ?? false })}
-            {tool(words.underline, () => updateText((body) => withRunStyle(body, { underline: !run?.underline })), 'U', { disabled: !textSelected, pressed: run?.underline ?? false })}
+            {tool(words.bold, () => updateText((body) => withRunStyle(body, { bold: !run?.bold })), 'bold', { disabled: !textSelected, pressed: run?.bold ?? false })}
+            {tool(words.italic, () => updateText((body) => withRunStyle(body, { italic: !run?.italic })), 'italic', { disabled: !textSelected, pressed: run?.italic ?? false })}
+            {tool(words.underline, () => updateText((body) => withRunStyle(body, { underline: !run?.underline })), 'underline', { disabled: !textSelected, pressed: run?.underline ?? false })}
             <select
               className="rely-tool-select"
               aria-label={words.fontSize}
@@ -1039,7 +1040,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
               ))}
             </select>
             <label className="rely-tool rely-tool-colour" title={words.textColour}>
-              <span aria-hidden="true">A</span>
+              <Icon name="textColour" />
               <input
                 type="color"
                 aria-label={words.textColour}
@@ -1048,13 +1049,13 @@ export const SlideEditor = forwardRef(function SlideEditor(
                 onChange={(event) => updateText((body) => withRunStyle(body, { colour: event.target.value.slice(1).toUpperCase() }))}
               />
             </label>
-            {tool(words.alignLeft, () => updateText((body) => withAlignment(body, 'left')), '≡', { disabled: !textSelected })}
-            {tool(words.alignCenter, () => updateText((body) => withAlignment(body, 'center')), '≣', { disabled: !textSelected })}
-            {tool(words.alignRight, () => updateText((body) => withAlignment(body, 'right')), '≢', { disabled: !textSelected })}
+            {tool(words.alignLeft, () => updateText((body) => withAlignment(body, 'left')), 'alignLeft', { disabled: !textSelected })}
+            {tool(words.alignCenter, () => updateText((body) => withAlignment(body, 'center')), 'alignCenter', { disabled: !textSelected })}
+            {tool(words.alignRight, () => updateText((body) => withAlignment(body, 'right')), 'alignRight', { disabled: !textSelected })}
           </div>
           <div className="rely-tool-group">
             <label className="rely-tool rely-tool-colour" title={words.fill}>
-              <span aria-hidden="true">{'▧'}</span>
+              <Icon name="fillColour" />
               <input
                 type="color"
                 aria-label={words.fill}
@@ -1064,7 +1065,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
               />
             </label>
             <label className="rely-tool rely-tool-colour" title={words.outline}>
-              <span aria-hidden="true">{'▢'}</span>
+              <Icon name="outlineColour" />
               <input
                 type="color"
                 aria-label={words.outline}
@@ -1076,7 +1077,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
               />
             </label>
             <label className="rely-tool rely-slide-rotation" title={words.rotate}>
-              <span aria-hidden="true">{'⟳'}</span>
+              <Icon name="rotate" />
               <input
                 type="number"
                 aria-label={words.rotate}
@@ -1093,18 +1094,18 @@ export const SlideEditor = forwardRef(function SlideEditor(
           </div>
           {tableSelected ? (
             <div className="rely-tool-group">
-              {tool(words.addTableRow, () => updateTable((table) => withTableRow(table, cell.row)), '+━')}
-              {tool(words.addTableColumn, () => updateTable((table) => withTableColumn(table, cell.column)), '+┃')}
+              {tool(words.addTableRow, () => updateTable((table) => withTableRow(table, cell.row)), 'insertRow')}
+              {tool(words.addTableColumn, () => updateTable((table) => withTableColumn(table, cell.column)), 'insertColumn')}
               {tool(words.deleteTableRow, () => {
                 updateTable((table) => withoutTableRow(table, cell.row));
                 setActiveCell(null);
-              }, '−━')}
+              }, 'deleteRow')}
               {tool(words.deleteTableColumn, () => {
                 updateTable((table) => withoutTableColumn(table, cell.column));
                 setActiveCell(null);
-              }, '−┃')}
+              }, 'deleteColumn')}
               <label className="rely-tool rely-tool-colour" title={words.cellFill}>
-                <span aria-hidden="true">{'▦'}</span>
+                <Icon name="fillColour" />
                 <input
                   type="color"
                   aria-label={words.cellFill}
@@ -1117,9 +1118,9 @@ export const SlideEditor = forwardRef(function SlideEditor(
             </div>
           ) : null}
           <div className="rely-tool-group">
-            {tool(words.effects, () => setEffectsOpen((open) => !open), '✧', { disabled: !slide, pressed: effectsOpen })}
-            {tool(words.play, () => setShowing(slideIndex), '▶', { disabled: !slide })}
-            {tool(words.playFromStart, () => setShowing(0), '⏮', { disabled: !slide })}
+            {tool(words.effects, () => setEffectsOpen((open) => !open), 'effects', { disabled: !slide, pressed: effectsOpen })}
+            {tool(words.play, () => setShowing(slideIndex), 'play', { disabled: !slide })}
+            {tool(words.playFromStart, () => setShowing(0), 'playFromStart', { disabled: !slide })}
           </div>
         </div>
       ) : null}

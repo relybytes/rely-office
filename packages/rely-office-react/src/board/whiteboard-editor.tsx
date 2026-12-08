@@ -56,6 +56,7 @@ import {
 } from '../runtime/boards.js';
 import { alignOffsets, distributeOffsets, scaledPatch, shiftedPatch, type BoardAlignment, type BoardDistribution, type BoardOrderStep } from './board-arrange.js';
 import { BoardIcon, type BoardIconName } from './board-icons.js';
+import { Icon } from '../icons.js';
 import { BoardImageError, imageUrl, prepareBoardImage } from './board-images.js';
 import { BoardContextMenu, type BoardMenuItem } from './board-menu.js';
 import { pasteMenuItem } from '../menu/clipboard.js';
@@ -3435,10 +3436,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
           ))}
         </select>,
         <button key="bold" type="button" className="rely-tool" aria-pressed={Boolean(first.bold)} aria-label={labels.bold} title={labels.bold} onClick={() => update({ bold: !first.bold })}>
-          <b>B</b>
+          <Icon name="bold" />
         </button>,
         <button key="italic" type="button" className="rely-tool" aria-pressed={Boolean(first.italic)} aria-label={labels.italic} title={labels.italic} onClick={() => update({ italic: !first.italic })}>
-          <i>I</i>
+          <Icon name="italic" />
         </button>,
       );
     }
