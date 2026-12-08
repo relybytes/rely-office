@@ -617,7 +617,8 @@ export const RelySectionBreak = Node.create({
 export const RelyCtrlHistoryKeys = Extension.create({
   name: 'relyCtrlHistoryKeys',
   addKeyboardShortcuts() {
-    if (!isApplePlatform()) return {};
+    const keys: Record<string, () => boolean> = {};
+    if (!isApplePlatform()) return keys;
     const run = (name: 'undo' | 'redo') => () => {
       const command = (this.editor.commands as unknown as Record<string, (() => boolean) | undefined>)[name];
       return command ? command() : false;
