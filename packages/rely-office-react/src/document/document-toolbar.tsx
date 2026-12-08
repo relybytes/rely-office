@@ -165,6 +165,7 @@ export function DocumentToolbar({
   pageView,
   onPageView,
   findRequest = 0,
+  linkRequest = 0,
   documentFamilies = [],
 }: Readonly<{
   editor: Editor;
@@ -178,6 +179,8 @@ export function DocumentToolbar({
   onPageView: (enabled: boolean) => void;
   /** Raised by the editor on Ctrl+F, to open the find panel. */
   findRequest?: number;
+  /** Raised by one to open the link field, for the context menu's Insert link and Edit link. */
+  linkRequest?: number;
   /** The families the document names, listed before the standard ones. */
   documentFamilies?: readonly string[];
 }>): ReactElement {
@@ -192,6 +195,13 @@ export function DocumentToolbar({
   useEffect(() => {
     if (findRequest > 0) setPanel('find');
   }, [findRequest]);
+
+  useEffect(() => {
+    if (linkRequest <= 0) return;
+    setPanel('link');
+    setLinkAddress((editor.getAttributes('link').href as string | undefined) ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens the field
+  }, [linkRequest]);
 
   const state = useEditorState({
     editor,

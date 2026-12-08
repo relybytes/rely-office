@@ -1,6 +1,8 @@
 // Copyright 2026 RelyBytes S.r.l. <https://relybytes.com>
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
+import { ENGLISH_CONTEXT_MENU_LABELS, ITALIAN_CONTEXT_MENU_LABELS } from '../menu/labels.js';
+
 /** The words of the document editor's toolbar; a host passes its own language. */
 export interface DocumentEditorLabels {
   toolbar: string;
@@ -124,6 +126,29 @@ export interface DocumentEditorLabels {
   findCount: (current: number, total: number) => string;
   /** The words under a page in the page view. */
   pageNumber: (page: number) => string;
+  /** The context menu of the page (right click, Shift+F10, the Menu key) and its entries. */
+  contextMenu: string;
+  cut: string;
+  copy: string;
+  paste: string;
+  pastePlainText: string;
+  /** Why Paste is off: the browser does not let the page read the clipboard. */
+  pasteUnavailable: string;
+  selectAll: string;
+  insertLink: string;
+  editLink: string;
+  openLink: string;
+  copyLinkAddress: string;
+  insertRowAbove: string;
+  insertRowBelow: string;
+  insertColumnLeft: string;
+  insertColumnRight: string;
+  deleteImage: string;
+  /** The alternative text of an image, read out in its place. */
+  editAltText: string;
+  altText: string;
+  apply: string;
+  cancel: string;
 }
 
 export const ENGLISH_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
@@ -238,6 +263,26 @@ export const ENGLISH_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   rejectChange: 'Reject change',
   findCount: (current, total) => (total === 0 ? 'No results' : `${current} of ${total}`),
   pageNumber: (page) => `Page ${page}`,
+  contextMenu: 'Document actions',
+  cut: ENGLISH_CONTEXT_MENU_LABELS.cut,
+  copy: ENGLISH_CONTEXT_MENU_LABELS.copy,
+  paste: ENGLISH_CONTEXT_MENU_LABELS.paste,
+  pastePlainText: ENGLISH_CONTEXT_MENU_LABELS.pastePlainText,
+  pasteUnavailable: ENGLISH_CONTEXT_MENU_LABELS.pasteUnavailable,
+  selectAll: ENGLISH_CONTEXT_MENU_LABELS.selectAll,
+  insertLink: 'Insert link',
+  editLink: 'Edit link',
+  openLink: 'Open link',
+  copyLinkAddress: 'Copy link address',
+  insertRowAbove: 'Insert row above',
+  insertRowBelow: 'Insert row below',
+  insertColumnLeft: 'Insert column left',
+  insertColumnRight: 'Insert column right',
+  deleteImage: 'Delete image',
+  editAltText: 'Edit alt text',
+  altText: 'Alt text',
+  apply: 'Apply',
+  cancel: 'Cancel',
 };
 
 export const ITALIAN_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
@@ -352,4 +397,24 @@ export const ITALIAN_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   rejectChange: 'Rifiuta modifica',
   findCount: (current, total) => (total === 0 ? 'Nessun risultato' : `${current} di ${total}`),
   pageNumber: (page) => `Pagina ${page}`,
+  contextMenu: 'Azioni sul documento',
+  cut: ITALIAN_CONTEXT_MENU_LABELS.cut,
+  copy: ITALIAN_CONTEXT_MENU_LABELS.copy,
+  paste: ITALIAN_CONTEXT_MENU_LABELS.paste,
+  pastePlainText: ITALIAN_CONTEXT_MENU_LABELS.pastePlainText,
+  pasteUnavailable: ITALIAN_CONTEXT_MENU_LABELS.pasteUnavailable,
+  selectAll: ITALIAN_CONTEXT_MENU_LABELS.selectAll,
+  insertLink: 'Inserisci collegamento',
+  editLink: 'Modifica collegamento',
+  openLink: 'Apri collegamento',
+  copyLinkAddress: 'Copia indirizzo del collegamento',
+  insertRowAbove: 'Inserisci riga sopra',
+  insertRowBelow: 'Inserisci riga sotto',
+  insertColumnLeft: 'Inserisci colonna a sinistra',
+  insertColumnRight: 'Inserisci colonna a destra',
+  deleteImage: 'Elimina immagine',
+  editAltText: 'Modifica testo alternativo',
+  altText: 'Testo alternativo',
+  apply: 'Applica',
+  cancel: 'Annulla',
 };

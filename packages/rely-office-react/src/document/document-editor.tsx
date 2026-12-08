@@ -39,6 +39,9 @@ import { TRACK_SKIP } from './track-changes.js';
 import { contentReferences, type ContentReferences } from './references.js';
 import { fontStack, loadDocumentFonts, usedFamilies } from './fonts.js';
 import { isCommand, keepBrowserKeys } from '../keyboard.js';
+import { ContextMenu } from '../menu/context-menu.js';
+import { useContextMenu } from '../menu/use-context-menu.js';
+import { AltTextDialog, documentMenuItems, selectAtPoint } from './document-menu.js';
 
 /** Twentieths of a point as CSS pixels. */
 const TWIPS_PER_PIXEL = 15;
@@ -277,6 +280,9 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   const [pages, setPages] = useState(1);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [panelTab, setPanelTab] = useState<DocumentPanelTab | null>(null);
+  const [linkRequest, setLinkRequest] = useState(0);
+  const [altText, setAltText] = useState<{ x: number; y: number; alt: string; at: number } | null>(null);
+  const surface = useRef<HTMLDivElement>(null);
   const panelChosen = useRef(false);
 
   const current = useCallback(
@@ -540,6 +546,44 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
     [editor, current, document],
   );
 
+  const contextMenu = useContextMenu({
+    ref: surface,
+    disabled: !editor,
+    // The spelling suggestions stay in the browser's menu: Ctrl or Shift with the right click.
+    textSurface: true,
+    ownField: (element) => element === editor?.view.dom,
+    keyboardAnchor: () => {
+      if (!editor) return null;
+      try {
+        const at = editor.view.coordsAtPos(editor.state.selection.from);
+        return { x: at.left, y: at.bottom };
+      } catch {
+        return null;
+      }
+    },
+    onOpen: ({ x, y, source }) => {
+      if (!editor) return false;
+      if (source !== 'keyboard') selectAtPoint(editor, x, y);
+      return undefined;
+    },
+  });
+  const menuItems = () => {
+    if (!editor) return [];
+    // The image the menu is about, before the focus coming back moves the selection.
+    const imageAt = editor.state.selection.from;
+    return documentMenuItems({
+      editor,
+      labels: words,
+      editable,
+      onLink: toolbar && editable ? () => setLinkRequest((count) => count + 1) : undefined,
+      onComment: editable ? addComment : undefined,
+      onAltText: () => {
+        const place = contextMenu.menu ?? { x: 0, y: 0 };
+        setAltText({ x: place.x, y: place.y, alt: (editor.state.doc.nodeAt(imageAt)?.attrs.alt as string | undefined) ?? '', at: imageAt });
+      },
+    });
+  };
+
   const defaultFont = aside.defaultFont;
   const fontStyle = {
     ...(defaultFont?.family ? { '--rely-document-font': fontStack(defaultFont.family) } : {}),
@@ -616,6 +660,7 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
           pageView={pageView}
           onPageView={setPageView}
           findRequest={findRequest}
+          linkRequest={linkRequest}
           documentFamilies={documentFamilies}
         />
       ) : null}
@@ -636,7 +681,9 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
             ) : null}
             {pageView && sidePanel ? <div className="rely-page-band-slot rely-page-band-slot-header">{headerBand}</div> : null}
             {!pageView && sidePanel ? headerBand : null}
-            <EditorContent editor={editor} />
+            <div ref={surface} className="rely-document-content" {...contextMenu.handlers}>
+              <EditorContent editor={editor} />
+            </div>
             {pageView && !sidePanel ? (
               <div className="rely-page-footer rely-page-footer-last" aria-hidden="true">
                 {footer(pages, pages)}
@@ -667,6 +714,27 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
         ) : null}
         {sidePanel ? <DocumentPanelRail tab={panelTab} counts={counts} labels={words} onTab={openPanel} /> : null}
       </div>
+      {contextMenu.menu && editor ? (
+        <ContextMenu label={words.contextMenu} items={menuItems()} x={contextMenu.menu.x} y={contextMenu.menu.y} onClose={contextMenu.close} />
+      ) : null}
+      {altText && editor ? (
+        <AltTextDialog
+          labels={words}
+          initial={altText.alt}
+          x={altText.x}
+          y={altText.y}
+          onClose={() => {
+            setAltText(null);
+            editor.commands.focus();
+          }}
+          onApply={(alt) => {
+            setAltText(null);
+            // The image the menu was opened on, wherever the focus left the selection since.
+            const { at } = altText;
+            editor.chain().focus().setNodeSelection(at).updateAttributes('image', { alt }).setNodeSelection(at).run();
+          }}
+        />
+      ) : null}
       {poweredBy ? <PoweredBy /> : null}
     </div>
   );
