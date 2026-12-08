@@ -325,8 +325,10 @@ or the Menu key opens the context menu. On an object it acts on the selection (t
 first): cut, copy, paste, duplicate, bring forward, send backward, bring to front, send to back,
 connect (two objects), edit the text (one note, shape, text, frame or connector), the alternative
 text (one image: the focus goes to its field in the floating toolbar), delete. On the canvas: paste
-here, add a note here, select all, fit to view. A reader gets copy, select all and fit. Each entry
-shows its shortcut and does exactly what the shortcut does.
+here, add a note here, insert here (a submenu: a shape of the last geometry, a text, a frame, each
+centred on the point the menu opened at), select all, fit to view. A reader gets copy, select all
+and fit. Each entry shows its shortcut and does exactly what the shortcut does. Objects cannot be
+locked: a lock needs a new field of the board format (see [context-menus.md](context-menus.md)).
 
 The menu is the shared `ContextMenu` ([context-menus.md](context-menus.md)), placed at window
 coordinates and kept inside the window: the first enabled entry takes the focus, the arrows, Home,

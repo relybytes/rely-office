@@ -738,6 +738,36 @@ new one, the relationships following, and a pivot cache an id no other uses. A s
 `SheetDocument` of both packages has `sheetSnapshot(sheet)`, an opaque text, and
 `restoreSheet(index, snapshot)`.
 
+### Sheet tabs
+
+Besides `add_sheet`, `rename_sheet` and `remove_sheet` (`src/model.rs`), `src/tabs.rs` gives a
+sheet's tab what a spreadsheet's tab menu offers:
+
+- `duplicate_sheet(sheet, name)` copies a sheet just after it and returns the copy's index: cells
+  and formulas, looks, sizes, merges, rules, validations, comments and threads, the filter, the
+  frozen panes, the tab colour, the pictures, the charts and the pivot tables, plus its own copy of
+  the names that belong to the sheet. The parts of its drawing and pivot tables get names no other
+  sheet uses (as `restore_sheet` renames them) and its pivot caches new ids. The copy's formulas
+  name the sheets the original's named; a copy of a hidden sheet is shown, and its macro code name
+  is left out. The caller gives the name: `SheetGrid` uses `copyOfSheet(name, number)`, "Copia di
+  Foglio1", cut to 31 characters and numbered until no sheet has it.
+- `move_sheet(from, to)` moves a sheet so it ends at index `to`; the others close the gap, the
+  names that belong to each sheet follow it, and formulas, which name sheets by name, are
+  unchanged.
+- `set_sheet_hidden(sheet, hidden)` hides or shows a tab; its cells stay and still compute. Hiding
+  the only sheet shown is refused with `LAST_SHEET`, and removing the last sheet shown shows the
+  first sheet left, so a workbook always has a tab to open.
+- `set_sheet_tab_color(sheet, colour)` takes `RRGGBB` or `#RRGGBB` (`INVALID_STYLE` otherwise), or
+  `None` for the default.
+
+`Sheet::hidden` and `Sheet::tab_color` (`RRGGBB`) carry them. An xlsx keeps them as the sheet's
+`state="hidden"` in `workbook.xml` (a `veryHidden` sheet reads as hidden) and `<tabColor
+rgb="FFRRGGBB"/>` in the worksheet's `sheetPr`; when the first sheet is hidden the workbook view
+opens on the first sheet shown (`activeTab`, `firstSheet`). An ods keeps them in the table's
+automatic style: `table:display="false"` and `tableooo:tab-color="#rrggbb"`, as LibreOffice
+writes them. Both are read back, the hidden state through calamine's sheet list, so a snapshot
+that undoes a removal brings them back too. Tests: `src/tabs/tests.rs`.
+
 ### Edits that move cells
 
 Inserting and deleting rows and columns move the cells and every formula of the workbook follows:
@@ -831,6 +861,8 @@ each with its `input`, `display`, `kind` and `format`) and sends each action as 
 `clearStyles`, `mergeCells`, `unmergeCells`, `clearRange`, `copyRange`, `moveRange`, `insertRows`, `deleteRows`,
 `insertColumns`, `deleteColumns`, `moveRows`, `moveColumns`, `setRowsHidden`, `setColumnsHidden`,
 `setRowHeights`, `setColumnWidths`, `copyStyles`, `addSheet`, `renameSheet`, `removeSheet`,
+`duplicateSheet(sheet, name)` (returns the copy's index), `moveSheet(from, to)`,
+`setSheetHidden(sheet, hidden)`, `setSheetTabColor(sheet, '#RRGGBB' | null)`,
 `setConditionalFormats`, `setValidations`, `fillRange`, `sortRange`, `setAutoFilter`,
 `setFilterColumn`, `setFrozen`, `setDefinedName`, `removeDefinedName`, `setComment`,
 `startCommentThread`, `replyToComment`, `setCommentResolved`, `removeCommentReply`,
@@ -841,7 +873,8 @@ with `pictureBytes`, `definedNames`, `comments`, `pivotTables`, `pivotSourceFiel
 `functionNames` serve an editor's menus; `stylesJson` and
 `mergesJson` give the styles and merges to draw, `conditionalFormats`, `validations`,
 `conditionalLooks`, `validation` and `invalidCells` the rules and what they make of the cells. A
-cell of `cells` carries its `style`.
+cell of `cells` carries its `style`. `sheets()` gives each sheet's `hidden` and, when it has one,
+its `tabColor` (`#RRGGBB`).
 Every call that changes the workbook is a step of its history: `undo()` and `redo()` move along
 it and `canUndo()` and `canRedo()` say whether they can; a call that is refused leaves no step.
 `input` gives a cell as the document's locale writes it, Italian names and `;` in Italian. Failures
@@ -913,13 +946,32 @@ one step of the history and one shared operation:
 
 - A right click on a row header, a column header or the cells opens a menu (`role="menu"`) for
   the rows or columns chosen, worded for how many there are (`insertRowsAbove(3)`, "Inserisci 3
-  righe sopra"): insert above or below, left or right; delete; clear the contents; hide, and show
-  the hidden rows or columns inside the band or right beside it; resize; move up, down, left or
-  right by one; freeze down to this row or up to this column, and unfreeze; for a column, sort the
-  sheet by it from A to Z or Z to A. The sort keeps the frozen rows on top, or a heading row read
-  as the toolbar's sort reads it, and sorts a filter's range when the column is in it. The cells'
-  menu inserts and deletes rows and columns and starts the format painter. A right click inside
-  the chosen headers keeps them; elsewhere it chooses the header first.
+  righe sopra"): Cut, Copy and Paste first; insert above or below, left or right; delete; clear
+  the contents; hide, and show the hidden rows or columns inside the band or right beside it;
+  resize; move up, down, left or right by one; freeze down to this row or up to this column, and
+  unfreeze; for a column, sort the sheet by it from A to Z or Z to A, and create or remove the
+  filter. The sort keeps the frozen rows on top, or a heading row read as the toolbar's sort reads
+  it, and sorts a filter's range when the column is in it. A right click inside the chosen headers
+  keeps them; elsewhere it chooses the header first.
+- The cells' menu: Cut, Copy, Paste, Paste values only (what the cells show, no formula or look),
+  Paste formats only (the looks of cells copied in this workbook, `copyStyles`); insert and delete
+  rows and columns; Clear contents (`clearRange`) and Clear formatting (`clearStyles`); Merge cells
+  (off for one cell) and Unmerge (on when the selection meets a merge); Sort range A to Z or Z to A
+  (the toolbar's sort); Create or Remove the filter; Insert comment (the comments panel), Insert
+  chart (a column chart of the selection, the charts panel open) and Define named range (the names
+  panel); the format painter. A right click outside the selection moves it there first.
+- A sheet tab's menu (right click, or Shift+F10 and the Menu key on the focused tab): Rename (the
+  inline name field), Insert sheet, Duplicate (`duplicateSheet`), Delete (off for the only sheet),
+  Move left and Move right (past the next tab shown, `moveSheet`), Hide sheet (off for the only
+  sheet shown), Unhide sheet (a submenu of the hidden sheets) and Tab colour (a submenu of eight
+  colours and No colour, each a `menuitemcheckbox`). Hidden sheets leave the tab bar; when the
+  sheet shown is hidden, the grid shows the next sheet shown. A coloured tab has a line of its
+  colour under its name.
+- A chart on the grid (right click on its frame, or Shift+F10 while it is chosen): Edit chart (the
+  charts panel) and Delete chart (`removeChart`). Pictures a file carries have no menu: the engine
+  has no call that removes them.
+- A grid that cannot be changed opens the cells' and the headers' menus with Copy and Select all
+  only, and no menu on the tabs and charts.
 - From the keyboard: Shift+Space chooses the rows of the selection and Ctrl+Space its columns,
   Shift+F10 or the context menu key opens the menu of what is chosen (rows, columns or cells),
   the arrow keys, Home, End and typed letters move through it, Enter or Space chooses, Escape or
@@ -938,8 +990,11 @@ one step of the history and one shared operation:
   off. A double click keeps it on until Escape or another click on it. While it is on the button
   is pressed (`aria-pressed`) and the cells show a brush cursor.
 
-Cut, copy and paste stay on the keyboard and the browser's own menu: the grid's clipboard answers
-the page's clipboard events, which a menu entry cannot raise.
+Cut and Copy from a menu put the selection's text on the clipboard without a copy event
+(`writeClipboardText`) and keep the copy for a paste in this workbook, framed as Ctrl+C frames it.
+Paste from a menu pastes that copy first, formulas following and a cut moving its cells once, as
+Ctrl+V does; with no copy of its own it reads the system clipboard where the browser lets the page
+read it, else it is off with a hint pointing to Ctrl+V (see [context-menus.md](context-menus.md)).
 
 `pictures` draws the charts in the document's locale. `SheetGrid` shows each one where it sits,
 named for assistive technology as "Chart" and its title, in an editable grid and in a read-only

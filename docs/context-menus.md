@@ -1,14 +1,15 @@
 # Context menus
 
 Every editor of `@relybytes/rely-office-react` opens its context menus through one shared
-component, so a menu looks, reads and works the same in the spreadsheet, the whiteboard and the
-editors that get one later. The code is in `packages/rely-office-react/src/menu/`:
+component, so a menu looks, reads and works the same in the document, spreadsheet, presentation,
+text and whiteboard editors. The code is in `packages/rely-office-react/src/menu/`:
 
 | File | Holds |
 | --- | --- |
 | `context-menu.tsx` | `ContextMenu` and its entry type `ContextMenuItem` |
 | `use-context-menu.ts` | `useContextMenu`, which opens the menu from a right click, a long press, Shift+F10 and the Menu key; `isContextMenuKey`, `isForeignField` |
-| `clipboard.ts` | Paste from a menu: `canReadClipboard`, `readClipboard`, `pasteMenuItem` |
+| `clipboard.ts` | Paste from a menu: `canReadClipboard`, `readClipboard`, `pasteMenuItem`, and `writeClipboardText` for a copy no copy event comes with |
+| `text-actions.ts` | Cut, Copy, Paste and Select all on a text field or an editable element (`cutText`, `copyText`, `pasteText`, `selectAllText`) |
 | `labels.ts` | the generic words in Italian and English (`ITALIAN_CONTEXT_MENU_LABELS`, `ENGLISH_CONTEXT_MENU_LABELS`) |
 
 All of them are exported from the package index.
@@ -119,7 +120,21 @@ Firefox and Safari, and only in a secure context. So:
    `pasteUnavailable` ("Use Ctrl+V to paste: this browser does not let the page read the
    clipboard"), so the user knows the shortcut still works.
 
-The whiteboard's Paste and Paste here use it (see [whiteboard-editor.md](whiteboard-editor.md)).
+Every editor's Paste uses it: the whiteboard's own copy, the shapes copied in a slide editor and
+the cells copied in the workbook come first; the document and text editors have no copy of their
+own and read the system clipboard (the document editor its HTML too, through its own paste
+handling).
+
+Cut and Copy from a menu have no copy event either: the document editor runs the browser's copy
+or cut command on its selection, so its own HTML reaches the clipboard, and falls back to the plain
+text; the others write the text with `writeClipboardText`, which runs the copy command with a
+listener of its own and else the asynchronous Clipboard API.
+
+`text-actions.ts` runs the four text entries on a text area or an editable element: the browser's
+`copy`, `cut` and `insertText` commands first, inside the click, so the field's own undo and input
+events follow; where they do not run, the field is changed by hand (`setRangeText`, or the
+selection's range) and an `input` event announces it. The text editor writes through its own undo
+instead, and the presentation editor uses it on the text being written.
 
 ## Labels
 
@@ -130,18 +145,62 @@ The whiteboard's Paste and Paste here use it (see [whiteboard-editor.md](whitebo
 
 ## The editors' menus
 
-- Spreadsheet: `SheetContextMenu` (`src/sheet/sheet-menus.tsx`) maps its `SheetMenuItem`
-  (`key`, `onSelect`) to the shared entries; the row, column and cell menus are described in
-  [editing.md](editing.md).
-- Whiteboard: `BoardContextMenu` (`src/board/board-menu.tsx`) passes its entries through; the
-  editor opens it at window coordinates. Its entries are described in
-  [whiteboard-editor.md](whiteboard-editor.md).
+Every editor opens its menus from a right click, a long press of a finger, Shift+F10 and the Menu
+key, the keyboard at the selection or the caret, and gives the focus back where it was. An editor
+that cannot be changed shows only what changes nothing (Copy, Select all, Fit), or no menu where
+nothing is left. The labels of each editor's menus are in its `labels.ts`, in Italian and English.
+
+| Editor | Where | Entries |
+| --- | --- | --- |
+| Document (`document-menu.tsx`) | text | Cut, Copy, Paste, Paste as plain text, Select all, Format painter, Clear formatting, Insert link (with a toolbar), Add comment |
+| | a link at the caret | Open link, Copy link address, Edit link (the toolbar's field), Remove link |
+| | a table | Insert row above or below, Insert column left or right, Delete row, Delete column, Merge cells, Split cell, Delete table |
+| | an image | Cut, Copy, Edit alt text (a small dialog), Delete image |
+| | read only | Copy, Select all |
+| Spreadsheet (`sheet-grid.tsx`) | cells | Cut, Copy, Paste, Paste values only, Paste formats only, insert and delete rows and columns, Clear contents, Clear formatting, Merge, Unmerge, Sort range, Create or Remove a filter, Insert comment, Insert chart, Define named range, Paint format |
+| | row and column headers | Cut, Copy, Paste, then the row or column actions; a column adds Create or Remove a filter |
+| | a sheet tab | Rename, Insert sheet, Duplicate, Delete, Move left, Move right, Hide sheet, Unhide sheet (submenu), Tab colour (submenu) |
+| | a chart | Edit chart, Delete chart |
+| | read only | Copy, Select all; no tab or chart menu |
+| Presentation (`slide-editor.tsx`) | a slide thumbnail | New slide, Duplicate slide, Delete slide, Move up, Move down, Hide in the show (a toggle) |
+| | shapes | Cut, Copy, Paste, Duplicate, Delete, Bring forward, Send backward, Bring to front, Send to back, Edit text (text and tables) |
+| | the empty slide | Paste, Select all, Text box, Rectangle, Ellipse |
+| | the text being written | Cut, Copy, Paste, Select all |
+| | read only | no menu |
+| Text (`text-editor.tsx`) | the text | Cut, Copy, Paste, Select all, each a step of the editor's own undo |
+| | read only | Copy, Select all |
+| Whiteboard (`whiteboard-editor.tsx`) | the selection | Cut, Copy, Paste, Duplicate, Bring forward, Send backward, Bring to front, Send to back, Connect (two objects), Edit text, Edit alt text (an image), Delete |
+| | the empty canvas | Paste here, Add a note here, Insert here (shape, text, frame), Select all, Fit |
+| | read only | Copy on the selection; Select all and Fit on the canvas |
+
+Things to know:
+
+- The spreadsheet's `SheetContextMenu` (`src/sheet/sheet-menus.tsx`) maps its `SheetMenuItem`
+  (`key`, `onSelect`, `submenu`, `checked`) to the shared entries; the whiteboard's
+  `BoardContextMenu` (`src/board/board-menu.tsx`) passes its entries through. The other editors
+  use `ContextMenu` directly. Details per editor: [editing.md](editing.md) for the spreadsheet,
+  [whiteboard-editor.md](whiteboard-editor.md) for the whiteboard.
+- A right click selects what it is on first: a cell outside the selection, a shape that is not
+  chosen, the slide of a thumbnail, an image or a place in the document's text (an image chosen
+  whole, a click inside the selection keeping it). A right click on the slide keeps the shapes
+  chosen and the text being written, which a left press would leave.
+- The text being written on a slide stays in editing while its menu has the focus, and the part
+  chosen when the menu opened is chosen again before an entry runs; the text is kept when the menu
+  closes on a press elsewhere, as its blur would keep it.
+- In text surfaces (the document, a text being written on a slide, the text editor) Ctrl or Shift
+  with the right click opens the browser's menu, with its spelling suggestions.
+- Not offered: grouping shapes or whiteboard objects and locking whiteboard objects. The slide
+  model has no groups, and a lock needs a new field in the board format (`.rboard`), whose
+  versioning makes a new field a new minor version that older editors open read only; that is a
+  format decision of its own.
 
 ## Trying it locally
 
 ```sh
 cd packages/rely-office-react
-npx vitest run test/context-menu.test.tsx test/sheet-grid-actions.test.tsx test/whiteboard-polish.test.tsx
+npx vitest run test/context-menu.test.tsx test/sheet-context-menus.test.tsx \
+  test/slide-context-menus.test.tsx test/whiteboard-polish.test.tsx \
+  src/document/document-menu.test.tsx src/text/text-menu.test.tsx
 ```
 
-The demo (`npm run demo` in the same package) shows the spreadsheet's and the whiteboard's menus.
+The demo (`npm run demo` in the same package) shows every editor's menus.

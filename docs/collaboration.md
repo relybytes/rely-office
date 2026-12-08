@@ -232,6 +232,18 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
   another client put back at or before it moves it right. Redoing removes the sheet again. A sheet
   past the snapshot's 16 MB cannot be kept, and removing it clears this client's undo and redo; an
   undo of a removal is given up, with the undo and redo, when another sheet took the name since.
+- The sheet tab operations are mutators too, with these arguments:
+  `duplicateSheet(sheet: number, name: string)` (returns the copy's index, `sheet + 1`),
+  `moveSheet(from: number, to: number)`, `setSheetHidden(sheet: number, hidden: boolean)` and
+  `setSheetTabColor(sheet: number, color: string | null)` (`#RRGGBB`, or `null` for none). A room
+  that checks the operations it accepts must allow these four signatures. A copy inserts a sheet
+  at `sheet + 1`: the others' sheet indexes from there move right, as past a sheet put back. A
+  move takes a sheet out and puts it in at `to`: every sheet index of the others follows its sheet
+  (`movedSheetIndex`), a place between sheets moves as the sheet's removal and insertion move it,
+  and another move of the same sheet starts from where this one left it. A removal before a move
+  drops a move of the removed sheet and moves the others' places left. Hiding and colouring a tab
+  move no index. Their undo: the copy's removal (`removeSheet` of the index the copy got), the move
+  back (`moveSheet(to, from)`), and the hidden state and tab colour the sheet had.
 - `whenIdle()` resolves once every waiting edit has its turn, so a save writes what the room has
   and nothing it does not.
 - `setSelection` and `remoteSelections` share where each client's selection is; the grid draws
