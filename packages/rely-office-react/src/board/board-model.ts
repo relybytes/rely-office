@@ -225,9 +225,10 @@ function frameTitleHit(frame: BoardFrame, point: BoardPoint): boolean {
 /**
  * Whether `point` is on `object`: `slack` units around a box or an outline, `lineSlack` units
  * around a connector or a stroke (beyond half its width). Ellipses, diamonds and triangles are
- * taken by their own outline, not by their box.
+ * taken by their own outline, not by their box. A frame is a container: it is taken only by its
+ * title strip and within `frameReach` units of its outline, never by the empty space inside it.
  */
-export function hits(object: BoardObject, point: BoardPoint, slack: number, lineSlack: number = slack): boolean {
+export function hits(object: BoardObject, point: BoardPoint, slack: number, lineSlack: number = slack, frameReach: number = slack * 2): boolean {
   if (object.type === 'connector') {
     const points = routePolyline(object);
     for (let index = 1; index < points.length; index += 1) {
@@ -245,21 +246,23 @@ export function hits(object: BoardObject, point: BoardPoint, slack: number, line
   }
   const bounds = boundsOf(object)!;
   const local = turn(point, centreOf(bounds), -rotationOf(object));
-  // A frame is taken by its title, its edge, or anywhere inside when nothing else is there.
-  if (object.type === 'frame' && frameTitleHit(object, local)) return true;
+  if (object.type === 'frame') return onFrameEdge(object, local, frameReach);
   if (object.type === 'shape') return onShape(object.geometry ?? 'rectangle', bounds, local, slack);
   return onShape('rectangle', bounds, local, slack);
 }
 
-/** The frontmost object at `point`: frames only when no other object is there. */
-export function objectAt(objects: readonly BoardObject[], point: BoardPoint, slack: number, lineSlack: number = slack): BoardObject | null {
+/**
+ * The frontmost object at `point`: frames (by their title strip or outline) only when no other
+ * object is there.
+ */
+export function objectAt(objects: readonly BoardObject[], point: BoardPoint, slack: number, lineSlack: number = slack, frameReach: number = slack * 2): BoardObject | null {
   for (let index = objects.length - 1; index >= 0; index -= 1) {
     const object = objects[index]!;
     if (object.type !== 'frame' && hits(object, point, slack, lineSlack)) return object;
   }
   for (let index = objects.length - 1; index >= 0; index -= 1) {
     const object = objects[index]!;
-    if (object.type === 'frame' && hits(object, point, slack, lineSlack)) return object;
+    if (object.type === 'frame' && hits(object, point, slack, lineSlack, frameReach)) return object;
   }
   return null;
 }
@@ -558,4 +561,161 @@ export function nextZoom(zoom: number, direction: 1 | -1): number {
 export function formatTimer(milliseconds: number): string {
   const seconds = Math.ceil(Math.max(0, milliseconds) / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+// Quick create, neighbours and search ------------------------------------------------------------
+
+/** A direction on the board, for quick create and for walking along connectors. */
+export type BoardDirection = 'up' | 'right' | 'down' | 'left';
+
+/** A side anchor of an object: where a connection dot sits. */
+export type BoardSide = 'top' | 'right' | 'bottom' | 'left';
+
+export const BOARD_SIDES: readonly BoardSide[] = ['top', 'right', 'bottom', 'left'];
+
+/** The side an object is left from in a direction. */
+export const SIDE_OF: Readonly<Record<BoardDirection, BoardSide>> = { up: 'top', right: 'right', down: 'bottom', left: 'left' };
+
+/** The direction a side faces. */
+export const DIRECTION_OF: Readonly<Record<BoardSide, BoardDirection>> = { top: 'up', right: 'right', bottom: 'down', left: 'left' };
+
+export const OPPOSITE_SIDE: Readonly<Record<BoardSide, BoardSide>> = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' };
+
+const VECTOR: Readonly<Record<BoardDirection, BoardPoint>> = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
+
+/** The direction of an arrow key, or null for any other key. */
+export function arrowDirection(key: string): BoardDirection | null {
+  return key === 'ArrowUp' ? 'up' : key === 'ArrowRight' ? 'right' : key === 'ArrowDown' ? 'down' : key === 'ArrowLeft' ? 'left' : null;
+}
+
+/** The space quick create leaves between a node and the next one, in board units. */
+export const QUICK_CREATE_GAP = 80;
+/** How far sideways quick create steps past an object in the way, beyond the node's own size. */
+export const QUICK_CREATE_STEP = 40;
+
+/** What quick create and the connection dots work on: notes, shapes, text and images. */
+export type BoardNode = Extract<BoardObject, { type: 'note' | 'shape' | 'text' | 'image' }>;
+
+export function isNode(object: BoardObject | undefined | null): object is BoardNode {
+  return !!object && (object.type === 'note' || object.type === 'shape' || object.type === 'text' || object.type === 'image');
+}
+
+/** Whether an object holds text a person types: a note, a shape or a text object. */
+export function holdsText(object: BoardObject | undefined | null): object is Extract<BoardObject, { type: 'note' | 'shape' | 'text' }> {
+  return !!object && (object.type === 'note' || object.type === 'shape' || object.type === 'text');
+}
+
+/** A copy of a node with a new id and no text: same geometry, size, colours, outline and font. */
+export function blankCopy<T extends BoardNode>(source: T, newId: () => string = newObjectId): T {
+  const copy = { ...source, id: newId() } as T & { frameId?: string | null; text?: string };
+  delete copy.frameId;
+  if (source.type !== 'image') copy.text = '';
+  return copy;
+}
+
+function overlaps(first: BoardBounds, second: BoardBounds): boolean {
+  return first.x < second.x + second.width && second.x < first.x + first.width && first.y < second.y + second.height && second.y < first.y + first.height;
+}
+
+/** Whether a box is clear of every object but frames and connectors (a node may sit in a frame). */
+export function isFree(objects: readonly BoardObject[], box: BoardBounds, except: ReadonlySet<string> = new Set()): boolean {
+  return objects.every((object) => {
+    if (object.type === 'frame' || object.type === 'connector' || except.has(object.id)) return true;
+    const extent = extentOf(object);
+    return !extent || !overlaps(extent, box);
+  });
+}
+
+/**
+ * The copy of `source` quick create adds in `direction`: `gap` units away or, when an object is
+ * in the way, stepped sideways by the node's size and 40 until the spot is free (five tries,
+ * alternating sides); the first spot when none is free.
+ */
+export function placeConnectedClone<T extends BoardNode>(objects: readonly BoardObject[], source: T, direction: BoardDirection, gap: number = QUICK_CREATE_GAP, newId?: () => string): T {
+  const clone = blankCopy(source, newId);
+  const [vx, vy] = VECTOR[direction];
+  const x = source.x + vx * (source.width + gap);
+  const y = source.y + vy * (source.height + gap);
+  const stepX = vy !== 0 ? source.width + QUICK_CREATE_STEP : 0;
+  const stepY = vx !== 0 ? source.height + QUICK_CREATE_STEP : 0;
+  for (const offset of [0, 1, -1, 2, -2]) {
+    const box = { x: x + offset * stepX, y: y + offset * stepY, width: source.width, height: source.height };
+    if (isFree(objects, box, new Set([source.id]))) return { ...clone, x: Math.round(box.x), y: Math.round(box.y) };
+  }
+  return { ...clone, x: Math.round(x), y: Math.round(y) };
+}
+
+/**
+ * The object connected to `source` that lies in `direction` from it (its centre within 45° of the
+ * direction), the nearest one; null when there is none.
+ */
+export function neighbourInDirection(objects: readonly BoardObject[], source: BoardObject, direction: BoardDirection): BoardObject | null {
+  const bounds = boundsOf(source);
+  if (!bounds) return null;
+  const centre = centreOf(bounds);
+  const byId = new Map(objects.map((object) => [object.id, object]));
+  const [vx, vy] = VECTOR[direction];
+  let best: BoardObject | null = null;
+  let bestDistance = Infinity;
+  for (const connector of connectorsOf(objects, new Set([source.id]))) {
+    for (const end of [connector.from, connector.to]) {
+      if (!('objectId' in end) || end.objectId === source.id) continue;
+      const other = byId.get(end.objectId);
+      const box = other ? boundsOf(other) : null;
+      if (!other || !box) continue;
+      const [ox, oy] = centreOf(box);
+      const along = (ox - centre[0]) * vx + (oy - centre[1]) * vy;
+      const across = Math.abs((ox - centre[0]) * vy - (oy - centre[1]) * vx);
+      if (along <= 0 || across > along) continue;
+      const distance = Math.hypot(ox - centre[0], oy - centre[1]);
+      if (distance < bestDistance) {
+        best = other;
+        bestDistance = distance;
+      }
+    }
+  }
+  return best;
+}
+
+/** An emoji as a sticker: a text object of size 64 centred on `at`. */
+export function newEmoji(emoji: string, at: BoardPoint): BoardText {
+  return { id: newObjectId(), type: 'text', x: Math.round(at[0] - 48), y: Math.round(at[1] - 40), width: 96, height: 80, text: emoji, fontFamily: 'sans', fontSize: 64, color: 'black' };
+}
+
+/** Text folded for a search: lower case, without accents. */
+export function foldForSearch(text: string): string {
+  return text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+
+function spelledThrough(needle: string, haystack: string): boolean {
+  let at = 0;
+  for (const character of haystack) {
+    if (character === needle[at]) at += 1;
+    if (at === needle.length) return true;
+  }
+  return needle.length === 0;
+}
+
+/**
+ * How well `query` matches an entry named by `texts` (its label and keywords): every word of the
+ * query must start one of them, start a word of one, appear in one or be spelt in order through
+ * one. Null when a word matches nothing; higher is better.
+ */
+export function searchScore(query: string, texts: readonly string[]): number | null {
+  const words = foldForSearch(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 0;
+  const folded = texts.map(foldForSearch);
+  let total = 0;
+  for (const word of words) {
+    let best = 0;
+    for (const text of folded) {
+      if (text.startsWith(word)) best = Math.max(best, 4);
+      else if (text.split(/[\s\-_/]+/).some((part) => part.startsWith(word))) best = Math.max(best, 3);
+      else if (text.includes(word)) best = Math.max(best, 2);
+      else if (word.length > 2 && spelledThrough(word, text)) best = Math.max(best, 1);
+    }
+    if (best === 0) return null;
+    total += best;
+  }
+  return total;
 }
