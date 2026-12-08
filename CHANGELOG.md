@@ -20,6 +20,9 @@ below 1.0, a minor version may change the API.
   `toSheetEngineError`.
 - `SheetGrid` ran the fill of the fill handle inside a React state updater, which React may call
   twice; it now runs once, in the mouseup handler.
+- After a trap, a host that gives `SheetGrid` a new workbook at once (inside `onEngineError`)
+  sees it drawn: the engine boundary starts afresh for each workbook. Errors thrown by the host's
+  `onReload` or change listeners while `SheetCollaboration` handles a trap no longer escape it.
 
 ## 0.17.0
 

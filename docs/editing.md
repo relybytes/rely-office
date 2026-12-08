@@ -849,7 +849,8 @@ A bug of the engine (a Rust panic) traps the WebAssembly call it happens in and 
 ("attempted to take ownership of Rust value while it was borrowed"). The browser runtime turns
 the trap into a `SheetEngineError` (code `ENGINE_FAILURE`, the trap as its `cause`), throws the
 same error on every later call instead of reaching the engine, and makes `free()` do nothing on
-that object: it is left to the garbage collector, so a host's cleanup never throws.
+that object: it is left as it is, so a host's cleanup never throws; its memory stays taken in the engine's
+heap until the page reloads, because the trap left the object borrowed for good.
 `toSheetEngineError(error)` tells such an error (or a raw trap) from a refused edit.
 
 `SheetGrid` catches the trap, whether it comes from an edit or from drawing, so it never reaches

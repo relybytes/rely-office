@@ -311,8 +311,18 @@ export class SheetCollaboration {
     this.pending = [];
     this.undoSteps = [];
     this.redoSteps = [];
-    this.options.onReload?.();
-    this.notify();
+    // The host's callbacks may touch the trapped workbook again: their errors must not escape
+    // the handling of the trap (a socket handler, or the local edit that trapped).
+    try {
+      this.options.onReload?.();
+    } catch {
+      // The host reopens the workbook its own way.
+    }
+    try {
+      this.notify();
+    } catch {
+      // A listener that reads the workbook fails; the others were told.
+    }
     return true;
   }
 

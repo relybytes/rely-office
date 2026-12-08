@@ -2260,6 +2260,18 @@ interface EngineBoundaryProps {
   children: ReactNode;
 }
 
+/** A number per workbook, so the engine boundary starts afresh for each `sheet` it is given. */
+const workbookKeys = new WeakMap<object, number>();
+let nextWorkbookKey = 0;
+function workbookKey(sheet: object): number {
+  let key = workbookKeys.get(sheet);
+  if (key === undefined) {
+    key = nextWorkbookKey++;
+    workbookKeys.set(sheet, key);
+  }
+  return key;
+}
+
 /**
  * Catches an engine trap thrown while the grid draws, so it reaches `SheetGrid` instead of the
  * host's error boundary; any other error goes on up.
@@ -2324,7 +2336,7 @@ export const SheetGrid = forwardRef(function SheetGrid(props: SheetGridProps, re
     );
   }
   return (
-    <EngineBoundary report={report}>
+    <EngineBoundary key={workbookKey(sheet)} report={report}>
       <SheetGridView {...props} ref={ref} reportEngineFailure={report} />
     </EngineBoundary>
   );
