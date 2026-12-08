@@ -140,6 +140,8 @@ pub struct SheetLayout {
     pub array_formulas: Vec<((u32, u32), CellRange)>,
     /// The comments on the sheet's cells, in the order the file gives them.
     pub comments: Vec<crate::sheet_names::CellComment>,
+    /// The colour of the sheet's tab as `RRGGBB`, when the file gives one as a colour.
+    pub tab_color: Option<String>,
 }
 
 /// The filter buttons of a sheet: the range they head and the values each filtered column
@@ -501,6 +503,20 @@ fn first_code_name(xml: &str, element: &str) -> Result<Option<String>, OfficeErr
     }
 }
 
+/// A tab colour as `RRGGBB` from the `AARRGGBB` or `RRGGBB` of a file; anything else is none.
+#[must_use]
+pub fn tab_colour(value: &str) -> Option<String> {
+    let value = value.trim().trim_start_matches('#');
+    let rgb = match value.len() {
+        8 => &value[2..],
+        6 => value,
+        _ => return None,
+    };
+    rgb.chars()
+        .all(|character| character.is_ascii_hexdigit())
+        .then(|| rgb.to_ascii_uppercase())
+}
+
 /// The print settings of one worksheet part.
 /// The layout of a worksheet part, with the differential format each rule of its conditional
 /// formats names.
@@ -592,6 +608,9 @@ fn sheet_layout(sheet: &str, theme: &ThemeColours) -> Result<ReadLayout, OfficeE
                     {
                         layout.merges.push(range);
                     }
+                }
+                "tabColor" => {
+                    layout.tab_color = attribute(&element, "rgb").and_then(|rgb| tab_colour(&rgb));
                 }
                 "pageMargins" => layout.margins_mils = page_margins(&element),
                 "pageSetup" => {

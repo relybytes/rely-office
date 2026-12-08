@@ -33,6 +33,7 @@ mod region;
 mod rules;
 mod snapshot;
 mod styling;
+mod tabs;
 mod value;
 mod xlsx;
 

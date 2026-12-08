@@ -101,7 +101,10 @@ fn read_layouts(
         .filter(|table| table.is(TABLE, "table"))
     {
         if let Some(name) = table.attribute(TABLE, "name") {
-            let layout = reader.table(table);
+            let mut layout = reader.table(table);
+            layout.tab_color = table
+                .attribute(TABLE, "style-name")
+                .and_then(|style| table_tab_colour(&content, style));
             layouts.insert(name.to_owned(), layout);
         }
     }
@@ -129,6 +132,23 @@ fn read_layouts(
         }
     }
     Ok(layouts)
+}
+
+/// The colour of a sheet's tab, `RRGGBB`, from the automatic table style its table names.
+fn table_tab_colour(content: &Element, style: &str) -> Option<String> {
+    let properties = content
+        .child(OFFICE, "automatic-styles")?
+        .elements()
+        .find(|element| {
+            element.is(STYLE, "style")
+                && element.attribute(STYLE, "family") == Some("table")
+                && element.attribute(STYLE, "name") == Some(style)
+        })?
+        .child(STYLE, "table-properties")?;
+    let colour = properties
+        .attribute(Namespace::OdfTableOoo, "tab-color")
+        .or_else(|| properties.attribute(Namespace::LoExt, "tab-color"))?;
+    crate::sheet_layout::tab_colour(colour)
 }
 
 /// The sheet and the range of an address `'Sheet 1'.A1:'Sheet 1'.D9`, or `Sheet1.A1:.D9`.

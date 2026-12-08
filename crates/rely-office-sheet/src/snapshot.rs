@@ -165,7 +165,7 @@ impl Workbook {
 
 /// Give the parts a restored sheet carries names no other sheet uses, and its pivot caches ids
 /// no other uses, rewriting the relationships between its parts to follow.
-fn freshen_parts(sheet: &mut Sheet, workbook: &Workbook) {
+pub(crate) fn freshen_parts(sheet: &mut Sheet, workbook: &Workbook) {
     let mut taken: HashSet<String> = workbook
         .sheets
         .iter()

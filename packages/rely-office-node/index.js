@@ -563,6 +563,22 @@ class SheetDocument {
     call(() => this.document.removeSheet(sheet));
   }
 
+  duplicateSheet(sheet, name) {
+    return call(() => this.document.duplicateSheet(sheet, String(name)));
+  }
+
+  moveSheet(from, to) {
+    call(() => this.document.moveSheet(from, to));
+  }
+
+  setSheetHidden(sheet, hidden) {
+    call(() => this.document.setSheetHidden(sheet, Boolean(hidden)));
+  }
+
+  setSheetTabColor(sheet, color) {
+    call(() => this.document.setSheetTabColor(sheet, color === null || color === undefined ? undefined : String(color)));
+  }
+
   conditionalFormats(sheet) {
     return JSON.parse(call(() => this.document.conditionalFormatsJson(sheet)));
   }
