@@ -88,7 +88,7 @@ tracked change; only what this person types is.
 | Keys | What they do |
 | --- | --- |
 | Ctrl+C | Copy the selection as tab-separated text. Inside the workbook a paste moves the formulas' relative references. The copied range is framed by a dashed line. |
-| Ctrl+X | Cut: the range is framed and nothing goes yet. The paste moves the cells (`moveRange`): values, formulas as written and look, the source left empty, as one undo step. A cut pastes once. |
+| Ctrl+X | Cut: the range is framed and nothing goes yet. The paste moves the cells (`moveRange`): values, formulas, look and comments, the source left empty, as one undo step; the formulas keep reading the cells they read, and those that read the moved cells follow them (see `editing.md`). A cut pastes once. |
 | Ctrl+V | Paste at the active cell: the workbook's own copy or cut, else text from elsewhere as typed cells. |
 | Ctrl+C, Ctrl+X in the cell editor or the formula bar | The browser's copy and cut of the text chosen there. |
 | Ctrl+Z | Undo (this client's changes in a shared workbook). |

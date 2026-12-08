@@ -52,7 +52,7 @@ function clipboard() {
 }
 
 describe('SheetGrid keyboard shortcuts', () => {
-  test('a cut and a paste in the workbook move the cells, formulas unchanged, as one undo step', () => {
+  test('a cut and a paste in the workbook move the cells, the formulas following them, as one undo step', () => {
     const { grid, cell } = mount();
     fireEvent.mouseDown(cell('A1'));
     fireEvent.mouseDown(cell('A3'), { shiftKey: true });
@@ -67,7 +67,8 @@ describe('SheetGrid keyboard shortcuts', () => {
     fireEvent.mouseDown(cell('C2'));
     fireEvent.paste(grid, { clipboardData });
     expect(sheet.input(0, 1, 2)).toBe('10');
-    expect(sheet.input(0, 3, 2)).toBe('=SOMMA(A1:A2)');
+    // The sum was cut with the cells it adds, so it adds them where they went, as in Excel.
+    expect(sheet.input(0, 3, 2)).toBe('=SOMMA(C2:C3)');
     expect(sheet.input(0, 0, 0)).toBe('');
     expect(sheet.input(0, 2, 0)).toBe('');
     expect(grid.querySelector('.rely-sheet-marquee')).toBeNull();
@@ -76,7 +77,7 @@ describe('SheetGrid keyboard shortcuts', () => {
     fireEvent.mouseDown(cell('E1'));
     fireEvent.paste(grid, { clipboardData });
     expect(sheet.input(0, 0, 4)).toBe('10');
-    expect(sheet.input(0, 3, 2)).toBe('=SOMMA(A1:A2)');
+    expect(sheet.input(0, 3, 2)).toBe('=SOMMA(C2:C3)');
 
     fireEvent.keyDown(grid, { key: 'z', ctrlKey: true });
     fireEvent.keyDown(grid, { key: 'z', ctrlKey: true });
