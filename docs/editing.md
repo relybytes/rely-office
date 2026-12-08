@@ -914,8 +914,9 @@ one step of the history and one shared operation:
   the chosen headers keeps them; elsewhere it chooses the header first.
 - From the keyboard: Shift+Space chooses the rows of the selection and Ctrl+Space its columns,
   Shift+F10 or the context menu key opens the menu of what is chosen (rows, columns or cells),
-  the arrow keys, Home and End move through it, Enter chooses, Escape or Tab closes it, and the
-  focus goes back to the grid.
+  the arrow keys, Home, End and typed letters move through it, Enter or Space chooses, Escape or
+  Tab closes it, and the focus goes back to the grid. The menus are the shared `ContextMenu`
+  ([context-menus.md](context-menus.md)).
 - Selected headers dragged elsewhere move their rows or columns before the one the pointer is
   nearest (`moveRows`, `moveColumns`); a line shows where they land, and the selection follows
   them. A click on a selected header without moving chooses it alone.
