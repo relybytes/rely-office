@@ -66,8 +66,8 @@ below 1.0, a minor version may change the API.
   on an object; paste here, add a note here, select all, fit on the canvas. Keyboard operable,
   each entry with its shortcut.
 - Whiteboard: the properties float above the selection (below it near the top edge), 48 pixels
-  clear of it, hidden during drags, reached with Alt+F10; mixed shapes and connectors share the
-  outline colour, strokes get a width from 1 to 32.
+  clear of it, hidden during drags, reached with Tab from the selection or Alt+F10; mixed shapes
+  and connectors share the outline colour, strokes get a width from 1 to 32.
 - Whiteboard: bundled SVG icons replace the Unicode symbols of the toolbars; a one-line hint names
   what the active tool does, and can be hidden; an empty board shows a welcome with its first
   actions (never when viewing).
@@ -109,6 +109,39 @@ below 1.0, a minor version may change the API.
   the N key and the image tool is gone.
 - Whiteboard: Enter or Space on a button of a toolbar works the button instead of editing the
   selected object's text; copy, cut and paste in a field of the properties are the field's own.
+- Whiteboard: a quick create from a text no longer leaves an arrow pointing at nothing when the
+  copy is left empty: the copy and its arrow reach the board with the copy's first character.
+- Whiteboard: an undo after an emptied text was removed brings back its text, never an empty
+  invisible object.
+- Whiteboard: typing into the selection works with the select tool only, so C (route) and Q (lock)
+  no longer overwrite the text of a note selected under the connector or a locked creation tool;
+  with the single-key shortcuts off, typing no longer edits the selection and Shift+1 and Shift+2
+  no longer act.
+- Whiteboard: the pointer is forgotten when it leaves the board or the window loses focus, so the
+  palette, a paste and `handle.pointer()` fall back to the selection or the middle of the view;
+  a paste after a scroll under a still pointer lands under it.
+- Whiteboard: the context menu's Paste matches Ctrl+V (text copied elsewhere since the last board
+  copy is pasted as text), and each editor keeps its own copy.
+- Whiteboard: Tab from the selection reaches its floating toolbar (one stop, arrows inside, Tab on
+  to the next object, Shift+Tab or Esc back to the canvas).
+- Whiteboard: a double click on a connection dot makes one object, not a stray note in the gap or
+  a label editor on the new arrow.
+- Whiteboard: the click of the connector's click-click mode is measured in screen pixels, the same
+  at any zoom.
+- Whiteboard: images dropped together, or inserted by the host several at once, no longer push a
+  board past 1,000 objects.
+- Whiteboard: on the Italian layout Ctrl with the `-` and `+` keys is the browser's page zoom again,
+  not the palette and the drawing order.
+- Whiteboard: the live region announces a selection once, not again for each character typed in
+  it or each change of a peer.
+- Whiteboard: Esc closes the shortcuts dialog from its options, Tab stays inside it, and closing it
+  gives the keyboard back to the canvas; the shape menu gives it back to its caret, and the
+  palette leaves it where the person moved it.
+
+### Known gaps
+
+- Whiteboard: the NVDA smoke test of the accessibility pass (the selection announced) has not been
+  run yet; it is due before the release.
 
 ## 0.17.1
 
