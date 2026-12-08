@@ -113,7 +113,15 @@ WebP (`PASTED_IMAGE_TYPES`), whatever type the source declared. One paste fetche
 placeholder is, shown by `imageSource` (a `data:` URL by default); the images of one paste are put
 back in their order. When any step fails, or the paste is past its limits, the alternative text
 is left there instead, or nothing. An external source is never kept in the document, so neither a
-saved file nor a shared room ever holds one.
+saved file nor a shared room ever holds one. The image put back joins the paste's undo step (the
+history's last step, or the Yjs undo manager's while it is capturing), so one Ctrl+Z takes the
+whole paste away however long the fetch took, and track changes still records it.
+
+An image file pasted or dropped with no HTML around it (a screenshot, a file copied in the system's
+file manager) of one of `PASTED_IMAGE_TYPES` is read by `onImageFile` and inserted as a new media
+item at the caret, or at the drop point, as one undo step. An
+image that comes with HTML (copied from a page or an office application) goes through the HTML
+paste above.
 
 `imageSource` must give the same string for the same item every time (an object URL cached per
 item, not a new one per call), since that comparison is what tells the document's own images.
@@ -820,7 +828,7 @@ and its `SheetGrid` is an editor built on it. An
 editor asks for the cells of the window it shows (`cells(sheet, { top, left, bottom, right })`,
 each with its `input`, `display`, `kind` and `format`) and sends each action as a call: `setInput`,
 `setInputs`, `setFormat`, `setColumnWidth`, `setRowHeight`, `setStyle`, `setBorders`,
-`clearStyles`, `mergeCells`, `unmergeCells`, `clearRange`, `copyRange`, `insertRows`, `deleteRows`,
+`clearStyles`, `mergeCells`, `unmergeCells`, `clearRange`, `copyRange`, `moveRange`, `insertRows`, `deleteRows`,
 `insertColumns`, `deleteColumns`, `moveRows`, `moveColumns`, `setRowsHidden`, `setColumnsHidden`,
 `setRowHeights`, `setColumnWidths`, `copyStyles`, `addSheet`, `renameSheet`, `removeSheet`,
 `setConditionalFormats`, `setValidations`, `fillRange`, `sortRange`, `setAutoFilter`,

@@ -16,6 +16,11 @@ real-time collaboration over Yjs.
 | `TextEditor` | a plain text file, its caret and its long lines wrapped or not | the same file, in its encoding, byte order mark and line ending |
 | `WhiteboardEditor` | a board: notes, shapes, text, connectors, freehand, images and frames, the reading-order list of its contents, and in a room the others' pointers, a vote, a timer and reactions | `.rboard` |
 
+Every editor takes the office keys (Ctrl or Cmd with C, X, V, Z, Y, A and D where it makes sense,
+Delete, Escape, Enter and F2) and hands Ctrl+S to the host through its `onSaveShortcut` prop, so
+the browser's "Save page as" never opens; the table of each editor's keys is in
+[docs/keyboard-shortcuts.md](../../docs/keyboard-shortcuts.md).
+
 The backend has its own package, [`@relybytes/rely-office`](../rely-office-node/README.md), with
 the same model plus rendering to PDF and PNG, which this package leaves out: the typesetter is
 31 MB of WebAssembly and belongs on a server.
@@ -166,8 +171,8 @@ The grid changes the workbook in place and draws only the cells in view, so a la
 as a small one. A cell is typed into directly or through the formula bar; Enter, Tab and the
 arrows move, Shift extends, Delete clears, Ctrl+B, I and U style, Ctrl+Z and Ctrl+Y undo and redo.
 The formula bar shows a formula in the workbook's locale, `=SOMMA(A1;0,5)` in Italian. A copy inside the workbook
-pastes its formulas with their references moved; text from another program is pasted as typed
-cells. A value a stop validation refuses is not written, and the message of the rule is shown.
+pastes its formulas with their references moved, a cut and paste moves the cells with their
+formulas and look; text from another program is pasted as typed cells. A value a stop validation refuses is not written, and the message of the rule is shown.
 A cell with a list validation shows an arrow that opens all its choices (also Alt+Down), see
 [editing.md](../../docs/editing.md#list-validation-in-the-grid).
 
