@@ -34,6 +34,11 @@ name; `ICON_NAMES` lists them all.
   content centred. Its side padding leaves exactly the 16 pixel icon and the border, so a button
   with one icon is a square and nothing in it is squeezed; a button with words (Fit view, No fill)
   grows to fit them. Buttons do not shrink when the toolbar wraps.
+- A colour tool (`.rely-tool-colour`, Text colour, Fill, Outline, cell fill) is a `label` around a
+  hidden `input type="color"`; a label never matches `:disabled`, so a disabled one is dimmed by
+  `.rely-tool-colour:has(input:disabled)`, as `.rely-tool:disabled` dims a button.
+- Duplicate slide (`duplicateSlide`, two slides with a plus) and Duplicate, for shapes
+  (`duplicate`), have icons of their own.
 - `.rely-icon` is 16 by 16 pixels with `flex-shrink: 0`. Smaller places set their own size: 12
   pixels in the filter and list arrows of a cell, 10 in the markers of hidden rows and columns, 14
   in the menus' check marks and submenu arrows.

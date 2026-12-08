@@ -171,6 +171,18 @@
   cursor: pointer;
 }
 
+/* A colour tool is a label around its input, which a label's :disabled never matches. */
+.rely-tool-colour:has(input:disabled),
+.rely-tool-colour:has(input:disabled):hover {
+  opacity: 0.4;
+  background: transparent;
+  cursor: default;
+}
+
+.rely-tool-colour input:disabled {
+  cursor: default;
+}
+
 .rely-toolbar-panel {
   display: flex;
   gap: 6px;

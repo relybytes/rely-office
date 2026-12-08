@@ -221,6 +221,13 @@ const PATHS = {
       <path d="M16 8 V5 a2 2 0 0 0 -2 -2 H5 a2 2 0 0 0 -2 2 V14 a2 2 0 0 0 2 2 H8 M14.5 11.5 V17.5 M11.5 14.5 H17.5" />
     </>
   ),
+  // Two slides, the front one with a plus: Duplicate slide, told apart from Duplicate (a shape).
+  duplicateSlide: (
+    <>
+      <rect x={7} y={9} width={14} height={10} rx={1.5} />
+      <path d="M3 13 V5.5 a1.5 1.5 0 0 1 1.5 -1.5 H15.5 a1.5 1.5 0 0 1 1.5 1.5 V9 M14 11.5 V16.5 M11.5 14 H16.5" />
+    </>
+  ),
   cut: (
     <>
       <circle cx={6} cy={6.5} r={3} />
