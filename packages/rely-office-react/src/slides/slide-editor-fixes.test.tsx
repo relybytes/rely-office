@@ -240,8 +240,9 @@ describe('slide editor', () => {
     const cells = shapeElement(container, 0).querySelectorAll('td');
     fireEvent.pointerDown(cells[1]!, { button: 0 });
     fireEvent.blur(editable);
-    const table = (latest as unknown as Presentation).slides[0].shapes![0].content as { type: 'table'; rows: { cells: { body: never }[] }[] };
-    expect(textBodyText(table.rows[0]!.cells[0]!.body)).toBe('cell one');
+    const content = (latest as unknown as Presentation).slides[0].shapes![0].content;
+    expect(content.type).toBe('table');
+    if (content.type === 'table') expect(textBodyText(content.rows[0]!.cells[0]!.body)).toBe('cell one');
   });
 });
 
