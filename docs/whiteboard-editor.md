@@ -14,7 +14,7 @@ geometry are in the format document.
 | `board-insert.tsx` | the shape menu and the quick insert palette (`QuickInsertPalette`, `rankEntries`) |
 | `board-snap.ts` | snapping: the lines in view (`snapLinesOf`), a moved box (`snapMove`), a resized edge (`snapEdge`), the angle (`snapAngle`) |
 | `board-arrange.ts` | arranging several objects: `shiftedPatch`, `alignOffsets`, `distributeOffsets`, `scaledPatch`, `steppedOrder` |
-| `board-menu.tsx` | the context menu (`BoardContextMenu`) |
+| `board-menu.tsx` | the context menu (`BoardContextMenu`, over the shared `ContextMenu`) |
 | `board-icons.tsx` | the bundled SVG icons (`BoardIcon`) |
 | `whiteboard-editor.tsx` | the editor: tools, pointer and keys, properties, overlay layer, connection dots, drops, the handle |
 | `labels.ts` | the Italian and English words; every new string has both |
@@ -328,16 +328,20 @@ text (one image: the focus goes to its field in the floating toolbar), delete. O
 here, add a note here, select all, fit to view. A reader gets copy, select all and fit. Each entry
 shows its shortcut and does exactly what the shortcut does.
 
-The menu is a `menu` of `menuitem` buttons: the first takes the focus, the arrows, Home and End
-move, Enter runs, Esc and Tab close it and give the focus back to the canvas, as does a press
-elsewhere. The right click that drops a connector being drawn opens nothing.
+The menu is the shared `ContextMenu` ([context-menus.md](context-menus.md)), placed at window
+coordinates and kept inside the window: the first enabled entry takes the focus, the arrows, Home,
+End and typed letters move, Enter or Space runs, Esc and Tab close it and give the focus back to
+the canvas; a press elsewhere closes it and leaves the focus there. The right click that drops a
+connector being drawn opens nothing.
 
 The menu's Paste does what Ctrl+V does. The browser does not let a page read the board's own data
 type from the system clipboard, so each editor keeps its last copy (Ctrl+C or the menu's Copy) and
 the text that copy put on the system clipboard. The menu's Paste reads the system clipboard's
 text: while it is still that text, the copy is pasted as board objects; anything copied since, in
 another application too, is pasted as text. When the browser does not allow reading the clipboard,
-the last copy is pasted. The copy belongs to its editor, never to another one on the page.
+the last copy is pasted. With no copy of its own and no clipboard the page may read, Paste (and
+Paste here) is disabled with a hint pointing to Ctrl+V (`pasteUnavailable`). The copy belongs to
+its editor, never to another one on the page.
 
 ## Floating toolbar
 

@@ -27,6 +27,14 @@ below 1.0, a minor version may change the API.
 
 ### Added
 
+- React: one shared context menu, exported from the package: `ContextMenu` (entries with
+  shortcuts, hints, toggles, a destructive look and one level of submenus; arrows, Home, End,
+  typeahead, Enter, Space, Escape and Tab; kept inside the window), `useContextMenu` (right click,
+  a finger resting 500 ms within 8 pixels, Shift+F10 and the Menu key; in text surfaces Ctrl or
+  Shift with a right click keeps the browser's menu for spelling), `pasteMenuItem`,
+  `readClipboard` and `canReadClipboard` for Paste from a menu, and the generic labels
+  `ITALIAN_CONTEXT_MENU_LABELS` and `ENGLISH_CONTEXT_MENU_LABELS`. The spreadsheet's and the
+  whiteboard's menus are built on it.
 - Whiteboard: the connector tool draws by two clicks as well as by a drag, and stays on after each
   connector until Esc or V; Esc or a right click drops a connector being drawn; C pressed again
   changes the route of the next connectors (elbow, straight, curved), named in a hint under the
@@ -113,6 +121,13 @@ below 1.0, a minor version may change the API.
 
 ### Changed
 
+- Spreadsheet and whiteboard context menus: disabled entries are announced and skipped by the
+  keys (`aria-disabled`), typed letters jump to an entry, Space runs one, and the whiteboard's menu
+  is placed in the window (`position: fixed`) instead of inside the canvas. Its Paste and Paste
+  here are disabled, with the new label `pasteUnavailable`, when the board has no copy of its own
+  and the browser cannot read the clipboard. The menu items' class names are now
+  `rely-context-menu-*`; the menus keep `rely-sheet-context-menu` and `rely-board-menu` as extra
+  classes.
 - Elbow connectors go around the two objects they join instead of through them, and a connector
   to an object's centre leaves from the side facing the other end, switching at 45 degrees. A
   route keeps at most five segments, enters its target from outside along the side's normal, and
