@@ -58,6 +58,7 @@ import { alignOffsets, distributeOffsets, scaledPatch, shiftedPatch, type BoardA
 import { BoardIcon, type BoardIconName } from './board-icons.js';
 import { BoardImageError, imageUrl, prepareBoardImage } from './board-images.js';
 import { BoardContextMenu, type BoardMenuItem } from './board-menu.js';
+import { pasteMenuItem } from '../menu/clipboard.js';
 import { GRID_STEP, SNAP_THRESHOLD, snapAngle, snapEdge, snapLinesOf, snapMove, type SnapLines } from './board-snap.js';
 import { GeometryIcon, QuickInsertPalette, SHAPE_DRAG_TYPE, ShapeMenu, type InsertEntry } from './board-insert.js';
 import {
@@ -2395,25 +2396,27 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
 
   /** The context menu at a point of the screen: on an object it acts on the selection (the object joins it), elsewhere on the canvas. */
   const openMenuAt = (clientX: number, clientY: number) => {
-    const rect = svgRef.current?.getBoundingClientRect();
     const point = toBoard(clientX, clientY);
     const hit = objectAt(objects, point, slack, lineSlack, frameReach);
     if (hit && !selection.includes(hit.id)) setSelection([hit.id]);
     if (!hit) setSelection([]);
     if (editing) setEditing(null);
     setShapeMenu(false);
-    setMenu({ x: clientX - (rect?.left ?? 0), y: clientY - (rect?.top ?? 0), at: point, onObject: hit !== null });
+    setMenu({ x: clientX, y: clientY, at: point, onObject: hit !== null });
   };
 
   /** The context menu from the keyboard: at the middle of the selection, else of the view. */
   const openMenuForSelection = () => {
+    // The menu takes coordinates of the window: the canvas's corner is added to its own.
+    const rect = svgRef.current?.getBoundingClientRect();
+    const [left, top] = [rect?.left ?? 0, rect?.top ?? 0];
     const extent = selectionExtent(selection);
     if (!extent) {
-      setMenu({ x: size.width / 2, y: size.height / 2, at: viewportCentre(), onObject: false });
+      setMenu({ x: left + size.width / 2, y: top + size.height / 2, at: viewportCentre(), onObject: false });
       return;
     }
     const centre = centreOf(extent);
-    setMenu({ x: (centre[0] - camera.x) * camera.zoom, y: (centre[1] - camera.y) * camera.zoom, at: centre, onObject: true });
+    setMenu({ x: left + (centre[0] - camera.x) * camera.zoom, y: top + (centre[1] - camera.y) * camera.zoom, at: centre, onObject: true });
   };
 
   const closeMenu = useCallback((refocus: boolean) => {
@@ -2445,7 +2448,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       return [
         ...(canEdit
           ? [
-              { id: 'paste', label: labels.pasteHere, shortcut: 'Ctrl+V', run: () => pasteFromMenu(at) },
+              pasteMenuItem(labels, { internal: lastCopy.current !== null, label: labels.pasteHere, run: () => pasteFromMenu(at) }),
               { id: 'note', label: labels.addNoteHere, run: () => insertNote('yellow', at) },
             ]
           : []),
@@ -2469,7 +2472,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     items.push({ id: 'copy', label: labels.copy, shortcut: 'Ctrl+C', run: copyFromMenu });
     if (!canEdit) return items;
     items.push(
-      { id: 'paste', label: labels.paste, shortcut: 'Ctrl+V', run: () => pasteFromMenu(pointerPoint() ?? at) },
+      pasteMenuItem(labels, { internal: lastCopy.current !== null, run: () => pasteFromMenu(pointerPoint() ?? at) }),
       { id: 'duplicate', label: labels.duplicate, shortcut: 'Ctrl+D', run: duplicate },
       { id: 'forward', label: labels.bringForward, shortcut: 'Ctrl+]', separator: true, run: () => restack('forward') },
       { id: 'backward', label: labels.sendBackward, shortcut: 'Ctrl+[', run: () => restack('backward') },
@@ -3874,7 +3877,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
               </div>
             </div>
           )}
-          {menu && <BoardContextMenu label={labels.contextMenu} items={menuItems(menu.at, menu.onObject)} x={menu.x} y={menu.y} bounds={size} onClose={closeMenu} />}
+          {menu && <BoardContextMenu label={labels.contextMenu} items={menuItems(menu.at, menu.onObject)} x={menu.x} y={menu.y} onClose={closeMenu} />}
           {dropping && (
             <div className="rely-board-drop-overlay" role="status">
               {labels.dropHint}

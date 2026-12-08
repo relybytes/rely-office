@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { ContextMenu } from '../menu/context-menu.js';
 import type { SheetGridLabels } from './labels.js';
 
 /** One entry of a context menu; `separator` draws a line before it. */
@@ -11,6 +12,11 @@ export interface SheetMenuItem {
   onSelect: () => void;
   disabled?: boolean;
   separator?: boolean;
+  /** The shortcut that does the same, shown at the end of the entry. */
+  shortcut?: string;
+  /** Why the entry is off, shown under it. */
+  hint?: string;
+  destructive?: boolean;
 }
 
 /** Where a menu opens, in the coordinates of the page. */
@@ -20,9 +26,10 @@ export interface MenuPosition {
 }
 
 /**
- * A context menu of the grid: a real menu, focused on its first entry when it opens, moved
- * through with the arrow keys, Home and End, chosen with Enter or Space, closed with Escape or
- * Tab or a click outside it; closing gives the focus back to whoever opened it (`onClose`).
+ * A context menu of the grid, the shared `ContextMenu`: focused on its first entry when it opens,
+ * moved through with the arrow keys, Home, End and the first letters, chosen with Enter or Space,
+ * closed with Escape or Tab or a press outside it; closing calls `onClose`, which gives the focus
+ * back to the grid.
  */
 export function SheetContextMenu({
   label,
@@ -35,76 +42,15 @@ export function SheetContextMenu({
   position: MenuPosition;
   onClose: () => void;
 }): ReactElement {
-  const menu = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState(position);
-
-  // Kept inside the window: a menu opened near its right or bottom edge opens the other way.
-  useLayoutEffect(() => {
-    const element = menu.current;
-    if (!element || typeof window === 'undefined') return;
-    const { width, height } = element.getBoundingClientRect();
-    setPlace({
-      x: Math.max(0, Math.min(position.x, window.innerWidth - width - 4)),
-      y: Math.max(0, Math.min(position.y, window.innerHeight - height - 4)),
-    });
-  }, [position]);
-
-  useEffect(() => {
-    menu.current?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
-  }, []);
-
-  useEffect(() => {
-    const outside = (event: MouseEvent) => {
-      if (menu.current && !menu.current.contains(event.target as Node)) onClose();
-    };
-    window.addEventListener('mousedown', outside);
-    return () => window.removeEventListener('mousedown', outside);
-  }, [onClose]);
-
-  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
-    const entries = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? []);
-    const current = entries.indexOf(document.activeElement as HTMLElement);
-    const focus = (index: number) => entries[(index + entries.length) % entries.length]?.focus();
-    if (event.key === 'ArrowDown') focus(current + 1);
-    else if (event.key === 'ArrowUp') focus(current < 0 ? entries.length - 1 : current - 1);
-    else if (event.key === 'Home') focus(0);
-    else if (event.key === 'End') focus(entries.length - 1);
-    else if (event.key === 'Escape' || event.key === 'Tab') onClose();
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
-  };
-
   return (
-    <div
-      ref={menu}
+    <ContextMenu
+      label={label}
       className="rely-sheet-context-menu"
-      role="menu"
-      aria-label={label}
-      style={{ left: place.x, top: place.y }}
-      onKeyDown={keys}
-      onContextMenu={(event) => event.preventDefault()}
-    >
-      {items.map((item) => (
-        <div key={item.key} className="rely-sheet-context-group">
-          {item.separator ? <div className="rely-sheet-context-separator" role="separator" /> : null}
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            aria-disabled={item.disabled || undefined}
-            className="rely-sheet-context-item"
-            onClick={() => {
-              if (item.disabled) return;
-              onClose();
-              item.onSelect();
-            }}
-          >
-            {item.label}
-          </button>
-        </div>
-      ))}
-    </div>
+      x={position.x}
+      y={position.y}
+      onClose={onClose}
+      items={items.map(({ key, onSelect, ...item }) => ({ ...item, id: key, run: onSelect }))}
+    />
   );
 }
 
