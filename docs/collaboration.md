@@ -198,6 +198,9 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
   follows the others' structure like a range; their undo sets the sizes the band had back, in runs
   of the same size. `copyStyles` (the format painter) names a source and a target window, each on
   its sheet, moved like those of `copyRange`; its undo puts the target's region back.
+- `moveRange` (a cut and paste) names a source window and a target cell like `copyRange` and
+  moves past the others' structure the same way; it writes the target and empties the source, and
+  its undo puts back the regions of both as they were.
 - Unqualified references belong to the sheet the formula is on (the first sheet for a workbook
   name, which the workbook writes there); a qualified one is matched by name, so an insertion,
   deletion, rename or removal carries the name of its sheet (`sheetName`, set by the binding for

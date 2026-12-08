@@ -118,6 +118,25 @@ below 1.0, a minor version may change the API.
   `singleKeyShortcutsOption`, `connectorsInTabOrder`, `toolHintsOption`, `keys`; new entries in
   `shortcutList`; `emptyHint` reads "Doppio clic per una nota · Ctrl+/ per inserire · ? per le
   scorciatoie".
+- React: `onSaveShortcut` on `DocumentEditor`, `SheetGrid`, `SlideEditor`, `TextEditor` and
+  `WhiteboardEditor`, called on Ctrl+S (Cmd+S) anywhere in the editor so the host saves. The
+  browser's "Save page as" never opens from an editor, and Ctrl+D (bookmark) and Ctrl+R (reload)
+  never reach the browser either. The keys of every editor are listed in
+  `docs/keyboard-shortcuts.md`.
+- Spreadsheet engine: `SheetDocument.moveRange(sheet, window, targetSheet, row, column)` moves a
+  range as a cut and paste does (formulas as written, the look with the cells, the source left
+  empty) as one undo step, in Node, in the browser and in a shared workbook.
+- Spreadsheet: Ctrl+A chooses the used range, then the whole sheet; Ctrl+Arrow jumps to the edge
+  of the data; Home, Ctrl+Home, Ctrl+End, Page Up and Page Down move; a copied or cut range is
+  framed by a dashed line until Escape or its paste.
+- Documents: an image file pasted or dropped without HTML (a screenshot, a file from the file
+  manager) goes in as an image of the document; Shift+Enter in the find box goes to the previous
+  match; Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z undo and redo on a Mac as Cmd does.
+- Presentations: the slide list answers the arrows, Home, End, Delete, Ctrl+D, Enter and Escape;
+  Page Up and Page Down change slide from the canvas.
+- Whiteboard: F2 edits the text of the selected object, as Enter does; the shortcuts dialog lists
+  F2 and Ctrl+S.
+- Text files: Escape and then Tab leave the editor, so the keyboard is never trapped in it.
 
 ### Changed
 
@@ -182,6 +201,30 @@ below 1.0, a minor version may change the API.
 - Whiteboard: Esc closes the shortcuts dialog from its options, Tab stays inside it, and closing it
   gives the keyboard back to the canvas; the shape menu gives it back to its caret, and the
   palette leaves it where the person moved it.
+- Spreadsheet: a cut and a paste inside the workbook move the cells instead of pasting blanks: the
+  cut takes nothing away until its paste. Escape takes the copy frame away, calls off a cut and
+  shrinks the selection.
+- Spreadsheet: AltGr characters (`@`, `#`, `€` on an Italian keyboard) start a cell edit, and
+  Ctrl+Alt is no longer read as Ctrl.
+- Spreadsheet: Ctrl+C and Ctrl+X in the cell editor copy and cut the text chosen there instead of
+  the cell; Ctrl+C and Ctrl+X still copy when the browser sends no copy event (Safari).
+- Spreadsheet: Ctrl+D on one row and Ctrl+R on one column fill from the cell above or to the left
+  instead of opening the bookmark dialog or reloading the page.
+- Documents: an image pasted from a page is one undo step with its paste, however long its fetch
+  takes.
+- Documents: with track changes and collaboration on, another client's change, a shared undo or
+  redo and the seed of the shared document are no longer recorded as new tracked changes.
+- Presentations: the toolbar's Copy and Cut write the system clipboard too, so Ctrl+V after them
+  pastes the shapes instead of an older text.
+- Presentations: during the slide show the editing keys and the clipboard no longer change the
+  presentation; Escape leaves the text or table cell being written; a shape inserted from the
+  toolbar takes the keys at once; a focused select keeps its own keys; a read-only presentation
+  keeps Ctrl+A from choosing the whole page.
+- Text files: Ctrl+Z and Ctrl+Y undo and redo the typing and the tabs reliably, alone (a history of
+  the editor's own) and in a shared text (a Yjs undo manager over this client's edits).
+- Whiteboard: AltGr characters typed on a selected note, shape or text write into it; Ctrl+C and
+  Ctrl+X copy when the browser sends no copy event, and the paste of that copy's text pastes the
+  objects.
 
 ### Known gaps
 
