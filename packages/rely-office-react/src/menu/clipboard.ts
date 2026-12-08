@@ -24,6 +24,40 @@ function clipboardApi(): Clipboard | undefined {
   }
 }
 
+/**
+ * Put `text` on the system clipboard from a button or a menu entry, which no copy event comes
+ * with. The browser's copy command runs first, synchronously, inside the click that asked for
+ * it, and a listener of this function's own writes the text there (no permission needed); where
+ * that command does not run, the asynchronous Clipboard API is tried. True when the copy command
+ * wrote it, false when only the Clipboard API was left (which may still succeed, or be refused).
+ */
+export function writeClipboardText(text: string): boolean {
+  let written = false;
+  if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+    const listener = (event: ClipboardEvent) => {
+      if (!event.clipboardData) return;
+      event.clipboardData.setData('text/plain', text);
+      event.preventDefault();
+      // The copy is this one, not the one the focused editor would make.
+      event.stopImmediatePropagation();
+      written = true;
+    };
+    document.addEventListener('copy', listener, true);
+    try {
+      document.execCommand('copy');
+    } catch {
+      written = false;
+    } finally {
+      document.removeEventListener('copy', listener, true);
+    }
+  }
+  if (!written) {
+    const api = clipboardApi();
+    if (typeof api?.writeText === 'function') void api.writeText(text).catch(() => undefined);
+  }
+  return written;
+}
+
 /** Whether the page may try to read the system clipboard (the browser may still ask, or refuse). */
 export function canReadClipboard(): boolean {
   const api = clipboardApi();
