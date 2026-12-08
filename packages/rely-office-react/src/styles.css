@@ -2610,8 +2610,114 @@
   box-shadow: inset 0 0 0 2px var(--rely-accent);
 }
 
+/* The floating toolbar of the selection, placed above it (below near the top edge) by the editor. */
 .rely-board-properties {
+  position: absolute;
+  z-index: 4;
+  max-width: calc(100% - 16px);
+  align-items: center;
+  border: 1px solid var(--rely-border);
+  border-radius: var(--rely-radius);
+  background: var(--rely-surface);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+}
+
+/* The icons of the whiteboard: inline SVG in the colour of the text. */
+.rely-board-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: -3px;
+}
+
+.rely-tool .rely-board-icon {
+  vertical-align: middle;
+}
+
+/* The context menu: right click, long press, Shift+F10 or the Menu key. */
+.rely-board-menu {
+  position: absolute;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: 4px;
+  border: 1px solid var(--rely-border);
+  border-radius: var(--rely-radius);
+  background: var(--rely-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.rely-board-menu-item {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--rely-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rely-board-menu-item:hover:not(:disabled),
+.rely-board-menu-item:focus-visible {
+  background: var(--rely-accent-soft);
+  outline: none;
+}
+
+.rely-board-menu-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.rely-board-menu-separated {
+  margin-top: 4px;
   border-top: 1px solid var(--rely-border);
+  border-radius: 0 0 var(--rely-radius) var(--rely-radius);
+}
+
+.rely-board-menu-shortcut {
+  color: var(--rely-muted);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* The ring around the selection shows only while the canvas has the keyboard focus. */
+.rely-board-focus-ring {
+  display: none;
+}
+
+.rely-whiteboard-editor:focus-visible .rely-board-focus-ring {
+  display: inline;
+}
+
+/* What a screen reader hears of the selection, out of sight. */
+.rely-board-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.rely-board-preferences {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--rely-border);
+  border-radius: var(--rely-radius);
+}
+
+.rely-board-guides,
+.rely-board-group-box > rect:first-child {
+  pointer-events: none;
 }
 
 .rely-board-swatch {
@@ -2651,12 +2757,30 @@
   display: block;
 }
 
-/* A one-line hint for the active tool, under the toolbar. */
+/* A one-line hint for the active tool, under the toolbar; the viewer can hide it. */
 .rely-board-hint {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
   padding: 4px 12px;
   border-top: 1px solid var(--rely-border);
   color: var(--rely-muted);
   font-size: 12px;
+}
+
+.rely-board-hint-close {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--rely-radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.rely-board-hint-close:hover {
+  background: var(--rely-canvas);
 }
 
 /* The overlay layer: hover outlines and handle targets never take a press of their own. */
@@ -2874,9 +2998,38 @@
 .rely-board-empty {
   position: absolute;
   inset: 50% auto auto 50%;
+  max-width: calc(100% - 32px);
   transform: translate(-50%, -50%);
   color: var(--rely-muted);
+  text-align: center;
   pointer-events: none;
+}
+
+.rely-board-empty p {
+  margin: 0 0 8px;
+}
+
+.rely-board-empty-title {
+  color: var(--rely-text);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+/* The first actions of an empty board take a press; the rest lets presses reach the canvas. */
+.rely-board-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.rely-board-empty-actions .rely-tool {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  border-color: var(--rely-border);
+  background: var(--rely-surface);
 }
 
 .rely-board-panel {

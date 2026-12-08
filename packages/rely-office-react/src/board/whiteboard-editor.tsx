@@ -10,6 +10,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -53,7 +54,11 @@ import {
   simplifyBoardStroke,
   boardStrokeBounds,
 } from '../runtime/boards.js';
+import { alignOffsets, distributeOffsets, scaledPatch, shiftedPatch, type BoardAlignment, type BoardDistribution, type BoardOrderStep } from './board-arrange.js';
+import { BoardIcon, type BoardIconName } from './board-icons.js';
 import { BoardImageError, imageUrl, prepareBoardImage } from './board-images.js';
+import { BoardContextMenu, type BoardMenuItem } from './board-menu.js';
+import { GRID_STEP, SNAP_THRESHOLD, snapAngle, snapEdge, snapLinesOf, snapMove, type SnapLines } from './board-snap.js';
 import { GeometryIcon, QuickInsertPalette, SHAPE_DRAG_TYPE, ShapeMenu, type InsertEntry } from './board-insert.js';
 import {
   BOARD_CLIPBOARD_TYPE,
@@ -136,18 +141,64 @@ const GEOMETRY_KEYS: Record<string, BoardShapeGeometry> = { r: 'rectangle', o: '
 /** The tools a lock keeps after each object; the others stay on anyway. */
 const CREATION_TOOLS: readonly WhiteboardTool[] = ['note', 'shape', 'text', 'frame'];
 
-const TOOL_ICONS: Record<WhiteboardTool, string> = {
-  select: '↖',
-  hand: '✋',
-  note: '▤',
-  shape: '◇',
-  text: 'T',
-  connector: '↗',
-  pen: '✎',
-  eraser: '⌫',
-  image: '🖼',
-  frame: '⬚',
+/** The icon of each tool; the shape tool shows its current geometry instead. */
+const TOOL_ICONS: Record<Exclude<WhiteboardTool, 'shape'>, BoardIconName> = {
+  select: 'select',
+  hand: 'hand',
+  note: 'note',
+  text: 'text',
+  connector: 'connector',
+  pen: 'pen',
+  eraser: 'eraser',
+  image: 'image',
+  frame: 'frame',
 };
+
+/** The colour of the snapping guides: apart from the selection's blue, at 3:1 on the canvas. */
+const GUIDE_COLOR = '#D6246E';
+
+/** How long a finger rests without moving before the context menu opens. */
+const LONG_PRESS_MS = 500;
+/** How far outside a selection the floating toolbar stays: clear of its dots and rotation handle, in pixels. */
+const TOOLBAR_GAP = 48;
+/** The widths a freehand stroke can take, within the format's 1 to 32. */
+const INK_WIDTHS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32];
+
+/** The preferences a viewer keeps on this device: hints, snapping to the grid, keyboard options. */
+interface ViewerPreferences {
+  hideHints?: boolean;
+  snapToGrid?: boolean;
+  singleKeyShortcuts?: boolean;
+  connectorsInTabOrder?: boolean;
+}
+
+const PREFERENCES_KEY = 'rely-board-preferences';
+
+/** The viewer's preferences; none when the browser keeps no storage for the page. */
+function readPreferences(): ViewerPreferences {
+  try {
+    const value = JSON.parse(globalThis.localStorage?.getItem(PREFERENCES_KEY) ?? '{}') as ViewerPreferences;
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePreferences(preferences: ViewerPreferences): void {
+  try {
+    globalThis.localStorage?.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
+  } catch {
+    // A private window or blocked storage: the choice lasts for this page only.
+  }
+}
+
+/** Whether an event comes from a field, a menu or a dialog of the editor, which handle their own keys and clipboard. */
+function insideControls(target: EventTarget | null): boolean {
+  return Boolean((target as Element | null)?.closest?.('input, textarea, select, [contenteditable="true"], [role="menu"], [role="dialog"]'));
+}
+
+/** What the context menu's Copy left, for its Paste: a copy made with the keys travels the system clipboard too. */
+let menuClipboard: BoardClipboard | null = null;
 
 /** How long a reaction shows at its sender's pointer. */
 const REACTION_MS = 3000;
@@ -190,7 +241,10 @@ export interface WhiteboardEditorProps {
   /** Called after every change with the board as it is now. */
   onChange?: (board: BoardJson) => void;
   onSelectionChange?: (ids: string[]) => void;
-  /** The host's own buttons at the end of the toolbar: export, save a version, Rely. */
+  /**
+   * The host's own buttons at the end of the toolbar: export, save a version, Rely. They live in
+   * the editor's element, so they stay at hand when the host puts `element()` in full screen.
+   */
   toolbarEnd?: ReactNode;
   /** False hides the "Powered by RelyBytes S.r.l." line, which needs RelyBytes S.r.l.'s written permission. */
   poweredBy?: boolean;
@@ -267,6 +321,18 @@ export interface WhiteboardEditorHandle {
   pointer(): BoardPoint | null;
   /** Open the quick insert palette (Ctrl+/). */
   openQuickInsert(): void;
+  /**
+   * The editor's outermost element: the element to put in full screen, so the toolbar, with the
+   * host's `toolbarEnd` buttons, and the editor's menus and dialogs come along, and the element
+   * a host portals its own panels into while the editor is in full screen.
+   */
+  element(): HTMLElement | null;
+  /** Align the selection by an edge or a centre of the box around it, as one step. */
+  align(alignment: BoardAlignment): void;
+  /** Spread three or more selected objects evenly, as one step. */
+  distribute(distribution: BoardDistribution): void;
+  /** Move the selection through the drawing order, as one step. */
+  reorder(step: BoardOrderStep): void;
   /** The shared board the editor works on. */
   shared: SharedBoard;
 }
@@ -291,7 +357,10 @@ const HANDLES: Record<Handle, [number, number]> = {
 
 type Drag =
   | { kind: 'pan'; start: [number, number]; camera: Camera }
-  | { kind: 'move'; start: BoardPoint; originals: Map<string, BoardObject>; moved: boolean }
+  // `duplicate`: Alt was held at the press, so the first movement copies what is moved and moves the copy.
+  | { kind: 'move'; start: BoardPoint; originals: Map<string, BoardObject>; moved: boolean; duplicate?: boolean }
+  // Several objects resized together by the box around them.
+  | { kind: 'groupResize'; handle: Handle; originals: Map<string, BoardObject>; box: BoardBounds; start: BoardPoint }
   // A press on a connection dot: a click adds the next object, a drag becomes a connector.
   | { kind: 'dot'; fromId: string; side: BoardSide; start: BoardPoint }
   | { kind: 'marquee'; start: BoardPoint; current: BoardPoint; additive: boolean }
@@ -313,6 +382,16 @@ interface EndKeys {
 
 function keysOf(event: { ctrlKey: boolean; metaKey: boolean; altKey: boolean }): EndKeys {
   return { free: event.ctrlKey || event.metaKey, side: event.altKey };
+}
+
+/** The keys held while an object moves, is resized or turns: Alt stops snapping, Shift keeps proportions and steps the angle. */
+interface DragKeys {
+  alt: boolean;
+  shift: boolean;
+}
+
+function dragKeysOf(event: { altKey: boolean; shiftKey: boolean }): DragKeys {
+  return { alt: event.altKey, shift: event.shiftKey };
 }
 
 /** How far outside an object's edge its connection dots sit, and their radius, in screen pixels. */
@@ -592,7 +671,29 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const dwell = useRef(new HoverState()).current;
   const dwellTimer = useRef<{ id: string; timeout: ReturnType<typeof setTimeout> } | null>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
-  const singleKeys = props.singleKeyShortcuts !== false;
+  // What this viewer chose on this device; the props give the starting choice.
+  const [preferences, setPreferences] = useState<ViewerPreferences>(readPreferences);
+  const prefer = (patch: ViewerPreferences) =>
+    setPreferences((current) => {
+      const next = { ...current, ...patch };
+      writePreferences(next);
+      return next;
+    });
+  const singleKeys = preferences.singleKeyShortcuts ?? props.singleKeyShortcuts !== false;
+  const tabConnectors = preferences.connectorsInTabOrder ?? true;
+  const snapGrid = preferences.snapToGrid ?? false;
+  // The guides a moved or resized object lines up with, drawn while it is dragged.
+  const [guides, setGuides] = useState<SnapLines | null>(null);
+  // The lines a drag snaps to, gathered from the view once at its first movement.
+  const snapLines = useRef<SnapLines | null>(null);
+  // The context menu: where it shows on the stage, and the board point it acts at.
+  const [menu, setMenu] = useState<{ x: number; y: number; at: BoardPoint; onObject: boolean } | null>(null);
+  const rightClickDropped = useRef(false);
+  const longPress = useRef<{ timeout: ReturnType<typeof setTimeout>; client: [number, number] } | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [toolbarSize, setToolbarSize] = useState({ width: 0, height: 0 });
+  // Asks the floating toolbar to put the focus in its alternative text field.
+  const [altFocus, setAltFocus] = useState(0);
   // A text object being typed that holds nothing yet: it reaches the board with its first character.
   const [draft, setDraft] = useState<BoardObject | null>(null);
   // The height a text object was dragged to: its box grows with the text but never below it.
@@ -787,29 +888,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const moveBy = useCallback(
     (originals: Map<string, BoardObject>, dx: number, dy: number) => {
       const patches = new Map<string, Partial<BoardObject>>();
-      const shift = (point: BoardPoint): BoardPoint => [point[0] + dx, point[1] + dy];
-      for (const original of originals.values()) {
-        if (original.type === 'connector') {
-          const points = original.points ?? [];
-          const patch: Partial<BoardConnector> = { points: points.map(shift) };
-          // An end bound to an object that stays behind lets go where the line now ends, so the
-          // line never shows away from an object it still claims to be bound to.
-          const freed = (end: BoardConnector['from'], fallback: BoardPoint | undefined) => {
-            if ('point' in end) return { point: shift(end.point) };
-            if (originals.has(end.objectId) || !fallback) return null;
-            return { point: shift(fallback) };
-          };
-          const from = freed(original.from, points[0]);
-          const to = freed(original.to, points[points.length - 1]);
-          if (from) patch.from = from;
-          if (to) patch.to = to;
-          patches.set(original.id, patch);
-        } else if (original.type === 'ink') {
-          patches.set(original.id, { x: original.x + dx, y: original.y + dy, points: original.points.map(shift) } as Partial<BoardInk>);
-        } else {
-          patches.set(original.id, { x: original.x + dx, y: original.y + dy });
-        }
-      }
+      // An end bound to an object that stays behind lets go where the line now ends.
+      for (const original of originals.values()) patches.set(original.id, shiftedPatch(original, dx, dy, (id) => originals.has(id)));
       shared.updateObjects(withRoutes(patches));
     },
     [shared, withRoutes],
@@ -904,6 +984,42 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (!canEdit || selected.length === 0) return;
     add(copiesOf(selected, [24, 24]));
   }, [add, canEdit, selected]);
+
+  /**
+   * Objects moved each by its own offset, a frame's members with it, the connectors on them routed
+   * again and frames settled, as one step of the undo and one change for the peers.
+   */
+  const arrange = (offsets: ReadonlyMap<string, BoardPoint>) => {
+    if (!canEdit || offsets.size === 0) return;
+    const deltas = new Map(offsets);
+    for (const [id, offset] of offsets) {
+      if (byId.get(id)?.type !== 'frame') continue;
+      for (const member of objects) if (member.frameId === id && !offsets.has(member.id)) deltas.set(member.id, offset);
+    }
+    const patches = new Map<string, Partial<BoardObject>>();
+    for (const [id, [dx, dy]] of deltas) {
+      const object = byId.get(id);
+      if (object) patches.set(id, shiftedPatch(object, dx, dy, (other) => deltas.has(other)));
+    }
+    const carried = new Set([...deltas.keys()].filter((id) => !offsets.has(id)));
+    shared.stopCapturing();
+    shared.transact(() => {
+      shared.updateObjects(withRoutes(patches));
+      settleFrames(offsets.keys(), carried);
+    });
+    shared.stopCapturing();
+  };
+
+  const alignSelection = (alignment: BoardAlignment) => arrange(alignOffsets(selected, alignment));
+  const distributeSelection = (distribution: BoardDistribution) => arrange(distributeOffsets(selected, distribution));
+
+  /** The selection one place forward or backward, or to the front or the back, as one step. */
+  const restack = (step: BoardOrderStep) => {
+    if (!canEdit || selection.length === 0) return;
+    shared.stopCapturing();
+    shared.reorder(selection, step);
+    shared.stopCapturing();
+  };
 
   /** A connector in the style the properties last chose. */
   const newConnector = useCallback(
@@ -1119,8 +1235,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     setShapeMenu(false);
     if (event.button === 2) {
-      // A right click lets go of a connector waiting for its second click.
-      if (dragRef.current?.kind === 'connector') setDrag(null);
+      // A right click lets go of a connector waiting for its second click, and opens no menu.
+      rightClickDropped.current = dragRef.current?.kind === 'connector';
+      if (rightClickDropped.current) setDrag(null);
       return;
     }
     rootRef.current?.focus({ preventScroll: true });
@@ -1138,8 +1255,12 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     }
     const point = toBoard(event.clientX, event.clientY);
     lastPointer.current = point;
+    snapLines.current = null;
+    setMenu(null);
+    if (event.pointerType === 'touch') startLongPress(event.clientX, event.clientY);
     const target = event.target as Element;
     const handle = target.getAttribute?.('data-handle');
+    const groupHandle = target.getAttribute?.('data-group-handle') as Handle | null;
     const endpoint = target.getAttribute?.('data-endpoint');
     const dot = target.getAttribute?.('data-dot') as BoardSide | null;
     const dotSource = dot ? byId.get(target.getAttribute('data-dot-object') ?? '') : undefined;
@@ -1178,6 +1299,14 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     }
     if (dot && isNode(dotSource)) {
       setDrag({ kind: 'dot', fromId: dotSource.id, side: dot, start: point });
+      return;
+    }
+    if (groupHandle && selected.length > 1) {
+      const box = selectionExtent(selection);
+      if (box) {
+        shared.stopCapturing();
+        setDrag({ kind: 'groupResize', handle: groupHandle, originals: moveSet(selection), box, start: point });
+      }
       return;
     }
     if (handle === 'rotate' && selected.length === 1) {
@@ -1231,7 +1360,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     }
     setSelection(ids);
     shared.stopCapturing();
-    setDrag({ kind: 'move', start: point, originals: moveSet(ids), moved: false });
+    // Alt and a drag: the copies move, the originals stay.
+    setDrag({ kind: 'move', start: point, originals: moveSet(ids), moved: false, duplicate: event.altKey && ids.length > 0 });
   };
 
   const eraseAt = (point: BoardPoint) => {
@@ -1240,7 +1370,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   };
 
   const frame = useRef<number | null>(null);
-  const pending = useRef<{ clientX: number; clientY: number; keys: EndKeys } | null>(null);
+  const pending = useRef<{ clientX: number; clientY: number; keys: EndKeys; held: DragKeys } | null>(null);
 
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, [event.clientX, event.clientY]);
@@ -1258,18 +1388,19 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       setCamera({ zoom, x: bx - cx / zoom, y: by - cy / zoom });
       return;
     }
-    pending.current = { clientX: event.clientX, clientY: event.clientY, keys: keysOf(event) };
+    if (longPress.current && Math.hypot(event.clientX - longPress.current.client[0], event.clientY - longPress.current.client[1]) > 8) cancelLongPress();
+    pending.current = { clientX: event.clientX, clientY: event.clientY, keys: keysOf(event), held: dragKeysOf(event) };
     if (frame.current !== null) return;
     const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (callback: () => void) => setTimeout(callback, 0) as unknown as number;
     frame.current = schedule(() => {
       frame.current = null;
       const latest = pending.current;
       pending.current = null;
-      if (latest) handleMove(latest.clientX, latest.clientY, latest.keys);
+      if (latest) handleMove(latest.clientX, latest.clientY, latest.keys, latest.held);
     });
   };
 
-  const handleMove = (clientX: number, clientY: number, keys: EndKeys) => {
+  const handleMove = (clientX: number, clientY: number, keys: EndKeys, held: DragKeys) => {
     const point = toBoard(clientX, clientY);
     lastPointer.current = point;
     setPresence({ pointer: point });
@@ -1285,13 +1416,17 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         setCamera({ ...drag.camera, x: drag.camera.x - (clientX - drag.start[0]) / drag.camera.zoom, y: drag.camera.y - (clientY - drag.start[1]) / drag.camera.zoom });
         return;
       case 'move': {
-        const dx = Math.round(point[0] - drag.start[0]);
-        const dy = Math.round(point[1] - drag.start[1]);
-        if (!drag.moved && Math.hypot(dx, dy) < 2) return;
-        moveBy(drag.originals, dx, dy);
-        if (!drag.moved) setDrag({ ...drag, moved: true });
+        if (!drag.moved && Math.hypot(point[0] - drag.start[0], point[1] - drag.start[1]) < 2) return;
+        const moving = drag.duplicate && !drag.moved ? duplicateForMove(drag) : drag;
+        if (!moving) return;
+        const { dx, dy } = snappedMove(moving, point, held.alt);
+        moveBy(moving.originals, dx, dy);
+        if (!drag.moved) setDrag({ ...moving, moved: true });
         return;
       }
+      case 'groupResize':
+        resizeGroup(drag, point, held);
+        return;
       case 'marquee':
       case 'create':
         setDrag({ ...drag, current: point });
@@ -1315,34 +1450,178 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         eraseAt(point);
         return;
       case 'resize':
-        resize(drag, point);
+        resize(drag, point, held);
         return;
-      case 'rotate': {
-        const bounds = boundsOf(drag.original)!;
-        const centre = centreOf(bounds);
-        let degrees = (Math.atan2(point[1] - centre[1], point[0] - centre[0]) * 180) / Math.PI + 90;
-        degrees = ((Math.round(degrees) % 360) + 360) % 360;
-        shared.updateObjects(withRoutes(new Map([[drag.id, { rotation: degrees } as Partial<BoardObject>]])));
+      case 'rotate':
+        rotate(drag, point, held);
         return;
-      }
       default:
         break;
     }
   };
 
-  const resize = (current: Extract<Drag, { kind: 'resize' }>, point: BoardPoint) => {
+  /** The visible part of the board, where snapping looks for lines. */
+  const visibleBoard = (): BoardBounds => ({ x: camera.x, y: camera.y, width: size.width / camera.zoom, height: size.height / camera.zoom });
+
+  /** The lines a drag of `moving` snaps to: the objects in view that do not move, gathered once per drag. */
+  const linesFor = (moving: ReadonlySet<string>): SnapLines => {
+    snapLines.current ??= snapLinesOf(objects, moving, visibleBoard());
+    return snapLines.current;
+  };
+
+  const showGuides = (found: SnapLines) => setGuides(found.vertical.length > 0 || found.horizontal.length > 0 ? found : null);
+
+  /**
+   * The offset a move of the selection takes to `point`: lined up with the edges and centres of
+   * the objects in view within 6 screen pixels (and with the grid when it is on), unless Alt is
+   * held. The guides it lines up with are drawn.
+   */
+  const snappedMove = (current: Extract<Drag, { kind: 'move' }>, point: BoardPoint, alt: boolean): { dx: number; dy: number } => {
+    const dx = Math.round(point[0] - current.start[0]);
+    const dy = Math.round(point[1] - current.start[1]);
+    const box = unionOf([...current.originals.values()].filter((object) => object.type !== 'connector').map(extentOf).filter((extent): extent is BoardBounds => extent !== null));
+    if (alt || !box) {
+      setGuides(null);
+      return { dx, dy };
+    }
+    const snapped = snapMove({ ...box, x: box.x + dx, y: box.y + dy }, linesFor(new Set(current.originals.keys())), SNAP_THRESHOLD / camera.zoom, snapGrid ? GRID_STEP : undefined);
+    showGuides(snapped.guides);
+    return { dx: Math.round(dx + snapped.dx), dy: Math.round(dy + snapped.dy) };
+  };
+
+  /**
+   * Alt and a drag: copies of what is moved (connectors between them kept on the copies) are added
+   * and become the selection and what the drag moves; the originals stay. The copies and the move
+   * are one step of the undo.
+   */
+  const duplicateForMove = (current: Extract<Drag, { kind: 'move' }>): Extract<Drag, { kind: 'move' }> | null => {
+    const originals = [...current.originals.values()];
+    if (objects.length + originals.length > MAX_OBJECTS) {
+      setNotice(labels.objectLimit);
+      setDrag(null);
+      return null;
+    }
+    const copies = copiesOf(originals, [0, 0]);
+    const ids = new Map(originals.map((object, index) => [object.id, copies[index]!.id]));
+    shared.stopCapturing();
+    // No step ends here: the moves that follow belong to the same step as the copies.
+    shared.transact(() => shared.addObjects(copies));
+    setSelection(selection.map((id) => ids.get(id)).filter((id): id is string => id !== undefined));
+    snapLines.current = null;
+    return { ...current, originals: new Map(copies.map((copy) => [copy.id, copy])), duplicate: false };
+  };
+
+  /**
+   * A box resized by `handle` to `local` (a point in the box's own unturned space): at least 8
+   * units each way; with `lock` its proportions kept; its moving edges snapped to `lines` when
+   * given. The guides an edge snapped to come back with it.
+   */
+  const resizedBox = (bounds: BoardBounds, handle: Handle, local: BoardPoint, lock: boolean, lines: SnapLines | null) => {
+    const [hx, hy] = HANDLES[handle];
+    let [left, top, right, bottom] = [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height];
+    const found: SnapLines = { vertical: [], horizontal: [] };
+    const threshold = SNAP_THRESHOLD / camera.zoom;
+    const grid = snapGrid ? GRID_STEP : undefined;
+    const edge = (value: number, axis: 'vertical' | 'horizontal') => {
+      if (!lines) return value;
+      const snapped = snapEdge(value, lines[axis], threshold, grid);
+      if (snapped.guide !== null) found[axis].push(snapped.guide);
+      return snapped.edge;
+    };
+    if (hx < 0) left = Math.min(edge(local[0], 'vertical'), right - 8);
+    if (hx > 0) right = Math.max(edge(local[0], 'vertical'), left + 8);
+    if (hy < 0) top = Math.min(edge(local[1], 'horizontal'), bottom - 8);
+    if (hy > 0) bottom = Math.max(edge(local[1], 'horizontal'), top + 8);
+    if (lock && bounds.width > 0 && bounds.height > 0) {
+      const ratio = bounds.width / bounds.height;
+      if (hx !== 0 && hy !== 0) {
+        // A corner: the side pulled further leads, the other follows.
+        let width = right - left;
+        let height = bottom - top;
+        if (width / bounds.width >= height / bounds.height) height = width / ratio;
+        else width = height * ratio;
+        if (hx < 0) left = right - width;
+        else right = left + width;
+        if (hy < 0) top = bottom - height;
+        else bottom = top + height;
+      } else if (hx !== 0) {
+        const height = (right - left) / ratio;
+        const middle = (top + bottom) / 2;
+        [top, bottom] = [middle - height / 2, middle + height / 2];
+      } else {
+        const width = (bottom - top) * ratio;
+        const middle = (left + right) / 2;
+        [left, right] = [middle - width / 2, middle + width / 2];
+      }
+    }
+    return { left, top, right, bottom, guides: found };
+  };
+
+  /**
+   * Several objects resized together by a handle of the box around them: each keeps its place and
+   * size within the box; Shift keeps the box's proportions; connectors on them are routed again.
+   */
+  const resizeGroup = (current: Extract<Drag, { kind: 'groupResize' }>, point: BoardPoint, held: DragKeys) => {
+    const lines = held.alt ? null : linesFor(new Set(current.originals.keys()));
+    // The handles sit a little outside the box: the edges follow the pointer's movement, not the pointer.
+    const [hx, hy] = HANDLES[current.handle];
+    const { box } = current;
+    const edge: BoardPoint = [box.x + ((hx + 1) / 2) * box.width + point[0] - current.start[0], box.y + ((hy + 1) / 2) * box.height + point[1] - current.start[1]];
+    const { left, top, right, bottom, guides: found } = resizedBox(box, current.handle, edge, held.shift, lines);
+    showGuides(found);
+    const to = { x: left, y: top, width: right - left, height: bottom - top };
+    const patches = new Map<string, Partial<BoardObject>>();
+    for (const original of current.originals.values()) patches.set(original.id, scaledPatch(original, current.box, to));
+    shared.updateObjects(withRoutes(patches));
+  };
+
+  /** The rotation handle dragged to `point`: whole degrees, or steps of 15 with Shift. */
+  const rotate = (current: Extract<Drag, { kind: 'rotate' }>, point: BoardPoint, held: DragKeys) => {
+    const centre = centreOf(boundsOf(current.original)!);
+    const raw = (Math.atan2(point[1] - centre[1], point[0] - centre[0]) * 180) / Math.PI + 90;
+    const degrees = held.shift ? snapAngle(raw) : ((Math.round(raw) % 360) + 360) % 360;
+    shared.updateObjects(withRoutes(new Map([[current.id, { rotation: degrees } as Partial<BoardObject>]])));
+  };
+
+  const cancelLongPress = () => {
+    if (longPress.current) clearTimeout(longPress.current.timeout);
+    longPress.current = null;
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only the timer left at unmount
+  useEffect(() => cancelLongPress, []);
+
+  /** A finger resting 500 ms without moving opens the context menu there, instead of the drag it began. */
+  const startLongPress = (clientX: number, clientY: number) => {
+    cancelLongPress();
+    longPress.current = {
+      client: [clientX, clientY],
+      timeout: setTimeout(() => {
+        longPress.current = null;
+        if (pointers.current.size > 1) return;
+        const current = dragRef.current;
+        if (current?.kind === 'move' && current.moved) return;
+        // What the press began is taken back: the menu replaces it.
+        setDrag(null);
+        pointers.current.clear();
+        openMenuAt(clientX, clientY);
+      }, LONG_PRESS_MS),
+    };
+  };
+
+  /**
+   * One object resized by a handle: Shift keeps its proportions (an image always keeps them), and
+   * an unturned object's moving edges snap to the objects in view unless Alt is held.
+   */
+  const resize = (current: Extract<Drag, { kind: 'resize' }>, point: BoardPoint, held: DragKeys) => {
     const original = current.original;
     const bounds = boundsOf(original);
     if (!bounds) return;
     const rotation = rotationOf(original);
     const centre = centreOf(bounds);
     const local = turn(point, centre, -rotation);
-    const [hx, hy] = HANDLES[current.handle];
-    let [left, top, right, bottom] = [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height];
-    if (hx < 0) left = Math.min(local[0], right - 8);
-    if (hx > 0) right = Math.max(local[0], left + 8);
-    if (hy < 0) top = Math.min(local[1], bottom - 8);
-    if (hy > 0) bottom = Math.max(local[1], top + 8);
+    const lines = held.alt || rotation !== 0 ? null : linesFor(new Set([current.id]));
+    const { left, top, right, bottom, guides: found } = resizedBox(bounds, current.handle, local, held.shift || original.type === 'image', lines);
+    showGuides(found);
     const width = Math.round(right - left);
     const height = Math.round(bottom - top);
     const newCentre = turn([(left + right) / 2, (top + bottom) / 2], centre, rotation);
@@ -1359,20 +1638,32 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     pointers.current.delete(event.pointerId);
     if (pointers.current.size < 2) pinch.current = null;
     const point = toBoard(event.clientX, event.clientY);
-    const current = dragRef.current;
+    let current = dragRef.current;
+    cancelLongPress();
     setDrag(null);
+    setGuides(null);
     if (!current) return;
     const keys = keysOf(event);
+    const held = dragKeysOf(event);
     // The last move may still wait for its frame: it is applied before the drop.
     pending.current = null;
     let moved = false;
     if (current.kind === 'move') {
-      const dx = Math.round(point[0] - current.start[0]);
-      const dy = Math.round(point[1] - current.start[1]);
-      moved = current.moved || Math.hypot(dx, dy) >= 2;
-      if (moved) moveBy(current.originals, dx, dy);
+      moved = current.moved || Math.hypot(point[0] - current.start[0], point[1] - current.start[1]) >= 2;
+      const moving = moved && current.duplicate && !current.moved ? duplicateForMove(current) : current;
+      if (!moving) return;
+      current = moving;
+      if (moved) {
+        const { dx, dy } = snappedMove(moving, point, held.alt);
+        setGuides(null);
+        moveBy(moving.originals, dx, dy);
+      }
     } else if (current.kind === 'resize') {
-      resize(current, point);
+      resize(current, point, held);
+      setGuides(null);
+    } else if (current.kind === 'groupResize') {
+      resizeGroup(current, point, held);
+      setGuides(null);
     } else if (current.kind === 'ink') {
       current.points.push(point);
     }
@@ -1427,6 +1718,12 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       case 'ink':
         finishInk(current.points);
         return;
+      case 'groupResize': {
+        const carried = new Set([...current.originals.values()].filter((object) => object.frameId && current!.originals.has(object.frameId)).map((object) => object.id));
+        settleFrames(current.originals.keys(), carried);
+        shared.stopCapturing();
+        return;
+      }
       case 'resize':
       case 'rotate': {
         settleFrames([current.id], new Set());
@@ -1696,6 +1993,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   // Keyboard and clipboard ------------------------------------------------------------------
 
   const order = useMemo(() => readingIds(objects), [objects]);
+  // What Tab walks through: connectors too, unless the viewer left them out.
+  const tabOrder = useMemo(() => (tabConnectors ? order : order.filter((id) => byId.get(id)?.type !== 'connector')), [byId, order, tabConnectors]);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
@@ -1703,6 +2002,28 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     // AltGr arrives as Ctrl and Alt: the character it types is no command.
     const command = (event.ctrlKey || event.metaKey) && !event.getModifierState?.('AltGraph');
     const key = event.key;
+    if (target !== rootRef.current && target.closest?.('[role="toolbar"], [role="dialog"]')) {
+      // In a toolbar or a dialog Enter, Space, Tab and the arrows work its controls; Esc goes back
+      // to the canvas (and closes a dialog); the commands with Ctrl still apply.
+      if (key === 'Escape' && target.closest('[role="toolbar"]')) {
+        event.preventDefault();
+        rootRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      if (key !== 'Escape' && !command) return;
+    }
+    if ((key === 'F10' && event.shiftKey) || key === 'ContextMenu') {
+      // The context menu from the keyboard, at the selection.
+      event.preventDefault();
+      openMenuForSelection();
+      return;
+    }
+    if (key === 'F10' && event.altKey) {
+      // The floating toolbar of the selection, from the keyboard.
+      event.preventDefault();
+      toolbarRef.current?.querySelector<HTMLElement>('button, select, input')?.focus();
+      return;
+    }
     const held = dragRef.current;
     if ((key === 'Control' || key === 'Meta' || key === 'Alt') && (held?.kind === 'connector' || held?.kind === 'endpoint')) {
       // Ctrl and Alt change a connector end being drawn even when the pointer stands still.
@@ -1742,8 +2063,21 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       openPalette();
       return;
     }
+    if (command && (event.code === 'BracketRight' || event.code === 'BracketLeft' || key === ']' || key === '[')) {
+      // Ctrl+] and Ctrl+[ step through the drawing order; with Shift, all the way.
+      event.preventDefault();
+      const up = event.code === 'BracketRight' || key === ']';
+      restack(event.shiftKey ? (up ? 'front' : 'back') : up ? 'forward' : 'backward');
+      return;
+    }
     const direction = arrowDirection(key);
     const only = selected.length === 1 ? selected[0] : undefined;
+    if (command && event.shiftKey && direction) {
+      // Ctrl+Shift+Arrow lines the selection up by that edge.
+      event.preventDefault();
+      alignSelection(direction === 'left' ? 'left' : direction === 'right' ? 'right' : direction === 'up' ? 'top' : 'bottom');
+      return;
+    }
     if (command && direction) {
       // Ctrl+Arrow: the next object in that direction, connected; pressed again, a chain.
       event.preventDefault();
@@ -1754,7 +2088,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (event.altKey && direction) {
       // Alt+Arrow walks along the connectors; never the browser's history.
       event.preventDefault();
-      const next = only ? neighbourInDirection(objects, only, direction) : null;
+      // On a connector: left or up goes to the object at its start, right or down to the one at its end.
+      const end = only?.type === 'connector' ? (direction === 'left' || direction === 'up' ? only.from : only.to) : null;
+      const next = end ? ('objectId' in end ? (byId.get(end.objectId) ?? null) : null) : only ? neighbourInDirection(objects, only, direction) : null;
       if (next) {
         setSelection([next.id]);
         bringIntoView(next);
@@ -1762,10 +2098,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       return;
     }
     if (key === 'Tab') {
-      if (order.length === 0) return;
+      if (tabOrder.length === 0) return;
       event.preventDefault();
-      const at = selection.length === 1 ? order.indexOf(selection[0]!) : -1;
-      const next = order[(at + (event.shiftKey ? -1 : 1) + order.length) % order.length]!;
+      const at = selection.length === 1 ? tabOrder.indexOf(selection[0]!) : -1;
+      const next = tabOrder[(at + (event.shiftKey ? -1 : 1) + tabOrder.length) % tabOrder.length]!;
       setSelection([next]);
       const object = byId.get(next);
       if (object) bringIntoView(object);
@@ -1778,6 +2114,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       return;
     }
     if (key === 'Escape') {
+      setMenu(null);
       setEditing(null);
       setSelection([]);
       setShortcuts(false);
@@ -1878,6 +2215,100 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     rootRef.current?.focus({ preventScroll: true });
   };
 
+  // Context menu --------------------------------------------------------------------------------
+
+  /** The context menu at a point of the screen: on an object it acts on the selection (the object joins it), elsewhere on the canvas. */
+  const openMenuAt = (clientX: number, clientY: number) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    const point = toBoard(clientX, clientY);
+    const hit = objectAt(objects, point, slack, lineSlack, frameReach);
+    if (hit && !selection.includes(hit.id)) setSelection([hit.id]);
+    if (!hit) setSelection([]);
+    if (editing) setEditing(null);
+    setShapeMenu(false);
+    setMenu({ x: clientX - (rect?.left ?? 0), y: clientY - (rect?.top ?? 0), at: point, onObject: hit !== null });
+  };
+
+  /** The context menu from the keyboard: at the middle of the selection, else of the view. */
+  const openMenuForSelection = () => {
+    const extent = selectionExtent(selection);
+    if (!extent) {
+      setMenu({ x: size.width / 2, y: size.height / 2, at: viewportCentre(), onObject: false });
+      return;
+    }
+    const centre = centreOf(extent);
+    setMenu({ x: (centre[0] - camera.x) * camera.zoom, y: (centre[1] - camera.y) * camera.zoom, at: centre, onObject: true });
+  };
+
+  const closeMenu = useCallback((refocus: boolean) => {
+    setMenu(null);
+    if (refocus) rootRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const onContextMenu = (event: ReactMouseEvent<SVGSVGElement>) => {
+    event.preventDefault();
+    cancelLongPress();
+    if (rightClickDropped.current || dragRef.current?.kind === 'connector') {
+      // A right click lets go of a connector being drawn, and opens nothing.
+      rightClickDropped.current = false;
+      setDrag(null);
+      return;
+    }
+    // A touch browser's own long press: the drag the press began gives way to the menu.
+    if (dragRef.current) {
+      setDrag(null);
+      pointers.current.clear();
+    }
+    openMenuAt(event.clientX, event.clientY);
+  };
+
+  /** The entries of the context menu: what acts on the selection, or on the canvas at the menu's point. */
+  const menuItems = (at: BoardPoint, onObject: boolean): BoardMenuItem[] => {
+    const keys = labels.keys;
+    if (!onObject || selected.length === 0) {
+      return [
+        ...(canEdit
+          ? [
+              { id: 'paste', label: labels.pasteHere, shortcut: 'Ctrl+V', run: () => pasteFromMenu(at) },
+              { id: 'note', label: labels.addNoteHere, run: () => insertNote('yellow', at) },
+            ]
+          : []),
+        { id: 'selectAll', label: labels.selectAll, shortcut: 'Ctrl+A', separator: canEdit, run: () => setSelection(objects.map((object) => object.id)) },
+        { id: 'fit', label: labels.fitView, shortcut: `${keys.shift}+1`, run: fitView },
+      ];
+    }
+    const only = selected.length === 1 ? selected[0]! : null;
+    const items: BoardMenuItem[] = [];
+    if (canEdit) {
+      items.push({
+        id: 'cut',
+        label: labels.cut,
+        shortcut: 'Ctrl+X',
+        run: () => {
+          copyFromMenu();
+          removeIds(selection);
+        },
+      });
+    }
+    items.push({ id: 'copy', label: labels.copy, shortcut: 'Ctrl+C', run: copyFromMenu });
+    if (!canEdit) return items;
+    items.push(
+      { id: 'paste', label: labels.paste, shortcut: 'Ctrl+V', run: () => pasteFromMenu(lastPointer.current ?? at) },
+      { id: 'duplicate', label: labels.duplicate, shortcut: 'Ctrl+D', run: duplicate },
+      { id: 'forward', label: labels.bringForward, shortcut: 'Ctrl+]', separator: true, run: () => restack('forward') },
+      { id: 'backward', label: labels.sendBackward, shortcut: 'Ctrl+[', run: () => restack('backward') },
+      { id: 'front', label: labels.bringToFront, shortcut: `Ctrl+${keys.shift}+]`, run: () => restack('front') },
+      { id: 'back', label: labels.sendToBack, shortcut: `Ctrl+${keys.shift}+[`, run: () => restack('back') },
+    );
+    const extras: BoardMenuItem[] = [];
+    if (selected.filter(isBoxed).length === 2) extras.push({ id: 'connect', label: labels.connect, shortcut: 'L', run: connectSelected });
+    if (only && (holdsText(only) || only.type === 'frame' || only.type === 'connector')) extras.push({ id: 'edit', label: labels.editText, shortcut: keys.enter, run: () => setEditing(only.id) });
+    if (only?.type === 'image') extras.push({ id: 'altText', label: labels.editAltText, run: () => setAltFocus((value) => value + 1) });
+    if (extras[0]) extras[0].separator = true;
+    items.push(...extras, { id: 'delete', label: labels.delete, shortcut: keys.delete, separator: true, run: deleteSelection });
+    return items;
+  };
+
   const onKeyUp = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === ' ') setSpaceDown(false);
     const held = dragRef.current;
@@ -1900,29 +2331,41 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   };
 
   const onCopy = (event: ReactClipboardEvent<HTMLDivElement>) => {
-    if (editing || selected.length === 0) return;
+    if (editing || selected.length === 0 || insideControls(event.target)) return;
     event.preventDefault();
-    event.clipboardData.setData(BOARD_CLIPBOARD_TYPE, JSON.stringify(clipboardOf(selected)));
+    const copy = clipboardOf(selected);
+    menuClipboard = copy;
+    event.clipboardData.setData(BOARD_CLIPBOARD_TYPE, JSON.stringify(copy));
     event.clipboardData.setData('text/plain', selected.map(textOf).filter(Boolean).join('\n'));
   };
 
-  const onCut = (event: ReactClipboardEvent<HTMLDivElement>) => {
-    if (editing || selected.length === 0 || !canEdit) return;
-    onCopy(event);
-    removeIds(selection);
+  /** A copy for the context menu: kept for its Paste, its text put on the system clipboard when the browser allows. */
+  const copyFromMenu = () => {
+    if (selected.length === 0) return;
+    menuClipboard = clipboardOf(selected);
+    const text = selected.map(textOf).filter(Boolean).join('\n');
+    try {
+      void globalThis.navigator?.clipboard?.writeText?.(text)?.catch(() => undefined);
+    } catch {
+      // The board copy above is enough for a paste on a board.
+    }
   };
 
-  const onPaste = (event: ReactClipboardEvent<HTMLDivElement>) => {
-    if (editing || !canEdit) return;
-    const data = event.clipboardData;
-    // At the local pointer, alone or in a room; the middle of the view when it is off the board.
-    const at: BoardPoint = lastPointer.current ?? viewportCentre();
-    const copied = parseClipboard(data.getData(BOARD_CLIPBOARD_TYPE));
-    if (copied) {
-      event.preventDefault();
-      // The copy is untrusted: only what normalises as a board is kept.
-      const box = unionOf(copied.objects.map(extentOf).filter((extent): extent is BoardBounds => extent !== null));
-      const offset: BoardPoint = box ? [Math.round(at[0] - box.x), Math.round(at[1] - box.y)] : [24, 24];
+  /** Board objects copied, pasted with new ids, their box's corner at `at`; one step. */
+  const pasteBoard = (copied: BoardClipboard, at: BoardPoint) => {
+    // The copy is untrusted: only what normalises as a board is kept.
+    const box = unionOf(copied.objects.map(extentOf).filter((extent): extent is BoardBounds => extent !== null));
+    const offset: BoardPoint = box ? [Math.round(at[0] - box.x), Math.round(at[1] - box.y)] : [24, 24];
+    let clean = copiesOf(copied.objects, offset);
+    try {
+      const { board: normalised } = normaliseBoard({ formatVersion: '1.0', objects: clean });
+      clean = normalised.objects ?? [];
+    } catch {
+      clean = [];
+    }
+    if (clean.length === 0) return;
+    // The images and the objects showing them travel in one change.
+    add(clean, true, () => {
       for (const item of copied.media) {
         try {
           const binary = atob(item.base64);
@@ -1932,14 +2375,43 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
           // A broken image is left out; its object shows a placeholder.
         }
       }
-      let clean = copiesOf(copied.objects, offset);
-      try {
-        const { board: normalised } = normaliseBoard({ formatVersion: '1.0', objects: clean });
-        clean = normalised.objects ?? [];
-      } catch {
-        clean = [];
-      }
-      add(clean);
+    });
+  };
+
+  /** The context menu's Paste: what its Copy (or Ctrl+C) left, else the text of the system clipboard. */
+  const pasteFromMenu = (at: BoardPoint) => {
+    if (!canEdit) return;
+    if (menuClipboard) {
+      pasteBoard(menuClipboard, at);
+      return;
+    }
+    try {
+      void globalThis.navigator?.clipboard
+        ?.readText?.()
+        ?.then((text) => {
+          if (text.trim()) add(pastedText(text, at));
+        })
+        .catch(() => undefined);
+    } catch {
+      // No clipboard to read: nothing is pasted.
+    }
+  };
+
+  const onCut = (event: ReactClipboardEvent<HTMLDivElement>) => {
+    if (editing || selected.length === 0 || !canEdit || insideControls(event.target)) return;
+    onCopy(event);
+    removeIds(selection);
+  };
+
+  const onPaste = (event: ReactClipboardEvent<HTMLDivElement>) => {
+    if (editing || !canEdit || insideControls(event.target)) return;
+    const data = event.clipboardData;
+    // At the local pointer, alone or in a room; the middle of the view when it is off the board.
+    const at: BoardPoint = lastPointer.current ?? viewportCentre();
+    const copied = parseClipboard(data.getData(BOARD_CLIPBOARD_TYPE));
+    if (copied) {
+      event.preventDefault();
+      pasteBoard(copied, at);
       return;
     }
     const files = [...data.files].filter((file) => file.type.startsWith('image/') || file.name);
@@ -2186,6 +2658,109 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     return items;
   })();
 
+  /** The box around several selected objects, with eight handles that resize them together. */
+  const groupHandles = (() => {
+    if (!canEdit || selected.length < 2 || editing || tool !== 'select' || (drag && drag.kind !== 'groupResize')) return null;
+    const box = selectionExtent(selection);
+    if (!box) return null;
+    const gap = 4 / camera.zoom;
+    const handleSize = 10 / camera.zoom;
+    const target = 20 / camera.zoom;
+    const outer = { x: box.x - gap, y: box.y - gap, width: box.width + 2 * gap, height: box.height + 2 * gap };
+    return (
+      <g className="rely-board-group-box">
+        <rect x={outer.x} y={outer.y} width={outer.width} height={outer.height} fill="none" stroke={SELECTION_COLOR} strokeWidth={1 / camera.zoom} strokeDasharray={`${4 / camera.zoom}`} pointerEvents="none" />
+        {(Object.keys(HANDLES) as Handle[]).map((handle) => {
+          const [hx, hy] = HANDLES[handle];
+          const x = outer.x + ((hx + 1) / 2) * outer.width;
+          const y = outer.y + ((hy + 1) / 2) * outer.height;
+          return (
+            <g key={handle}>
+              {coarse && <rect data-group-handle={handle} className="rely-board-hit-target" x={x - target / 2} y={y - target / 2} width={target} height={target} fill="transparent" style={{ cursor: `${handle}-resize` }} />}
+              <rect data-group-handle={handle} className="rely-board-handle" x={x - handleSize / 2} y={y - handleSize / 2} width={handleSize} height={handleSize} fill="#FFFFFF" stroke={SELECTION_COLOR} strokeWidth={1.5 / camera.zoom} style={{ cursor: `${handle}-resize` }} />
+            </g>
+          );
+        })}
+      </g>
+    );
+  })();
+
+  /** The guides a dragged object lines up with, across the view, in the overlay. */
+  const guideLines = guides && (
+    <g className="rely-board-guides" pointerEvents="none">
+      {guides.vertical.map((x) => (
+        <line key={`v${x}`} x1={x} y1={viewBox.y} x2={x} y2={viewBox.y + viewBox.height} stroke={GUIDE_COLOR} strokeWidth={1 / camera.zoom} />
+      ))}
+      {guides.horizontal.map((y) => (
+        <line key={`h${y}`} x1={viewBox.x} y1={y} x2={viewBox.x + viewBox.width} y2={y} stroke={GUIDE_COLOR} strokeWidth={1 / camera.zoom} />
+      ))}
+    </g>
+  );
+
+  /** A ring around the selection that shows only while the canvas has the keyboard focus. */
+  const focusRing = (() => {
+    const box = canEdit || selected.length > 0 ? selectionExtent(selection) : null;
+    if (!box) return null;
+    const gap = 8 / camera.zoom;
+    return (
+      <rect
+        className="rely-board-focus-ring"
+        x={box.x - gap}
+        y={box.y - gap}
+        width={box.width + 2 * gap}
+        height={box.height + 2 * gap}
+        rx={4 / camera.zoom}
+        fill="none"
+        stroke={SELECTION_COLOR}
+        strokeWidth={2 / camera.zoom}
+        strokeDasharray={`${6 / camera.zoom} ${3 / camera.zoom}`}
+        pointerEvents="none"
+      />
+    );
+  })();
+
+  /** The object announced to a screen reader: its kind and text, its place in the Tab order, what it is connected to. */
+  const announcement = useMemo(() => {
+    if (selection.length === 0) return '';
+    if (selection.length > 1) return labels.announceMany(selection.length);
+    const object = byId.get(selection[0]!);
+    if (!object) return '';
+    const kindOf = (item: BoardObject) => (item.type === 'ink' ? labels.tools.pen : labels.tools[item.type]);
+    const nameOf = (item: BoardObject) => textOf(item).trim().slice(0, 80) || kindOf(item);
+    const position = tabOrder.indexOf(object.id);
+    const total = tabOrder.length;
+    const text = object.type === 'image' ? object.altText?.trim() || labels.imageWithoutDescription : textOf(object).trim().slice(0, 200);
+    const said = labels.announceObject(kindOf(object), text, position + 1 || 1, Math.max(total, 1));
+    if (object.type === 'connector') {
+      const end = (endpoint: BoardEndpoint) => {
+        const target = 'objectId' in endpoint ? byId.get(endpoint.objectId) : undefined;
+        return target ? nameOf(target) : labels.freeEnd;
+      };
+      return `${said}, ${labels.connectorBetween(end(object.from), end(object.to))}`;
+    }
+    const names: string[] = [];
+    for (const connector of connectorsOf(objects, new Set([object.id]))) {
+      for (const end of [connector.from, connector.to]) {
+        if (!('objectId' in end) || end.objectId === object.id) continue;
+        const other = byId.get(end.objectId);
+        if (other) names.push(nameOf(other));
+      }
+    }
+    return names.length > 0 ? `${said}, ${labels.connectedTo([...new Set(names)])}` : said;
+  }, [byId, labels, objects, selection, tabOrder]);
+
+  // The floating toolbar's size, measured after it is drawn, places it next time.
+  useLayoutEffect(() => {
+    const rect = toolbarRef.current?.getBoundingClientRect();
+    const next = { width: Math.round(rect?.width ?? 0), height: Math.round(rect?.height ?? 0) };
+    if (next.width !== toolbarSize.width || next.height !== toolbarSize.height) setToolbarSize(next);
+  });
+
+  // The context menu's "alternative text" puts the focus in the field of the floating toolbar.
+  useEffect(() => {
+    if (altFocus > 0) toolbarRef.current?.querySelector<HTMLInputElement>('[data-field="alt-text"]')?.focus();
+  }, [altFocus]);
+
   /** The object a connector end is about to bind to: an accent outline and its four sides, the chosen one filled. */
   const targetHighlight = (target: Exclude<BoardObject, BoardConnector>, end: BoardEndpoint) => {
     const chosen = 'objectId' in end ? end.anchor : undefined;
@@ -2294,6 +2869,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     viewportCenter: viewportCentre,
     pointer: () => lastPointer.current,
     openQuickInsert: () => openPalette(),
+    element: () => rootRef.current,
+    align: alignSelection,
+    distribute: distributeSelection,
+    reorder: restack,
     shared,
   };
   // A new handle each render: its methods read the board, the view and the selection of now.
@@ -2342,14 +2921,14 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
           run: used(`shape:${value}`, () => insertShape(value, at)),
         }),
       ),
-      { id: 'text', label: labels.tools.text, keywords: [it.tools.text, en.tools.text], icon: 'T', run: used('text', () => create('text', at, at)) },
-      { id: 'frame', label: labels.tools.frame, keywords: [it.tools.frame, en.tools.frame, 'cornice', 'section', 'sezione'], icon: TOOL_ICONS.frame, run: used('frame', () => create('frame', at, at)) },
-      { id: 'connector', label: labels.tools.connector, keywords: [it.tools.connector, en.tools.connector, 'freccia', 'arrow', 'linea', 'line'], icon: TOOL_ICONS.connector, run: used('connector', () => setTool('connector')) },
+      { id: 'text', label: labels.tools.text, keywords: [it.tools.text, en.tools.text], icon: <BoardIcon name="text" />, run: used('text', () => create('text', at, at)) },
+      { id: 'frame', label: labels.tools.frame, keywords: [it.tools.frame, en.tools.frame, 'cornice', 'section', 'sezione'], icon: <BoardIcon name="frame" />, run: used('frame', () => create('frame', at, at)) },
+      { id: 'connector', label: labels.tools.connector, keywords: [it.tools.connector, en.tools.connector, 'freccia', 'arrow', 'linea', 'line'], icon: <BoardIcon name="connector" />, run: used('connector', () => setTool('connector')) },
       {
         id: 'image',
         label: labels.imageFromComputer,
         keywords: [it.tools.image, en.tools.image, it.imageFromComputer, en.imageFromComputer, 'foto', 'photo', 'upload', 'carica'],
-        icon: TOOL_ICONS.image,
+        icon: <BoardIcon name="image" />,
         run: used('image', () => {
           pendingImageAt.current = at;
           fileRef.current?.click();
@@ -2475,8 +3054,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     shared.stopCapturing();
   };
 
+  // The floating toolbar hides while something is dragged, so it never covers what moves.
   const properties = (() => {
-    if (!canEdit || selected.length === 0) return null;
+    if (!canEdit || selected.length === 0 || (drag && drag.kind !== 'dot')) return null;
     const first = selected[0]!;
     const same = selected.every((object) => object.type === first.type);
     const controls: ReactNode[] = [];
@@ -2502,7 +3082,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         <div key="align" className="rely-tool-group" role="group">
           {(['left', 'center', 'right'] as const).map((align) => (
             <button key={align} type="button" className="rely-tool" aria-pressed={(first.textAlign ?? 'center') === align} title={align === 'left' ? labels.alignLeft : align === 'center' ? labels.alignCenter : labels.alignRight} aria-label={align === 'left' ? labels.alignLeft : align === 'center' ? labels.alignCenter : labels.alignRight} onClick={() => update({ textAlign: align })}>
-              {align === 'left' ? '⯇' : align === 'center' ? '≡' : '⯈'}
+              <BoardIcon name={align === 'left' ? 'textLeft' : align === 'center' ? 'textCenter' : 'textRight'} />
             </button>
           ))}
         </div>,
@@ -2620,6 +3200,24 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     }
     if (same && first.type === 'ink') {
       controls.push(swatches(PALETTE_COLORS, first.color ?? 'black', (color) => update({ color }), labels.color));
+      const widths = new Set(selected.map((object) => (object as BoardInk).strokeWidth ?? 3));
+      controls.push(
+        <select key="ink-width" className="rely-tool-select" aria-label={labels.strokeWidth} value={widths.size === 1 ? String([...widths][0]) : ''} onChange={(event) => update({ strokeWidth: Number(event.target.value) })}>
+          {widths.size > 1 && <option value="">-</option>}
+          {[...new Set([...INK_WIDTHS, ...widths])]
+            .sort((left, right) => left - right)
+            .map((width) => (
+              <option key={width} value={String(width)}>
+                {width}
+              </option>
+            ))}
+        </select>,
+      );
+    }
+    if (!same && selected.every((object) => object.type === 'shape' || object.type === 'connector')) {
+      // Shapes and connectors together share the outline colour.
+      const colors = new Set(selected.map((object) => (object as { stroke?: BoardStroke }).stroke?.color ?? 'black'));
+      controls.push(swatches(PALETTE_COLORS, colors.size === 1 ? [...colors][0] : undefined, (color) => updateStroke('color', color), labels.stroke));
     }
     if (same && first.type === 'frame') {
       controls.push(swatches(PALETTE_COLORS, first.fill ?? 'none', (color) => update({ fill: color }), labels.fill));
@@ -2633,33 +3231,67 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       controls.push(
         <label key="alt" className="rely-board-field">
           {labels.altText}
-          <input type="text" maxLength={500} value={first.altText ?? ''} onChange={(event) => shared.updateObject(first.id, { altText: event.target.value })} />
+          <input type="text" data-field="alt-text" maxLength={500} value={first.altText ?? ''} onChange={(event) => shared.updateObject(first.id, { altText: event.target.value })} onBlur={() => shared.stopCapturing()} />
         </label>,
       );
     }
+    const arranged = selected.filter(isBoxed).length;
+    if (arranged >= 2) {
+      controls.push(
+        <div key="arrange" className="rely-tool-group" role="group" aria-label={labels.align}>
+          {(['left', 'center', 'right', 'top', 'middle', 'bottom'] as const).map((alignment) => (
+            <button key={alignment} type="button" className="rely-tool" title={labels.alignments[alignment]} aria-label={labels.alignments[alignment]} onClick={() => alignSelection(alignment)}>
+              <BoardIcon name={`align${alignment[0]!.toUpperCase()}${alignment.slice(1)}` as BoardIconName} />
+            </button>
+          ))}
+          {(['horizontal', 'vertical'] as const).map((distribution) => (
+            <button key={distribution} type="button" className="rely-tool" disabled={arranged < 3} title={labels.distributions[distribution]} aria-label={labels.distributions[distribution]} onClick={() => distributeSelection(distribution)}>
+              <BoardIcon name={distribution === 'horizontal' ? 'distributeHorizontal' : 'distributeVertical'} />
+            </button>
+          ))}
+        </div>,
+      );
+    }
+    const action = (key: string, label: string, icon: BoardIconName, run: () => void) => (
+      <button key={key} type="button" className="rely-tool" title={label} aria-label={label} onClick={run}>
+        <BoardIcon name={icon} />
+      </button>
+    );
     controls.push(
       <div key="actions" className="rely-tool-group" role="group">
         {selected.filter(isBoxed).length === 2 && (
-          <button type="button" className="rely-tool" onClick={connectSelected}>
-            {labels.connect}
+          <button type="button" className="rely-tool" title={`${labels.connect} (L)`} onClick={connectSelected}>
+            <BoardIcon name="link" /> {labels.connect}
           </button>
         )}
-        <button type="button" className="rely-tool" title={labels.bringToFront} aria-label={labels.bringToFront} onClick={() => shared.reorder(selection, 'front')}>
-          ⤒
-        </button>
-        <button type="button" className="rely-tool" title={labels.sendToBack} aria-label={labels.sendToBack} onClick={() => shared.reorder(selection, 'back')}>
-          ⤓
-        </button>
-        <button type="button" className="rely-tool" title={labels.duplicate} aria-label={labels.duplicate} onClick={duplicate}>
-          ⧉
-        </button>
-        <button type="button" className="rely-tool" title={labels.delete} aria-label={labels.delete} onClick={deleteSelection}>
-          🗑
-        </button>
+        {action('forward', labels.bringForward, 'forward', () => restack('forward'))}
+        {action('backward', labels.sendBackward, 'backward', () => restack('backward'))}
+        {action('front', labels.bringToFront, 'front', () => restack('front'))}
+        {action('back', labels.sendToBack, 'back', () => restack('back'))}
+        {action('duplicate', labels.duplicate, 'duplicate', duplicate)}
+        {action('delete', labels.delete, 'trash', deleteSelection)}
       </div>,
     );
+    // Above the selection, clear of its dots and rotation handle; below it near the top edge.
+    const extent = selectionExtent(selection);
+    if (!extent) return null;
+    const left = (extent.x - camera.x) * camera.zoom;
+    const top = (extent.y - camera.y) * camera.zoom;
+    const bottom = top + extent.height * camera.zoom;
+    const height = toolbarSize.height || 40;
+    const width = toolbarSize.width;
+    const above = top - TOOLBAR_GAP - height;
+    const y = above >= 8 ? above : Math.min(bottom + TOOLBAR_GAP, Math.max(8, size.height - height - 8));
+    const x = clamp(left + (extent.width * camera.zoom) / 2 - width / 2, 8, Math.max(8, size.width - width - 8));
     return (
-      <div className="rely-toolbar rely-board-properties" role="toolbar" aria-label={labels.toolbar}>
+      <div
+        ref={toolbarRef}
+        className="rely-toolbar rely-board-properties"
+        role="toolbar"
+        aria-label={labels.selectionToolbar}
+        data-placement={above >= 8 ? 'above' : 'below'}
+        style={{ left: x, top: y }}
+      >
         {controls}
       </div>
     );
@@ -2715,6 +3347,17 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     </aside>
   );
 
+  // The line under the toolbar: what Ctrl and Alt do while a connector is drawn, a locked tool,
+  // else a hint for the active tool, which the viewer can hide for good.
+  const hint = ((): { text: string; dismissable: boolean } | null => {
+    if (!canEdit) return null;
+    if (drag?.kind === 'connector' || drag?.kind === 'endpoint') return { text: labels.connectorModifiers, dismissable: false };
+    if (locked && CREATION_TOOLS.includes(tool)) return { text: labels.toolLockedHint(labels.tools[tool]), dismissable: false };
+    if (preferences.hideHints) return null;
+    if (tool === 'connector') return { text: `${labels.connectorHint(labels.routes[connectorStyle.route])} · ${labels.connectorModifiers}`, dismissable: true };
+    return { text: labels.toolHints[tool], dismissable: true };
+  })();
+
   const tools: WhiteboardTool[] = canEdit ? ['select', 'hand', 'note', 'shape', 'text', 'connector', 'pen', 'eraser', 'image', 'frame'] : ['select', 'hand'];
 
   return (
@@ -2751,7 +3394,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
                     setLocked(true);
                   }}
                 >
-                  {name === 'shape' ? <GeometryIcon geometry={geometry} /> : <span aria-hidden="true">{TOOL_ICONS[name]}</span>}
+                  {name === 'shape' ? <GeometryIcon geometry={geometry} /> : <BoardIcon name={TOOL_ICONS[name]} />}
                 </button>
               );
               if (name !== 'shape') return button;
@@ -2759,7 +3402,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
                 <span key={name} className="rely-board-split">
                   {button}
                   <button type="button" className="rely-tool rely-board-caret" aria-haspopup="menu" aria-expanded={shapeMenu} title={labels.shapeMenu} aria-label={labels.shapeMenu} onClick={() => setShapeMenu((open) => !open)}>
-                    <span aria-hidden="true">▾</span>
+                    <BoardIcon name="caret" size={12} />
                   </button>
                   {shapeMenu && (
                     <ShapeMenu
@@ -2782,7 +3425,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
             )}
             {canEdit && (
               <button type="button" className="rely-tool" title={`${labels.quickInsert} (Ctrl+/)`} aria-label={labels.quickInsert} aria-haspopup="dialog" onClick={() => openPalette()}>
-                <span aria-hidden="true">＋</span>
+                <BoardIcon name="plus" />
               </button>
             )}
           </div>
@@ -2796,16 +3439,16 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
           {canEdit && (
             <div className="rely-tool-group" role="group">
               <button type="button" className="rely-tool" disabled={!shared.canUndo()} title={labels.undo} aria-label={labels.undo} onClick={() => shared.undo()}>
-                ↶
+                <BoardIcon name="undo" />
               </button>
               <button type="button" className="rely-tool" disabled={!shared.canRedo()} title={labels.redo} aria-label={labels.redo} onClick={() => shared.redo()}>
-                ↷
+                <BoardIcon name="redo" />
               </button>
             </div>
           )}
           <div className="rely-tool-group" role="group" aria-label={labels.zoom}>
             <button type="button" className="rely-tool" title={labels.zoomOut} aria-label={labels.zoomOut} onClick={() => zoomAt(nextZoom(camera.zoom, -1))}>
-              −
+              <BoardIcon name="minus" />
             </button>
             <select
               className="rely-tool-select"
@@ -2827,7 +3470,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
               {selection.length > 0 && <option value="selection">{labels.zoomToSelection}</option>}
             </select>
             <button type="button" className="rely-tool" title={labels.zoomIn} aria-label={labels.zoomIn} onClick={() => zoomAt(nextZoom(camera.zoom, 1))}>
-              +
+              <BoardIcon name="plus" />
             </button>
             <button type="button" className="rely-tool" onClick={fitView}>
               {labels.fitView}
@@ -2841,6 +3484,11 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
                 </option>
               ))}
             </select>
+          )}
+          {canEdit && (
+            <button type="button" className="rely-tool" aria-pressed={snapGrid} title={labels.snapToGrid} aria-label={labels.snapToGrid} onClick={() => prefer({ snapToGrid: !snapGrid })}>
+              <BoardIcon name="grid" />
+            </button>
           )}
           <div className="rely-tool-group" role="group">
             <button type="button" className="rely-tool" aria-pressed={panel === 'contents'} onClick={() => setPanel(panel === 'contents' ? null : 'contents')}>
@@ -2857,20 +3505,20 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
               </>
             )}
             <button type="button" className="rely-tool" title={labels.shortcuts} aria-label={labels.shortcuts} onClick={() => setShortcuts(true)}>
-              ?
+              <BoardIcon name="help" />
             </button>
           </div>
           {workshop && awareness && <ReactionPicker labels={labels} onReact={react} />}
           {props.toolbarEnd}
         </div>
-        {properties}
-        {canEdit && (drag?.kind === 'connector' || drag?.kind === 'endpoint' || tool === 'connector' || (locked && CREATION_TOOLS.includes(tool))) && (
+        {hint && (
           <div className="rely-board-hint" role="status">
-            {drag?.kind === 'connector' || drag?.kind === 'endpoint'
-              ? labels.connectorModifiers
-              : tool === 'connector'
-                ? `${labels.connectorHint(labels.routes[connectorStyle.route])} · ${labels.connectorModifiers}`
-                : labels.toolLockedHint(labels.tools[tool])}
+            <span>{hint.text}</span>
+            {hint.dismissable && (
+              <button type="button" className="rely-board-hint-close" title={labels.hideHints} aria-label={labels.hideHints} onClick={() => prefer({ hideHints: true })}>
+                <BoardIcon name="close" size={12} />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -2906,7 +3554,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
               updateHover(null);
             }}
             onDoubleClick={onDoubleClick}
-            onContextMenu={(event) => event.preventDefault()}
+            onContextMenu={onContextMenu}
             role="img"
             aria-label={labels.canvas}
           >
@@ -2974,6 +3622,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
               )}
             </g>
             {selected.map((object) => selectionOutline(object, SELECTION_COLOR, `own-${object.id}`))}
+            {focusRing}
+            {groupHandles}
+            {guideLines}
             {presenceLayer}
             {/* The dots stay while the object's own text is typed: a click on one carries on the diagram. */}
             {canEdit && tool === 'select' && (!editing || editing === selection[0]) && (!drag || drag.kind === 'dot') && selected.length === 1 && showsDots(selected[0], camera.zoom) && (
@@ -2983,7 +3634,25 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
             {preview}
           </svg>
           {editor}
-          {objects.length === 0 && canEdit && <div className="rely-board-empty">{labels.emptyHint}</div>}
+          {properties}
+          {objects.length === 0 && !draft && canEdit && (
+            <div className="rely-board-empty">
+              <p className="rely-board-empty-title">{labels.welcomeTitle}</p>
+              <p>{labels.emptyHint}</p>
+              <div className="rely-board-empty-actions">
+                <button type="button" className="rely-tool" onClick={() => insertNote('yellow', viewportCentre())}>
+                  <BoardIcon name="note" /> {labels.addNote}
+                </button>
+                <button type="button" className="rely-tool" onClick={() => openPalette()}>
+                  <BoardIcon name="plus" /> {labels.quickInsert}
+                </button>
+                <button type="button" className="rely-tool" onClick={() => setShortcuts(true)}>
+                  <BoardIcon name="help" /> {labels.shortcuts}
+                </button>
+              </div>
+            </div>
+          )}
+          {menu && <BoardContextMenu label={labels.contextMenu} items={menuItems(menu.at, menu.onObject)} x={menu.x} y={menu.y} bounds={size} onClose={closeMenu} />}
           {dropping && (
             <div className="rely-board-drop-overlay" role="status">
               {labels.dropHint}
@@ -3038,10 +3707,25 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
               </div>
             ))}
           </dl>
+          <fieldset className="rely-board-preferences">
+            <legend>{labels.preferences}</legend>
+            <label className="rely-board-check">
+              <input type="checkbox" checked={singleKeys} onChange={(event) => prefer({ singleKeyShortcuts: event.target.checked })} />
+              {labels.singleKeyShortcutsOption}
+            </label>
+            <label className="rely-board-check">
+              <input type="checkbox" checked={tabConnectors} onChange={(event) => prefer({ connectorsInTabOrder: event.target.checked })} />
+              {labels.connectorsInTabOrder}
+            </label>
+            <label className="rely-board-check">
+              <input type="checkbox" checked={!preferences.hideHints} onChange={(event) => prefer({ hideHints: !event.target.checked })} />
+              {labels.toolHintsOption}
+            </label>
+          </fieldset>
           <button
             type="button"
             className="rely-tool"
-            // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog's only action
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog's main action
             autoFocus
             onClick={() => setShortcuts(false)}
           >
@@ -3071,6 +3755,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
           if (file) void file.arrayBuffer().then((buffer) => insertImage(new Uint8Array(buffer), at));
         }}
       />
+      <div className="rely-board-live" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
       {props.poweredBy !== false && <PoweredBy />}
     </div>
   );
