@@ -33,8 +33,49 @@ below 1.0, a minor version may change the API.
   a finger resting 500 ms within 8 pixels, Shift+F10 and the Menu key; in text surfaces Ctrl or
   Shift with a right click keeps the browser's menu for spelling), `pasteMenuItem`,
   `readClipboard` and `canReadClipboard` for Paste from a menu, and the generic labels
-  `ITALIAN_CONTEXT_MENU_LABELS` and `ENGLISH_CONTEXT_MENU_LABELS`. The spreadsheet's and the
-  whiteboard's menus are built on it.
+  `ITALIAN_CONTEXT_MENU_LABELS` and `ENGLISH_CONTEXT_MENU_LABELS`. Every editor's menus are built
+  on it.
+- Spreadsheet engine: `duplicateSheet(sheet, name)` copies a sheet just after it (cells, looks,
+  rules, comments, charts, pictures, pivot tables and its names) and returns the copy's index,
+  `moveSheet(from, to)` moves a sheet, `setSheetHidden(sheet, hidden)` hides or shows its tab
+  (one sheet always shown, `LAST_SHEET` otherwise) and `setSheetTabColor(sheet, color)` colours it
+  (`#RRGGBB` or `null`). Hidden sheets and tab colours are read from and written to xlsx and ods,
+  and `sheets()` gives each sheet's `hidden` and `tabColor`. In Node, in the browser and in a
+  shared workbook, where the four are new mutators with their undo: a room that checks the
+  operations it accepts must allow `duplicateSheet(number, string)`, `moveSheet(number, number)`,
+  `setSheetHidden(number, boolean)` and `setSheetTabColor(number, string | null)`.
+- Spreadsheet: the cell menu gains Cut, Copy, Paste, Paste values only, Paste formats only, Clear
+  contents, Clear formatting, Merge, Unmerge, Sort range, Create or Remove a filter, Insert comment,
+  Insert chart and Define named range; the row and column menus start with Cut, Copy and Paste and
+  the column menu creates a filter; a sheet tab has a menu (rename, insert, duplicate, delete, move
+  left and right, hide, unhide, tab colour) and a chart on the grid one too (edit, delete). A grid
+  that cannot be changed opens Copy and Select all. New labels: `cut`, `copy`, `paste`,
+  `pasteValuesOnly`, `pasteFormatsOnly`, `pasteUnavailable`, `pasteFormatsUnavailable`,
+  `selectAll`, `clearContents`, `clearFormatting`, `sortRangeAscending`, `sortRangeDescending`,
+  `createFilter`, `removeFilter`, `insertComment`, `defineNamedRange`, `sheetMenu`,
+  `renameSheetEntry`, `insertSheet`, `duplicateSheet`, `deleteSheet`, `moveSheetLeft`,
+  `moveSheetRight`, `hideSheet`, `unhideSheet`, `tabColour`, `noTabColour`, `tabColours`,
+  `copyOfSheet(name, number)`, `chartMenu`, `editChart`, `deleteChart`.
+- Documents: a context menu on the page (Cut, Copy, Paste, Paste as plain text, Select all, the
+  format painter, Clear formatting, Insert link, Add comment), with Open, Copy address, Edit and
+  Remove on a link, rows, columns, merge, split and delete on a table, and Cut, Copy, Edit alt text
+  and Delete on an image; Copy and Select all when the document cannot be changed. New labels:
+  `contextMenu`, `cut`, `copy`, `paste`, `pastePlainText`, `pasteUnavailable`, `selectAll`,
+  `insertLink`, `editLink`, `openLink`, `copyLinkAddress`, `insertRowAbove`, `insertRowBelow`,
+  `insertColumnLeft`, `insertColumnRight`, `deleteImage`, `editAltText`, `altText`, `apply`,
+  `cancel`.
+- Presentations: context menus on a slide thumbnail (new, duplicate, delete, move up and down,
+  hide in the show), on the shapes (cut, copy, paste, duplicate, delete, forward, backward, to the
+  front, to the back, edit text), on the empty slide (paste, select all, text box, rectangle,
+  ellipse) and on the text being written (cut, copy, paste, select all). New labels: `slideMenu`,
+  `shapeMenu`, `canvasMenu`, `textMenu`, `bringToFront`, `sendToBack`, `editText`, `selectAll`,
+  `pasteUnavailable`; new export `withShapeAtEdge`.
+- Text files: a context menu with Cut, Copy, Paste and Select all, steps of the editor's own undo.
+  New labels: `contextMenu`, `cut`, `copy`, `paste`, `pasteUnavailable`, `selectAll`.
+- Whiteboard: the canvas menu inserts a shape, a text or a frame where it opened (Insert here). New
+  label: `insertHere`.
+- React: `writeClipboardText` and the text actions of a menu, `cutText`, `copyText`, `pasteText`,
+  `selectAllText` and `chosenText`, for a text area, an input or an editable element.
 - Whiteboard: the connector tool draws by two clicks as well as by a drag, and stays on after each
   connector until Esc or V; Esc or a right click drops a connector being drawn; C pressed again
   changes the route of the next connectors (elbow, straight, curved), named in a hint under the
