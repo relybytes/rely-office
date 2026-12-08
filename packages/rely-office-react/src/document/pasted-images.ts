@@ -6,6 +6,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { bytesDataUrl, sniffImageType } from './media.js';
+import { TRACK_RECORD } from './track-changes.js';
 
 /** The image types a pasted image may have: those every browser shows and Word reads. */
 export const PASTED_IMAGE_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
@@ -230,6 +231,25 @@ function findPending(state: EditorState, id: number): number | null {
   return found && found.length > 0 ? found[0]!.from : null;
 }
 
+/** The part of a Yjs `UndoManager` that decides whether a change joins the last undo step. */
+interface UndoCapture {
+  lastChange: number;
+}
+
+/**
+ * Make `tr`, which puts back a pasted image once its bytes are fetched, part of the paste's undo
+ * step, so one Ctrl+Z takes the whole paste away however long the fetch took. ProseMirror's
+ * history adds a transaction marked `appendedTransaction` to its last step; a Yjs undo manager
+ * (in a shared document) adds a change to its last step while it is within its capture time.
+ * Track changes still records the image, as it did the paste.
+ */
+function joinLastUndoStep(tr: Transaction, state: EditorState): void {
+  tr.setMeta('appendedTransaction', tr).setMeta(TRACK_RECORD, true);
+  const yUndo = state.plugins.find((plugin) => (plugin as unknown as { key: string }).key === 'y-undo$');
+  const manager = (yUndo?.getState(state) as { undoManager?: UndoCapture } | undefined)?.undoManager;
+  if (manager && manager.lastChange > 0) manager.lastChange = Date.now();
+}
+
 /** Runs tasks with at most `limit` at a time. */
 function taskQueue(limit: number): (task: () => Promise<void>) => void {
   const waiting: (() => Promise<void>)[] = [];
@@ -305,6 +325,7 @@ export const RelyPastedImages = Extension.create<PastedImagesOptions>({
           tr.insertText(alt, pos);
         }
       }
+      if (tr.docChanged) joinLastUndoStep(tr, view.state);
       view.dispatch(tr);
     };
 

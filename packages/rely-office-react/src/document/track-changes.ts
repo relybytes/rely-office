@@ -30,6 +30,19 @@ export interface TrackRecordingStorage {
 /** Set on a transaction that must not be recorded, as accepting or rejecting a change is not. */
 export const TRACK_SKIP = 'relyTrackSkip';
 
+/**
+ * Set on a transaction that joins an earlier step of the undo history (and so carries
+ * `appendedTransaction`) but is still a change of this author, to record: a pasted image put
+ * back once its bytes are fetched.
+ */
+export const TRACK_RECORD = 'relyTrackRecord';
+
+/**
+ * The meta y-prosemirror puts on the transactions it makes itself: another client's change, or
+ * this client's undo and redo, which put back what was recorded before and are no new change.
+ */
+const SYNC_META = 'y-sync$';
+
 const trackKey = new PluginKey('relyTrackRecording');
 
 /** Put back the marks a tracked formatting change replaced, over `from` to `to`. */
@@ -132,7 +145,8 @@ export const RelyTrackRecording = Extension.create<TrackRecordingOptions, TrackR
               transaction.docChanged &&
               !transaction.getMeta(TRACK_SKIP) &&
               !transaction.getMeta('history$') &&
-              !transaction.getMeta('appendedTransaction'),
+              !transaction.getMeta(SYNC_META) &&
+              (!transaction.getMeta('appendedTransaction') || transaction.getMeta(TRACK_RECORD) === true),
           );
           if (recorded.length === 0) return null;
           const attrs = { author: extension.options.author(), date: new Date().toISOString() };

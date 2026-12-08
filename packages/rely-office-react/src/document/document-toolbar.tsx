@@ -546,6 +546,12 @@ export function DocumentToolbar({
             editor.commands.findNext();
           }}
           onKeyDown={(event) => {
+            if (event.key === 'Enter' && event.shiftKey) {
+              // Shift+Enter goes back, as in every find bar.
+              event.preventDefault();
+              editor.commands.findPrevious();
+              return;
+            }
             if (event.key !== 'Escape') return;
             editor.commands.setSearch('');
             setPanel(null);
