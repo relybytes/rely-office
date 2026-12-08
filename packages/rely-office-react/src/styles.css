@@ -115,6 +115,16 @@
   border-top: 1px solid var(--rely-border);
 }
 
+/* The alternative text of an image, asked where its context menu was. */
+.rely-document-alt-text {
+  z-index: 30;
+  width: min(360px, calc(100vw - 8px));
+  border: 1px solid var(--rely-border, #d0d7de);
+  border-radius: var(--rely-radius, 6px);
+  background: var(--rely-surface, #ffffff);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+}
+
 .rely-toolbar-panel input {
   flex: 1;
   min-width: 0;
