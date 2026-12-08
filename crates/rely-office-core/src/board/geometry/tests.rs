@@ -426,3 +426,91 @@ fn routes_stay_on_the_board() {
         }
     }
 }
+
+fn elbow_between(from: (Bounds, f64, Anchor), to: (Bounds, f64, Anchor)) -> Vec<Point> {
+    let start = attached_end(from.0, from.1, from.2, anchor_point(to.0, to.1, to.2));
+    let end = attached_end(to.0, to.1, to.2, anchor_point(from.0, from.1, from.2));
+    route_connector(start, end, Route::Elbow)
+}
+
+#[test]
+fn an_elbow_centre_end_switches_sides_at_45_degrees() {
+    let source = bounds(0.0, 0.0, 100.0, 100.0);
+    // Exactly diagonal: across wins.
+    let diagonal = elbow_between(
+        (source, 0.0, Anchor::Center),
+        (bounds(300.0, 300.0, 100.0, 100.0), 0.0, Anchor::Center),
+    );
+    assert_eq!(diagonal.first(), Some(&point(100.0, 50.0)));
+    assert_eq!(diagonal.last(), Some(&point(300.0, 350.0)));
+    // A little steeper: down.
+    let steeper = elbow_between(
+        (source, 0.0, Anchor::Center),
+        (bounds(300.0, 310.0, 100.0, 100.0), 0.0, Anchor::Center),
+    );
+    assert_eq!(steeper.first(), Some(&point(50.0, 100.0)));
+    assert_eq!(steeper.last(), Some(&point(350.0, 310.0)));
+}
+
+#[test]
+fn an_elbow_leaves_a_turned_object_from_the_side_facing_the_other() {
+    // Turned a quarter, the object's left side faces up.
+    let turned = elbow_between(
+        (bounds(0.0, 0.0, 100.0, 50.0), 90.0, Anchor::Center),
+        (bounds(0.0, -300.0, 100.0, 50.0), 0.0, Anchor::Bottom),
+    );
+    assert_eq!(turned.first(), Some(&point(50.0, -25.0)));
+    assert_eq!(turned.last(), Some(&point(50.0, -250.0)));
+    assert_eq!(turned.len(), 2, "{turned:?}");
+}
+
+#[test]
+fn an_elbow_between_touching_or_overlapping_objects_still_routes() {
+    let source = bounds(0.0, 0.0, 100.0, 100.0);
+    for target in [
+        bounds(100.0, 0.0, 100.0, 100.0),
+        bounds(50.0, 50.0, 100.0, 100.0),
+        bounds(0.0, 0.0, 100.0, 100.0),
+    ] {
+        for (from, to) in [
+            (Anchor::Right, Anchor::Left),
+            (Anchor::Left, Anchor::Right),
+            (Anchor::Top, Anchor::Bottom),
+            (Anchor::Center, Anchor::Center),
+        ] {
+            let routed = elbow_between((source, 0.0, from), (target, 0.0, to));
+            assert!(routed.len() >= 2, "{routed:?}");
+            for pair in routed.windows(2) {
+                assert!(
+                    pair[0].x == pair[1].x || pair[0].y == pair[1].y,
+                    "{routed:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_elbow_from_a_free_point_goes_around_its_target() {
+    // A free start straight behind the target's left side.
+    let end = attached_end(
+        bounds(0.0, 0.0, 100.0, 100.0),
+        0.0,
+        Anchor::Left,
+        point(300.0, 50.0),
+    );
+    let routed = route_connector(RouteEnd::free(point(300.0, 50.0)), end, Route::Elbow);
+    assert_eq!(routed.first(), Some(&point(300.0, 50.0)));
+    assert_eq!(routed.last(), Some(&point(0.0, 50.0)));
+    assert!(routed.len() <= 6, "{routed:?}");
+    for pair in routed.windows(2) {
+        let (low, high) = (pair[0].y.min(pair[1].y), pair[0].y.max(pair[1].y));
+        let (left, right) = (pair[0].x.min(pair[1].x), pair[0].x.max(pair[1].x));
+        let inside = right > 0.0 && left < 100.0 && high > 0.0 && low < 100.0;
+        let along_edge = (low == high && (low == 0.0 || low == 100.0))
+            || (left == right && (left == 0.0 || left == 100.0));
+        assert!(!inside || along_edge, "{routed:?} runs through its target");
+    }
+    let last = routed.len() - 1;
+    assert!(routed[last - 1].x < routed[last].x && routed[last - 1].y == routed[last].y);
+}

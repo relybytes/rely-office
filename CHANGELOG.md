@@ -91,6 +91,16 @@ below 1.0, a minor version may change the API.
   `shortcutList`; `emptyHint` reads "Doppio clic per una nota · Ctrl+/ per inserire · ? per le
   scorciatoie".
 
+### Changed
+
+- Elbow connectors go around the two objects they join instead of through them, and a connector
+  to an object's centre leaves from the side facing the other end, switching at 45 degrees. A
+  route keeps at most five segments, enters its target from outside along the side's normal, and
+  two close objects share the gap between them. Straight and curved routes are unchanged, and the
+  format is too: routes are stored, so a peer on an earlier version may draw an older route until
+  it next moves an end. `RouteEnd` gains `object` (a new `RouteObject`), the object an end is
+  attached to.
+
 ### Fixed
 
 - Whiteboard: a connector started or ended in empty space inside a frame no longer binds to the

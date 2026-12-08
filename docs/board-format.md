@@ -26,7 +26,10 @@ The Rust core implements it in `crates/rely-office-core/src/board.rs`:
 `board.json` for format 1.x, and [`corpus/boards`](../corpus/boards) holds boards that cover
 every object type, anchor, route, frames, an image and ended votes. A test checks that every
 corpus board is valid, routed as the geometry routes it and written back unchanged, and that the
-schema's limits and palette are the library's.
+schema's limits and palette are the library's. Another (`tests/board_elbow_routes.rs` in
+`rely-office-core`) routes an elbow connector for every pair of anchors and eight directions at
+two distances, checks that none runs through its objects, and compares the drawing of every case
+with `tests/snapshots/board-elbow-routes.svg`; `BOARD_SNAPSHOT_UPDATE=1` writes it again.
 
 Both npm packages carry the same board calls (`BoardApi` in `model.d.ts`): `readBoard`,
 `writeBoard`, `normaliseBoard`, `boardText`, and the geometry (`layoutBoardText`,
@@ -259,15 +262,29 @@ the frame's top left corner.
 
 **Anchors.** `top`, `right`, `bottom` and `left` are the middles of the sides, `center` the
 centre, all turned with the object about its centre. A connector dropped on an object snaps to
-the nearest side anchor (`nearest_anchor`). A connector to a centre starts where the line toward
-the other end leaves the object's outline.
+the nearest side anchor (`nearest_anchor`). A straight or curved connector to a centre starts
+where the line toward the other end leaves the object's outline; an elbow one leaves from the
+side facing the other end.
 
 **Routes** (`route_connector`, `reroute_connectors`):
 
 - `straight`: the two ends.
-- `elbow`: out of each side anchor straight for 24 units, then turning at right angles: through
-  the middle between the two stubs when both leave along the same axis, at one corner when they
-  do not. Repeated points and points in a line are dropped.
+- `elbow`: horizontal and vertical segments, at most five, that go around the two objects the
+  connector joins (the box each covers once turned) and never through them:
+  - each end leaves its side straight for 24 units, or for half the gap to the other object when
+    that is less, and the route enters its target from outside along the side's normal;
+  - an end on an object's centre leaves from the side facing the other end's object (or free
+    point): right or left when it lies more across than up or down, the switch at 45 degrees,
+    top or bottom when not;
+  - the simple route comes first, turning through the middle between the two stubs when both
+    leave along the same axis and at one corner when they do not; it is kept when it crosses
+    neither object, never doubles back and has at most five segments;
+  - otherwise the route with the fewest turns, then the shortest, along the lines through the
+    stubs, the sides of each object grown by its stub and the middle of a gap between the
+    objects, kept clear of the grown boxes where it can be and of the objects themselves where
+    not; an object that holds the other end's stub (overlapping or touching objects) is not
+    avoided;
+  - other objects on the board are not avoided. Repeated points and points in a line are dropped.
 - `curved`: the ends and two control points, each 0.4 times the distance between the ends (at
   least 24 units) out of its side, or a third of the way toward the other end from a free end or
   a centre.

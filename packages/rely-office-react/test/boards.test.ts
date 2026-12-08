@@ -126,6 +126,20 @@ describe('boards in the browser runtime', () => {
       [100, 50],
       [300, 50],
     ]);
+    // Back to back, an elbow route goes around both shapes instead of through them.
+    expect(
+      routeBoardConnector(
+        { id: 'c', type: 'connector', from: { objectId: 'b', anchor: 'right' }, to: { objectId: 'a', anchor: 'left' }, route: 'elbow' },
+        [a, b],
+      ),
+    ).toEqual([
+      [400, 50],
+      [424, 50],
+      [424, -24],
+      [-24, -24],
+      [-24, 50],
+      [0, 50],
+    ]);
     expect(nearestBoardAnchor(a, [50, -10])).toBe('top');
     expect(simplifyBoardStroke([[0, 0], [1, 0], [2, 0]])).toEqual([[0, 0], [2, 0]]);
     expect(boardExtent({ formatVersion: '1.0', objects: [a, b] })).toEqual({ x: 0, y: 0, width: 400, height: 100 });
