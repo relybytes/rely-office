@@ -88,7 +88,12 @@ describe('the cell menu', () => {
 
     fireEvent.click(entry(cellMenu(cell('D3')), 'Paste'));
     expect(sheet.input(0, 2, 3)).toBe('=SUM(D1:D2)');
+  });
 
+  test('pastes the formats alone of cells copied here', () => {
+    const { cell } = mount();
+    sheet.setStyle(0, { top: 2, left: 0, bottom: 2, right: 0 }, { bold: true });
+    fireEvent.click(entry(cellMenu(cell('A3')), 'Copy'));
     fireEvent.click(entry(cellMenu(cell('E1')), 'Paste formats only'));
     expect(sheet.input(0, 0, 4)).toBe('');
     const look = sheet.cells(0, { top: 0, left: 4, bottom: 0, right: 4 })[0]!;
@@ -121,7 +126,7 @@ describe('the cell menu', () => {
     }
   });
 
-  test('clears, merges, sorts, filters and opens the panels', () => {
+  test('clears the formatting, sorts the range, merges and unmerges', () => {
     const { cell } = mount();
     sheet.setStyle(0, { top: 0, left: 0, bottom: 0, right: 0 }, { bold: true });
     fireEvent.click(entry(cellMenu(cell('A1')), 'Clear formatting'));
@@ -140,7 +145,10 @@ describe('the cell menu', () => {
     fireEvent.contextMenu(cell('A1'));
     fireEvent.click(entry(screen.getByRole('menu'), 'Unmerge cells'));
     expect(sheet.merges(0)).toHaveLength(0);
+  });
 
+  test('creates and removes a filter and clears contents', () => {
+    const { cell } = mount();
     fireEvent.click(entry(cellMenu(cell('B1')), 'Create a filter'));
     expect(sheet.sheets()[0]!.autoFilter).not.toBeNull();
     expect(within(cellMenu(cell('B1'))).getByRole('menuitem', { name: 'Remove the filter' })).toBeTruthy();
@@ -149,7 +157,10 @@ describe('the cell menu', () => {
     fireEvent.click(entry(cellMenu(cell('C1')), 'Clear contents'));
     fireEvent.click(entry(cellMenu(cell('B1')), 'Clear contents'));
     expect(sheet.input(0, 0, 1)).toBe('');
+  });
 
+  test('opens the comments and names panels', () => {
+    const { cell } = mount();
     fireEvent.click(entry(cellMenu(cell('A1')), 'Insert comment'));
     expect(screen.getByRole('complementary', { name: 'Comments' })).toBeTruthy();
     fireEvent.click(entry(cellMenu(cell('A1')), 'Define named range'));
