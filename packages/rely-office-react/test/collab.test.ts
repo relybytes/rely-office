@@ -19,6 +19,7 @@ import { SharedPresentation, applyKeyChanges, matchKeys } from '../src/collab/sl
 import type { EditorDocument } from '../src/document/editor-document.js';
 import type { ChartDefinition, Presentation, SlideShape } from '../src/model.js';
 import { WorkbookTooLargeToEditError, createSheet, openSheet, type SheetDocument } from '../src/runtime/index.js';
+import * as collab from '../src/collab/index.js';
 import { CollabNetwork } from './collab-network.js';
 import { loadWasm } from './wasm.js';
 
@@ -159,6 +160,12 @@ describe('sheet operations', () => {
     expect(shiftSpan(1, 6, { at: 2, count: 3, inserted: false })).toEqual([1, 3]);
     expect(shiftSpan(2, 4, { at: 2, count: 3, inserted: false })).toBeNull();
     expect(shiftSpan(3, 8, { at: 2, count: 3, inserted: false })).toEqual([2, 5]);
+  });
+
+  it('exports the rule a sheet index follows past a moved sheet', () => {
+    // Sheet 1 moves to the end of four: the moved sheet lands at 3, the ones past it step back.
+    expect([0, 1, 2, 3].map((index) => collab.movedSheetIndex(index, 1, 3))).toEqual([0, 3, 1, 2]);
+    expect([0, 1, 2, 3].map((index) => collab.movedSheetIndex(index, 3, 0))).toEqual([1, 2, 3, 0]);
   });
 
   it('moves cell edits past rows and columns', () => {
