@@ -12,6 +12,7 @@ import { ENGLISH_WHITEBOARD_EDITOR_LABELS, ITALIAN_WHITEBOARD_EDITOR_LABELS, Whi
 import { connectTargetAt, hits, objectAt, reversed } from '../src/board/board-model.js';
 import type { BoardConnector, BoardJson, BoardNote, BoardObject, BoardPoint, BoardShape, BoardText } from '../src/runtime/index.js';
 import { loadWasm } from './wasm.js';
+import { expectWithinFrame } from './perf.js';
 
 const L = ITALIAN_WHITEBOARD_EDITOR_LABELS;
 
@@ -334,7 +335,7 @@ describe('hit areas, hover and cursors (P0.2)', () => {
     const many: BoardObject[] = Array.from({ length: 1000 }, (_, index) => note(`n${index}`, (index % 40) * 220, Math.floor(index / 40) * 220));
     const started = performance.now();
     expect(objectAt(many, [5, 5], 4)?.id).toBe('n0');
-    expect(performance.now() - started).toBeLessThan(16);
+    expectWithinFrame(performance.now() - started);
     const commits: { phase: string; duration: number }[] = [];
     const view = render(
       <Profiler id="board" onRender={(_, phase, duration) => commits.push({ phase, duration })}>
@@ -349,7 +350,7 @@ describe('hit areas, hover and cursors (P0.2)', () => {
     await nextFrame();
     expect(view.container.querySelectorAll('.rely-board-hover')).toHaveLength(1);
     expect(commits).toHaveLength(1);
-    expect(commits[0]!.duration).toBeLessThan(16);
+    expectWithinFrame(commits[0]!.duration);
   });
 
   it('draws handles of 10 pixels, with larger targets on a finger', () => {
@@ -628,5 +629,31 @@ describe('navigation and input (P2.5)', () => {
     fireEvent.keyDown(root, { key: 'n' });
     expect(objectsOf(ref)).toHaveLength(2);
     expect(screen.getByRole('button', { name: L.tools.note }).getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
+describe('review fixes: the click of click-click mode on the screen', () => {
+  /** A press at one point of the screen and a release `dx` pixels to its right, with the connector tool. */
+  function clickAcross(svg: Element, dx: number) {
+    fireEvent.pointerDown(svg, { clientX: 300, clientY: 300, button: 0, pointerId: 1 });
+    fireEvent.pointerUp(svg, { clientX: 300 + dx, clientY: 300, button: 0, pointerId: 1 });
+  }
+
+  it('measures the click in screen pixels: a jitter arms at 25%, a drag of 20 pixels draws at 400%', () => {
+    const { ref, root, svg, view } = open({ formatVersion: '1.0' });
+    const zoom = screen.getByRole('combobox', { name: L.zoom });
+    const connectors = () => (ref.current!.board().objects ?? []).filter((object) => object.type === 'connector');
+    fireEvent.click(screen.getByRole('button', { name: L.tools.connector }));
+    fireEvent.change(zoom, { target: { value: '0.25' } });
+    // 1.5 pixels are 6 units at 25%: still a click, which arms the connector.
+    clickAcross(svg, 1.5);
+    expect(connectors()).toHaveLength(0);
+    expect(view.container.querySelector('.rely-board-hint')!.textContent).toBe(L.connectorModifiers);
+    root.focus();
+    fireEvent.keyDown(root, { key: 'Escape' });
+    fireEvent.change(zoom, { target: { value: '4' } });
+    // 20 pixels are 5 units at 400%: a drag, which draws the connector.
+    clickAcross(svg, 20);
+    expect(connectors()).toHaveLength(1);
   });
 });

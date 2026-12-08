@@ -14,6 +14,7 @@ import { ENGLISH_WHITEBOARD_EDITOR_LABELS, ITALIAN_WHITEBOARD_EDITOR_LABELS, Whi
 import type { BoardConnector, BoardImage, BoardInk, BoardJson, BoardNote, BoardObject, BoardPoint, BoardShape } from '../src/runtime/index.js';
 import { snapLinesOf } from '../src/board/board-snap.js';
 import { loadWasm } from './wasm.js';
+import { expectWithinFrame } from './perf.js';
 
 const L = ITALIAN_WHITEBOARD_EDITOR_LABELS;
 const ORIGIN = 40;
@@ -193,7 +194,7 @@ describe('snapping, guides, aspect lock and angle snap (P2.1)', () => {
     const many: BoardObject[] = Array.from({ length: 1000 }, (_, index) => note(`n${index}`, (index % 40) * 220, Math.floor(index / 40) * 220));
     const started = performance.now();
     const lines = snapLinesOf(many, new Set(['n0']), { x: 0, y: 0, width: 1000, height: 600 });
-    expect(performance.now() - started).toBeLessThan(16);
+    expectWithinFrame(performance.now() - started);
     // Five columns by three rows are in view, less the note being moved: three lines each way apiece.
     expect(lines.vertical).toHaveLength(14 * 3);
     expect(lines.horizontal).toHaveLength(14 * 3);
@@ -537,7 +538,10 @@ describe('accessibility (P2.7)', () => {
     const { ref, root, svg } = open(CHAIN);
     root.focus();
     const walk = () => {
-      fireEvent.keyDown(root, { key: 'Tab' });
+      fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+      // A selection's floating toolbar is one stop on the way: Tab there walks on.
+      if (document.activeElement !== root) fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+      expect(document.activeElement).toBe(root);
       return ref.current!.selection()[0];
     };
     // Reading order: top to bottom, then left to right; a connector by its start.
@@ -578,30 +582,44 @@ describe('accessibility (P2.7)', () => {
 
   it('builds a labelled chain of three connected notes with the keyboard alone', () => {
     const { ref, root } = open({ formatVersion: '1.0' });
-    root.focus();
-    fireEvent.keyDown(root, { key: '/', code: 'Slash', ctrlKey: true });
-    const search = screen.getByPlaceholderText(L.quickInsertPlaceholder);
-    fireEvent.change(search, { target: { value: L.noteOf(L.colors.yellow) } });
-    fireEvent.keyDown(search, { key: 'Enter' });
+    // Every key goes where the keyboard is, as it would for a person: a focus lost on the way fails.
+    const key = (init: Record<string, unknown>) => fireEvent.keyDown(document.activeElement!, init);
     const editor = () => document.querySelector('textarea.rely-board-text-editor') as HTMLTextAreaElement;
-    fireEvent.change(editor(), { target: { value: 'Uno' } });
-    fireEvent.keyDown(editor(), { key: 'Escape' });
-    fireEvent.keyDown(root, { key: 'ArrowRight', ctrlKey: true });
-    fireEvent.keyDown(root, { key: 'Enter' });
-    fireEvent.change(editor(), { target: { value: 'Due' } });
-    fireEvent.keyDown(editor(), { key: 'Escape' });
-    fireEvent.keyDown(root, { key: 'ArrowRight', ctrlKey: true });
-    fireEvent.keyDown(root, { key: 'Enter' });
-    fireEvent.change(editor(), { target: { value: 'Tre' } });
-    fireEvent.keyDown(editor(), { key: 'Escape' });
-    // Tab walks the notes, then the connectors: the first connector gets a label.
-    fireEvent.keyDown(root, { key: 'Escape' });
-    for (let step = 0; step < 4; step += 1) fireEvent.keyDown(root, { key: 'Tab' });
+    const type = (value: string) => {
+      expect(document.activeElement).toBe(editor());
+      fireEvent.change(editor(), { target: { value } });
+      key({ key: 'Escape' });
+      expect(document.activeElement).toBe(root);
+    };
+    root.focus();
+    key({ key: '/', code: 'Slash', ctrlKey: true });
+    const search = screen.getByPlaceholderText(L.quickInsertPlaceholder);
+    expect(document.activeElement).toBe(search);
+    fireEvent.change(search, { target: { value: L.noteOf(L.colors.yellow) } });
+    key({ key: 'Enter' });
+    type('Uno');
+    key({ key: 'ArrowRight', ctrlKey: true });
+    key({ key: 'Enter' });
+    type('Due');
+    key({ key: 'ArrowRight', ctrlKey: true });
+    key({ key: 'Enter' });
+    type('Tre');
+    // Tab walks the notes, then the connectors, a stop at each selection's toolbar on the way: the
+    // first connector gets a label.
+    key({ key: 'Escape' });
+    const walk = () => {
+      key({ key: 'Tab' });
+      if (document.activeElement !== root) {
+        expect(document.activeElement?.closest('.rely-board-properties')).not.toBeNull();
+        key({ key: 'Tab' });
+      }
+      expect(document.activeElement).toBe(root);
+    };
+    for (let step = 0; step < 4; step += 1) walk();
     const connector = find<BoardConnector>(ref, ref.current!.selection()[0]!);
     expect(connector.type).toBe('connector');
-    fireEvent.keyDown(root, { key: 'Enter' });
-    fireEvent.change(editor(), { target: { value: 'poi' } });
-    fireEvent.keyDown(editor(), { key: 'Escape' });
+    key({ key: 'Enter' });
+    type('poi');
     const notes = objectsOf(ref).filter((object): object is BoardNote => object.type === 'note');
     const connectors = objectsOf(ref).filter((object): object is BoardConnector => object.type === 'connector');
     expect(notes.map((item) => item.text)).toEqual(['Uno', 'Due', 'Tre']);
@@ -619,5 +637,158 @@ describe('full screen (P1.8)', () => {
     const { ref, root } = open(PAIR, { toolbarEnd: <button type="button">Esporta</button> });
     expect(ref.current!.element()).toBe(root);
     expect(root.contains(screen.getByRole('button', { name: 'Esporta' }))).toBe(true);
+  });
+});
+
+describe('review fixes: keys, focus, clipboard and announcements', () => {
+  function withClipboard(read: () => string, run: () => Promise<void>) {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => read(), writeText: async () => undefined } });
+    return run().finally(() => {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    });
+  }
+
+  it('reaches the floating toolbar with Tab from the selection, moves in it with the arrows and leaves it with Shift+Tab or Esc', () => {
+    const { ref, root, svg } = open(PAIR);
+    click(svg, [100, 100]);
+    root.focus();
+    fireEvent.keyDown(root, { key: 'Tab' });
+    const toolbar = screen.getByRole('toolbar', { name: L.selectionToolbar });
+    const controls = [...toolbar.querySelectorAll<HTMLElement>('button, select, input')];
+    expect(document.activeElement).toBe(controls[0]);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(controls[1]);
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    expect(document.activeElement).toBe(controls[controls.length - 1]);
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(root);
+    expect(ref.current!.selection()).toEqual(['a']);
+    fireEvent.keyDown(root, { key: 'Tab' });
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(document.activeElement).toBe(root);
+    expect(ref.current!.selection()).toEqual(['a']);
+  });
+
+  it('pastes from the menu what Ctrl+V would: text copied elsewhere since, else the board’s own copy', async () => {
+    const { ref, root, svg } = open(PAIR);
+    click(svg, [100, 100]);
+    root.focus();
+    fireEvent.copy(root, { clipboardData: { setData: () => undefined } });
+    let system = 'altro';
+    await withClipboard(
+      () => system,
+      async () => {
+        rightClick(svg, [300, 450]);
+        await act(async () => {
+          fireEvent.click(menuItem(L.pasteHere));
+        });
+        expect(objectsOf(ref).map((object) => (object as BoardNote).text)).toEqual(['a', 'b', 'altro']);
+        system = 'a';
+        rightClick(svg, [300, 700]);
+        await act(async () => {
+          fireEvent.click(menuItem(L.pasteHere));
+        });
+        const pasted = objectsOf(ref)[3] as BoardNote;
+        expect([pasted.type, pasted.text, pasted.color]).toEqual(['note', 'a', 'yellow']);
+        expect(pasted.id).not.toBe('a');
+      },
+    );
+  });
+
+  it('keeps each editor’s copy to itself', () => {
+    const first = open(PAIR);
+    click(first.svg, [100, 100]);
+    first.root.focus();
+    fireEvent.copy(first.root, { clipboardData: { setData: () => undefined } });
+    const second = open({ formatVersion: '1.0' });
+    rightClick(second.svg, [300, 300]);
+    fireEvent.click(within(second.view.container).getByRole('menuitem', { name: new RegExp(`^${L.pasteHere}`) }));
+    expect(objectsOf(second.ref)).toHaveLength(0);
+  });
+
+  it('leaves Ctrl with the minus and plus keys of the Italian layout to the browser’s zoom', () => {
+    const { ref, root, svg } = open(PAIR);
+    click(svg, [100, 100]);
+    root.focus();
+    // On the Italian layout the Slash key types "-" and BracketRight types "+".
+    expect(fireEvent.keyDown(root, { key: '-', code: 'Slash', ctrlKey: true })).toBe(true);
+    expect(screen.queryByRole('combobox', { name: L.quickInsert })).toBeNull();
+    expect(fireEvent.keyDown(root, { key: '+', code: 'BracketRight', ctrlKey: true })).toBe(true);
+    expect(objectsOf(ref).map((object) => object.id)).toEqual(['a', 'b']);
+    // Ctrl+Shift+] types "}" on a US layout; a layout with no ASCII there goes by the key's place.
+    expect(fireEvent.keyDown(root, { key: '}', code: 'BracketRight', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(objectsOf(ref).map((object) => object.id)).toEqual(['b', 'a']);
+    fireEvent.keyDown(root, { key: 'х', code: 'BracketLeft', ctrlKey: true });
+    expect(objectsOf(ref).map((object) => object.id)).toEqual(['a', 'b']);
+  });
+
+  it('announces a selection once, not again for each character typed in it', () => {
+    const { root, svg, view } = open(PAIR);
+    const live = view.container.querySelector('.rely-board-live')!;
+    click(svg, [100, 100]);
+    const said = live.textContent;
+    expect(said).toBe(`${L.tools.note}: a, 1 di 2`);
+    root.focus();
+    fireEvent.keyDown(root, { key: 'c' });
+    const editor = document.querySelector('textarea.rely-board-text-editor') as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: 'ci' } });
+    fireEvent.change(editor, { target: { value: 'cia' } });
+    expect(live.textContent).toBe(said);
+  });
+
+  it('closes the shortcuts dialog with Esc from its options, keeps Tab inside it and gives the keyboard back to the canvas', () => {
+    const { root } = open(PAIR);
+    root.focus();
+    fireEvent.keyDown(root, { key: '?' });
+    const option = screen.getByRole('checkbox', { name: L.singleKeyShortcutsOption });
+    act(() => option.focus());
+    fireEvent.keyDown(option, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(root);
+    fireEvent.keyDown(root, { key: '?' });
+    const close = screen.getByRole('button', { name: L.close });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: 'Tab' });
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: L.singleKeyShortcutsOption }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(close);
+    fireEvent.click(close);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(root);
+  });
+
+  it('types nothing into the selection and zooms nothing with Shift+1 when the single-key shortcuts are off', () => {
+    const { ref, root, svg } = open(PAIR, { singleKeyShortcuts: false });
+    click(svg, [100, 100]);
+    root.focus();
+    const centre = ref.current!.viewportCenter();
+    fireEvent.keyDown(root, { key: 'x' });
+    fireEvent.keyDown(root, { key: '!', code: 'Digit1', shiftKey: true });
+    expect(find<BoardNote>(ref, 'a').text).toBe('a');
+    expect(document.querySelector('textarea.rely-board-text-editor')).toBeNull();
+    expect(ref.current!.viewportCenter()).toEqual(centre);
+    fireEvent.keyDown(root, { key: 'Enter' });
+    expect(document.querySelector('textarea.rely-board-text-editor')).not.toBeNull();
+  });
+
+  it('keeps C and Q for the tools while a creation or the connector tool is on, the selection’s text untouched', () => {
+    const { ref, root, svg, view } = open(PAIR);
+    click(svg, [100, 100]);
+    fireEvent.click(screen.getByRole('button', { name: L.tools.connector }));
+    root.focus();
+    fireEvent.keyDown(root, { key: 'c' });
+    expect(find<BoardNote>(ref, 'a').text).toBe('a');
+    expect(view.container.querySelector('.rely-board-hint')!.textContent).toContain(L.routes.straight);
+    fireEvent.keyDown(root, { key: 'Escape' });
+    fireEvent.keyDown(root, { key: 'n' });
+    fireEvent.keyDown(root, { key: 'q' });
+    click(svg, [300, 600]);
+    const made = objectsOf(ref)[2] as BoardNote;
+    expect(ref.current!.selection()).toEqual([made.id]);
+    fireEvent.keyDown(root, { key: 'q' });
+    expect(screen.getByRole('button', { name: L.lockTool }).getAttribute('aria-pressed')).toBe('false');
+    expect(find<BoardNote>(ref, made.id).text).toBe('');
   });
 });

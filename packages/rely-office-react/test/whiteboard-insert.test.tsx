@@ -14,6 +14,7 @@ import { neighbourInDirection, placeConnectedClone, searchScore } from '../src/b
 import { SHAPE_DRAG_TYPE } from '../src/board/board-insert.js';
 import type { BoardConnector, BoardFrame, BoardImage, BoardJson, BoardMediaFile, BoardNote, BoardObject, BoardPoint, BoardShape, BoardText } from '../src/runtime/index.js';
 import { loadWasm } from './wasm.js';
+import { expectWithinFrame } from './perf.js';
 
 // jsdom cannot decode images: the preparation keeps the bytes and gives a fixed size.
 vi.mock('../src/board/board-images.js', async (original) => {
@@ -208,7 +209,7 @@ describe('connection dots (P0.3)', () => {
     await wait(450);
     expect(view.container.querySelectorAll('circle.rely-board-dot')).toHaveLength(4);
     expect(commits).toHaveLength(1);
-    expect(commits[0]!.duration).toBeLessThan(16);
+    expectWithinFrame(commits[0]!.duration);
   });
 
   it('hides the dots when viewing, on a phone and on small objects', () => {
@@ -801,5 +802,136 @@ describe('the quick insert palette (P1.6) and emoji (P1.10)', () => {
     fireEvent.change(input, { target: { value: 'razzo' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(ofType<BoardText>(ref, 'text').map((item) => item.text)).toEqual(['❤️', '🚀']);
+  });
+});
+
+describe('review fixes: quick create, insertion point, drops and menus', () => {
+  function text(id: string, x: number, y: number, value: string): BoardText {
+    return { id, type: 'text', x, y, width: 240, height: 60, text: value, fontFamily: 'sans', fontSize: 24, color: 'black' };
+  }
+
+  it('adds nothing for a quick create from a text left empty, and the copy with its arrow with the first character', () => {
+    const { ref, root, svg, view } = open({ formatVersion: '1.0', objects: [text('t', 0, 0, 'Ciao')] });
+    click(svg, [100, 30]);
+    let right = dotOf(view.container, 'right');
+    click(right.element, right.at);
+    expect(canvasEditor()).not.toBeNull();
+    // Waiting for its first character, the copy and its arrow are not on the board yet.
+    expect(objectsOf(ref).map((object) => object.id)).toEqual(['t']);
+    expect(view.container.querySelector('.rely-board-draft')).not.toBeNull();
+    fireEvent.keyDown(canvasEditor()!, { key: 'Escape' });
+    expect(objectsOf(ref).map((object) => object.id)).toEqual(['t']);
+    expect(view.container.querySelector('.rely-board-draft')).toBeNull();
+    // Typed in, the copy and its arrow arrive together, as one step.
+    click(svg, [100, 30]);
+    right = dotOf(view.container, 'right');
+    click(right.element, right.at);
+    fireEvent.change(canvasEditor()!, { target: { value: 'D' } });
+    const copy = ofType<BoardText>(ref, 'text')[1]!;
+    expect(copy.text).toBe('D');
+    expect(connectors(ref)).toHaveLength(1);
+    expect(connectors(ref)[0]!.to).toEqual({ objectId: copy.id, anchor: 'left' });
+    expect(connectors(ref)[0]!.points!.length).toBeGreaterThan(1);
+    fireEvent.keyDown(canvasEditor()!, { key: 'Escape' });
+    root.focus();
+    fireEvent.keyDown(root, { key: 'z', ctrlKey: true });
+    expect(objectsOf(ref).map((object) => object.id)).toEqual(['t']);
+  });
+
+  it('brings back the text an emptied text had on one undo, never an empty object', async () => {
+    const { ref, root, svg } = open({ formatVersion: '1.0', objects: [text('t', 0, 0, 'a')] });
+    fireEvent.doubleClick(svg, screenAt([100, 30]));
+    fireEvent.change(canvasEditor()!, { target: { value: '' } });
+    // A pause: the emptying is a step of its own.
+    await wait(400);
+    fireEvent.keyDown(canvasEditor()!, { key: 'Escape' });
+    expect(objectsOf(ref)).toHaveLength(0);
+    root.focus();
+    fireEvent.keyDown(root, { key: 'z', ctrlKey: true });
+    expect(objectsOf(ref).map((object) => [object.id, (object as BoardText).text])).toEqual([['t', 'a']]);
+    fireEvent.keyDown(root, { key: 'y', ctrlKey: true });
+    expect(objectsOf(ref)).toHaveLength(0);
+  });
+
+  it('ignores the double click of a click on a dot: one note, no stray one in the gap', () => {
+    const { ref, svg, view } = open({ formatVersion: '1.0', objects: [note('a', 0, 0)] });
+    click(svg, [100, 100]);
+    const right = dotOf(view.container, 'right');
+    click(right.element, right.at);
+    // The second press lands on the canvas, the dot gone from under it, then the double click.
+    click(svg, right.at);
+    fireEvent.doubleClick(svg, screenAt(right.at));
+    const notes = ofType<BoardNote>(ref, 'note');
+    expect(notes).toHaveLength(2);
+    expect(ref.current!.selection()).toEqual([notes[1]!.id]);
+    expect(canvasEditor()).not.toBeNull();
+  });
+
+  it('forgets the pointer when it leaves the board: the toolbar palette inserts in the middle of the view', async () => {
+    const { ref, svg } = open({ formatVersion: '1.0', objects: [note('a', 0, 0)] });
+    fireEvent.pointerMove(svg, screenAt([120, 80]));
+    await nextFrame();
+    expect(ref.current!.pointer()).toEqual([120, 80]);
+    fireEvent.pointerLeave(svg, screenAt([120, -40]));
+    expect(ref.current!.pointer()).toBeNull();
+    const centre = ref.current!.viewportCenter();
+    fireEvent.click(screen.getByRole('button', { name: L.quickInsert }));
+    const input = screen.getByRole('combobox', { name: L.quickInsert });
+    fireEvent.change(input, { target: { value: 'rombo' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const [made] = ofType<BoardShape>(ref, 'shape');
+    expect(made!.x + made!.width / 2).toBeCloseTo(centre[0], 0);
+    expect(made!.y + made!.height / 2).toBeCloseTo(centre[1], 0);
+  });
+
+  it('keeps the limit of a thousand objects for images dropped together', async () => {
+    const many = Array.from({ length: 998 }, (_, index) => note(`n${index}`, (index % 40) * 220, Math.floor(index / 40) * 220));
+    const { ref, stage } = open({ formatVersion: '1.0', objects: many });
+    dragEvent('drop', stage, [300, 300], dataTransfer({ files: [1, 2, 3, 4, 5].map((seed) => droppedFile(png(seed * 10))) }));
+    await wait(100);
+    expect(objectsOf(ref)).toHaveLength(1000);
+    expect(ref.current!.media()).toHaveLength(2);
+    expect(screen.getByRole('alert').textContent).toBe(L.objectLimit);
+  });
+
+  it('gives the keyboard back to the shape menu’s button on Esc and Tab, and to the canvas after a pick', () => {
+    const { root } = open({ formatVersion: '1.0' });
+    const caret = screen.getByRole('button', { name: L.shapeMenu });
+    fireEvent.click(caret);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(caret);
+    fireEvent.click(caret);
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(caret);
+    fireEvent.click(caret);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: L.geometries.ellipse }));
+    // The new shape's editor has the keyboard, and gives it to the canvas when it closes.
+    expect(document.activeElement).toBe(canvasEditor());
+    fireEvent.keyDown(canvasEditor()!, { key: 'Escape' });
+    expect(document.activeElement).toBe(root);
+  });
+
+  it('lets the keyboard go where the person moved it when the palette loses it', () => {
+    const outside = document.createElement('input');
+    document.body.appendChild(outside);
+    try {
+      const { root } = open({ formatVersion: '1.0', objects: [note('a', 0, 0)] });
+      root.focus();
+      fireEvent.keyDown(root, { key: '/', ctrlKey: true });
+      const input = screen.getByRole('combobox', { name: L.quickInsert });
+      expect(document.activeElement).toBe(input);
+      act(() => outside.focus());
+      expect(screen.queryByRole('combobox', { name: L.quickInsert })).toBeNull();
+      expect(document.activeElement).toBe(outside);
+      // Closed with Esc, it gives the keyboard back to the canvas.
+      root.focus();
+      fireEvent.keyDown(root, { key: '/', ctrlKey: true });
+      fireEvent.keyDown(screen.getByRole('combobox', { name: L.quickInsert }), { key: 'Escape' });
+      expect(document.activeElement).toBe(root);
+    } finally {
+      outside.remove();
+    }
   });
 });
