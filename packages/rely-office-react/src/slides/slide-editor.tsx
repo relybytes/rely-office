@@ -20,7 +20,10 @@ import { mediaDataUrl, sniffImageType } from '../document/media.js';
 import type { Frame, Presentation, Slide, SlideRun, SlideShape, SlideTable, TextBody } from '../model.js';
 import { PoweredBy } from '../powered-by.js';
 import { isCommand, isTypingTarget, keepBrowserKeys } from '../keyboard.js';
-import { writeClipboardText } from '../menu/clipboard.js';
+import { pasteMenuItem, readClipboard, writeClipboardText } from '../menu/clipboard.js';
+import { ContextMenu, type ContextMenuItem } from '../menu/context-menu.js';
+import { copyText, cutText, pasteText, selectAllText } from '../menu/text-actions.js';
+import { useContextMenu } from '../menu/use-context-menu.js';
 import { writeOdp, writePptx } from '../runtime/documents.js';
 import { bodyFromEditedElement } from './edited-text.js';
 import { ENGLISH_SLIDE_EDITOR_LABELS, type SlideEditorLabels } from './labels.js';
@@ -40,6 +43,7 @@ import {
   withNotesText,
   withRunStyle,
   withShape,
+  withShapeAtEdge,
   withShapeOrder,
   type ResizeHandle,
 } from './slide-model.js';
@@ -208,6 +212,9 @@ export const SlideEditor = forwardRef(function SlideEditor(
   const [showing, setShowing] = useState<number | null>(null);
   const [effectsOpen, setEffectsOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
+  const [stageMenuKind, setStageMenuKind] = useState<'shape' | 'canvas' | 'text'>('canvas');
+  /** The part of the text chosen when its menu opened, which the menu's focus may have taken away. */
+  const textRange = useRef<Range | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const slideList = useRef<HTMLOListElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
@@ -686,6 +693,208 @@ export const SlideEditor = forwardRef(function SlideEditor(
     event.preventDefault();
   };
 
+  /** Keep the text written in shape `index` and leave it. */
+  const commitText = (index: number, element: HTMLDivElement) => {
+    updateSlide((current) =>
+      withShape(current, index, (target) =>
+        target.content.type === 'text' ? { ...target, content: { type: 'text', ...bodyFromEditedElement(element, target.content) } } : target,
+      ),
+    );
+    setEditingText(null);
+  };
+
+  const addSlide = () => {
+    update((current) => ({ ...current, slides: [...current.slides.slice(0, slideIndex + 1), { shapes: [] }, ...current.slides.slice(slideIndex + 1)] }));
+    setActive(slideIndex + 1);
+    select([]);
+  };
+  const duplicateSlide = () => {
+    if (!slide) return;
+    update((current) => ({ ...current, slides: [...current.slides.slice(0, slideIndex + 1), duplicatedSlide(slide), ...current.slides.slice(slideIndex + 1)] }));
+    setActive(slideIndex + 1);
+    select([]);
+  };
+  const deleteSlide = () => {
+    if (presentation.slides.length <= 1) return;
+    update((current) => ({ ...current, slides: current.slides.filter((_, index) => index !== slideIndex) }));
+    setActive(Math.max(0, slideIndex - 1));
+    select([]);
+  };
+  const moveSlide = (step: -1 | 1) => {
+    const target = slideIndex + step;
+    if (target < 0 || target >= presentation.slides.length) return;
+    update((current) => ({ ...current, slides: moved(current.slides, slideIndex, target) }));
+    setActive(target);
+  };
+  const toggleHidden = () => updateSlide((current) => ({ ...current, hidden: !current.hidden }));
+  const bringForward = () => {
+    if (primary === null) return;
+    updateSlide((current) => withShapeOrder(current, primary, 1));
+    setSelected([Math.min(shapes.length - 1, primary + 1)]);
+  };
+  const sendBackward = () => {
+    if (primary === null) return;
+    const target = primary - 1;
+    if (target < 0 || shapes[target]?.inherited) return;
+    updateSlide((current) => withShapeOrder(current, primary, -1));
+    setSelected([target]);
+  };
+  const toEdge = (edge: 'front' | 'back') => {
+    if (primary === null) return;
+    const firstOwn = Math.max(0, shapes.findIndex((each) => !each.inherited));
+    updateSlide((current) => withShapeAtEdge(current, primary, edge));
+    setSelected([edge === 'front' ? shapes.length - 1 : firstOwn]);
+  };
+  const copyShapes = () => {
+    // The system clipboard gets the copy too, so Ctrl+V pastes these shapes, not an older text.
+    const text = copySelection();
+    if (text !== null) writeClipboardText(text);
+  };
+  const cutShapes = () => {
+    const text = copySelection();
+    if (text === null) return;
+    writeClipboardText(text);
+    deleteSelection();
+  };
+  /** Paste from a menu: the shapes copied in a slide editor first, else the system clipboard's text as a text box. */
+  const pasteFromMenu = async () => {
+    if (copiedShapes) {
+      pasteShapes(copiedShapes.copied);
+      return;
+    }
+    const read = await readClipboard();
+    if (read && read.text.trim() !== '') placeShape(newTextShape(centred(0.5, 0.2), read.text));
+  };
+  const editShapeText = (index: number) => {
+    const target = shapes[index];
+    if (!target || target.inherited) return;
+    if (target.content.type !== 'text' && target.content.type !== 'table') return;
+    setSelected([index]);
+    setEditingText(index);
+    if (target.content.type === 'table') setActiveCell((current) => current ?? { row: 0, column: 0 });
+  };
+
+  /** The menu of the slide thumbnails: the slide the menu opened on is the current one. */
+  const listMenu = useContextMenu({
+    ref: slideList,
+    disabled: !editable || showing !== null,
+    keyboardAnchor: () => {
+      const focused = globalThis.document?.activeElement;
+      const box = focused instanceof HTMLElement && slideList.current?.contains(focused) ? focused.getBoundingClientRect() : null;
+      return box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+    },
+    onOpen: ({ target }) => {
+      const item = target instanceof Element ? target.closest('li') : null;
+      const index = item ? [...(slideList.current?.children ?? [])].indexOf(item) : -1;
+      if (index < 0) return false;
+      if (index !== slideIndex) {
+        setActive(index);
+        select([]);
+      }
+      return undefined;
+    },
+  });
+  const slideItems = (): ContextMenuItem[] => [
+    { id: 'addSlide', label: words.addSlide, run: addSlide },
+    { id: 'duplicateSlide', label: words.duplicateSlide, shortcut: 'Ctrl+D', run: duplicateSlide },
+    { id: 'deleteSlide', label: words.deleteSlide, shortcut: 'Del', destructive: true, disabled: presentation.slides.length <= 1, run: deleteSlide },
+    { id: 'moveSlideUp', label: words.moveSlideUp, separator: true, disabled: slideIndex === 0, run: () => moveSlide(-1) },
+    { id: 'moveSlideDown', label: words.moveSlideDown, disabled: slideIndex >= presentation.slides.length - 1, run: () => moveSlide(1) },
+    { id: 'hideSlide', label: words.hideSlide, separator: true, checked: slide?.hidden ?? false, run: toggleHidden },
+  ];
+
+  /** The menu of the slide: the shapes chosen, the empty slide, or the text being written. */
+  const stageMenu = useContextMenu({
+    ref: stage,
+    disabled: !editable || showing !== null || !slide,
+    textSurface: editingText !== null,
+    ownField: (element) => element instanceof HTMLElement && (element.isContentEditable || element.getAttribute('contenteditable') === 'true'),
+    keyboardAnchor: () => {
+      if (editingText !== null) return null;
+      const chosen = primary === null ? null : stage.current?.querySelector(`[data-shape="${primary}"]`);
+      const box = chosen?.getBoundingClientRect();
+      return box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+    },
+    onOpen: ({ source, target }) => {
+      const element = target instanceof Element ? target : null;
+      if (editingText !== null) {
+        if (source === 'keyboard' || element?.closest('[contenteditable="true"]')) {
+          const chosen = globalThis.window?.getSelection?.();
+          textRange.current = chosen && chosen.rangeCount > 0 ? chosen.getRangeAt(0).cloneRange() : null;
+          setStageMenuKind('text');
+          return undefined;
+        }
+        setEditingText(null);
+      }
+      if (source === 'keyboard') {
+        setStageMenuKind(selected.length > 0 ? 'shape' : 'canvas');
+        return undefined;
+      }
+      const onShape = element?.closest<HTMLElement>('[data-shape]');
+      const index = onShape ? Number(onShape.dataset.shape) : -1;
+      if (index >= 0 && !shapes[index]?.inherited) {
+        if (!selected.includes(index)) select([index]);
+        setStageMenuKind('shape');
+      } else {
+        if (selected.length > 0) select([]);
+        setStageMenuKind('canvas');
+      }
+      return undefined;
+    },
+  });
+  const pasteItem = () => pasteMenuItem(words, { internal: copiedShapes !== null, run: () => void pasteFromMenu() });
+  const stageItems = (): ContextMenuItem[] => {
+    if (stageMenuKind === 'text') {
+      // The text being written: the focus is back on it when an entry runs.
+      const field = () => {
+        const active = globalThis.document?.activeElement;
+        return active instanceof HTMLElement && active.isContentEditable ? active : stage.current?.querySelector<HTMLElement>('[contenteditable="true"]');
+      };
+      const onText = (action: (element: HTMLElement) => unknown) => () => {
+        const element = field();
+        if (!element) return;
+        element.focus();
+        const range = textRange.current;
+        const chosen = globalThis.window?.getSelection?.();
+        if (range && chosen && element.contains(range.commonAncestorContainer)) {
+          chosen.removeAllRanges();
+          chosen.addRange(range);
+        }
+        void action(element);
+      };
+      return [
+        { id: 'cut', label: words.cut, shortcut: 'Ctrl+X', run: onText(cutText) },
+        { id: 'copy', label: words.copy, shortcut: 'Ctrl+C', run: onText(copyText) },
+        pasteMenuItem(words, { internal: false, run: onText(pasteText) }),
+        { id: 'selectAll', label: words.selectAll, shortcut: 'Ctrl+A', run: onText(selectAllText) },
+      ];
+    }
+    if (stageMenuKind === 'canvas') {
+      return [
+        { ...pasteItem() },
+        { id: 'selectAll', label: words.selectAll, shortcut: 'Ctrl+A', run: () => select(shapes.map((_, index) => index).filter((index) => !shapes[index]!.inherited)) },
+        { id: 'textBox', label: words.textBox, separator: true, run: () => placeShape(newTextShape(centred(0.5, 0.15), words.newText)) },
+        { id: 'rectangle', label: words.rectangle, run: () => insertPreset('rectangle') },
+        { id: 'ellipse', label: words.ellipse, run: () => insertPreset('ellipse') },
+      ];
+    }
+    const one = selected.length === 1 && primary !== null;
+    const own = Math.max(0, shapes.findIndex((each) => !each.inherited));
+    const writable = one && (shape?.content.type === 'text' || shape?.content.type === 'table');
+    return [
+      { id: 'cut', label: words.cut, shortcut: 'Ctrl+X', run: cutShapes },
+      { id: 'copy', label: words.copy, shortcut: 'Ctrl+C', run: copyShapes },
+      pasteItem(),
+      { id: 'duplicate', label: words.duplicate, shortcut: 'Ctrl+D', run: duplicateSelection },
+      { id: 'delete', label: words.deleteShape, shortcut: 'Del', destructive: true, run: deleteSelection },
+      { id: 'bringForward', label: words.bringForward, separator: true, disabled: !one || primary === shapes.length - 1, run: bringForward },
+      { id: 'sendBackward', label: words.sendBackward, disabled: !one || primary === own, run: sendBackward },
+      { id: 'bringToFront', label: words.bringToFront, disabled: !one || primary === shapes.length - 1, run: () => toEdge('front') },
+      { id: 'sendToBack', label: words.sendToBack, disabled: !one || primary === own, run: () => toEdge('back') },
+      ...(writable ? [{ id: 'editText', label: words.editText, shortcut: 'Enter', separator: true, run: () => editShapeText(primary!) }] : []),
+    ];
+  };
+
   const run = firstRun(shape);
   const textSelected = selected.some((index) => shapes[index]?.content.type === 'text');
   const tableSelected = shape?.content.type === 'table';
@@ -736,30 +945,12 @@ export const SlideEditor = forwardRef(function SlideEditor(
             {tool(words.redo, () => travel('redo'), '↷', { disabled: shared ? !shared.canRedo() : future.current.length === 0 })}
           </div>
           <div className="rely-tool-group">
-            {tool(words.addSlide, () => {
-              update((current) => ({ ...current, slides: [...current.slides.slice(0, slideIndex + 1), { shapes: [] }, ...current.slides.slice(slideIndex + 1)] }));
-              setActive(slideIndex + 1);
-              select([]);
-            }, '+')}
-            {tool(words.duplicateSlide, () => {
-              if (!slide) return;
-              update((current) => ({ ...current, slides: [...current.slides.slice(0, slideIndex + 1), duplicatedSlide(slide), ...current.slides.slice(slideIndex + 1)] }));
-              setActive(slideIndex + 1);
-            }, '⎘', { disabled: !slide })}
-            {tool(words.deleteSlide, () => {
-              update((current) => ({ ...current, slides: current.slides.filter((_, index) => index !== slideIndex) }));
-              setActive(Math.max(0, slideIndex - 1));
-              select([]);
-            }, '−', { disabled: presentation.slides.length <= 1 })}
-            {tool(words.moveSlideUp, () => {
-              update((current) => ({ ...current, slides: moved(current.slides, slideIndex, slideIndex - 1) }));
-              setActive(slideIndex - 1);
-            }, '↑', { disabled: slideIndex === 0 })}
-            {tool(words.moveSlideDown, () => {
-              update((current) => ({ ...current, slides: moved(current.slides, slideIndex, slideIndex + 1) }));
-              setActive(slideIndex + 1);
-            }, '↓', { disabled: slideIndex >= presentation.slides.length - 1 })}
-            {tool(words.hideSlide, () => updateSlide((current) => ({ ...current, hidden: !current.hidden })), '◌', {
+            {tool(words.addSlide, addSlide, '+')}
+            {tool(words.duplicateSlide, duplicateSlide, '⎘', { disabled: !slide })}
+            {tool(words.deleteSlide, deleteSlide, '−', { disabled: presentation.slides.length <= 1 })}
+            {tool(words.moveSlideUp, () => moveSlide(-1), '↑', { disabled: slideIndex === 0 })}
+            {tool(words.moveSlideDown, () => moveSlide(1), '↓', { disabled: slideIndex >= presentation.slides.length - 1 })}
+            {tool(words.hideSlide, toggleHidden, '◌', {
               disabled: !slide,
               pressed: slide?.hidden ?? false,
             })}
@@ -813,32 +1004,13 @@ export const SlideEditor = forwardRef(function SlideEditor(
             />
           </div>
           <div className="rely-tool-group">
-            {tool(words.copy, () => {
-              // The system clipboard gets the copy too, so Ctrl+V pastes these shapes, not an older text.
-              const text = copySelection();
-              if (text !== null) writeClipboardText(text);
-            }, '⧉', { disabled: selected.length === 0 })}
-            {tool(words.cut, () => {
-              const text = copySelection();
-              if (text === null) return;
-              writeClipboardText(text);
-              deleteSelection();
-            }, '✂', { disabled: selected.length === 0 })}
+            {tool(words.copy, copyShapes, '⧉', { disabled: selected.length === 0 })}
+            {tool(words.cut, cutShapes, '✂', { disabled: selected.length === 0 })}
             {tool(words.paste, () => copiedShapes && pasteShapes(copiedShapes.copied), '⎀', { disabled: !slide })}
             {tool(words.duplicate, duplicateSelection, '⿻', { disabled: selected.length === 0 })}
             {tool(words.deleteShape, deleteSelection, '✖', { disabled: selected.length === 0 })}
-            {tool(words.bringForward, () => {
-              if (primary === null) return;
-              updateSlide((current) => withShapeOrder(current, primary, 1));
-              setSelected([Math.min(shapes.length - 1, primary + 1)]);
-            }, '⬆', { disabled: selected.length !== 1 || primary === shapes.length - 1 })}
-            {tool(words.sendBackward, () => {
-              if (primary === null) return;
-              const target = primary - 1;
-              if (target < 0 || shapes[target]?.inherited) return;
-              updateSlide((current) => withShapeOrder(current, primary, -1));
-              setSelected([target]);
-            }, '⬇', { disabled: selected.length !== 1 || primary === 0 || shapes[(primary ?? 0) - 1]?.inherited === true })}
+            {tool(words.bringForward, bringForward, '⬆', { disabled: selected.length !== 1 || primary === shapes.length - 1 })}
+            {tool(words.sendBackward, sendBackward, '⬇', { disabled: selected.length !== 1 || primary === 0 || shapes[(primary ?? 0) - 1]?.inherited === true })}
           </div>
           <div className="rely-tool-group">
             {tool(words.bold, () => updateText((body) => withRunStyle(body, { bold: !run?.bold })), 'B', { disabled: !textSelected, pressed: run?.bold ?? false })}
@@ -944,7 +1116,16 @@ export const SlideEditor = forwardRef(function SlideEditor(
       ) : null}
 
       <div className="rely-slide-workspace">
-        <ol ref={slideList} className="rely-slide-list" aria-label={words.slides} onKeyDown={onListKeyDown}>
+        <ol
+          ref={slideList}
+          className="rely-slide-list"
+          aria-label={words.slides}
+          {...listMenu.handlers}
+          onKeyDown={(event) => {
+            listMenu.handlers.onKeyDown(event);
+            if (!event.defaultPrevented) onListKeyDown(event);
+          }}
+        >
           {presentation.slides.map((each, index) => (
             <li key={index}>
               <button
@@ -952,6 +1133,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
                 className={['rely-slide-thumbnail', each.hidden ? 'rely-slide-hidden' : ''].filter(Boolean).join(' ')}
                 aria-label={words.slide(index + 1)}
                 aria-current={index === slideIndex ? 'true' : undefined}
+                aria-haspopup={editable ? 'menu' : undefined}
                 onClick={() => {
                   setActive(index);
                   select([]);
@@ -969,7 +1151,11 @@ export const SlideEditor = forwardRef(function SlideEditor(
             ref={stage}
             className="rely-slide-stage"
             tabIndex={0}
-            onKeyDown={onStageKeyDown}
+            {...stageMenu.handlers}
+            onKeyDown={(event) => {
+              stageMenu.handlers.onKeyDown(event);
+              if (!event.defaultPrevented) onStageKeyDown(event);
+            }}
             onCopy={(event) => {
               if (editingText !== null) return;
               const text = copySelection();
@@ -995,6 +1181,8 @@ export const SlideEditor = forwardRef(function SlideEditor(
                 aria-label={words.canvas}
                 style={{ width: stageWidth, height: presentation.heightEmu * scale, ...backgroundCss(slide.background, media) }}
                 onPointerDown={(event) => {
+                  // A right click keeps the selection and the text being written: its menu acts on them.
+                  if (event.button === 2) return;
                   setEditingText(null);
                   if (!editable || event.button !== 0) {
                     select([]);
@@ -1011,6 +1199,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
                   return (
                     <div
                       key={index}
+                      data-shape={index}
                       role="button"
                       aria-label={each.inherited ? words.lockedShape : words.shape(index + 1)}
                       aria-pressed={isSelected}
@@ -1032,15 +1221,10 @@ export const SlideEditor = forwardRef(function SlideEditor(
                         scale={scale}
                         media={media}
                         editingText={editingText === index}
-                        onCommitText={(element) => {
-                          updateSlide((current) =>
-                            withShape(current, index, (target) =>
-                              target.content.type === 'text'
-                                ? { ...target, content: { type: 'text', ...bodyFromEditedElement(element, target.content) } }
-                                : target,
-                            ),
-                          );
-                          setEditingText(null);
+                        onCommitText={(element, staying) => {
+                          // The text's own menu took the focus: the text stays as it is being written,
+                          // kept when the menu closes away from it.
+                          if (!staying) commitText(index, element);
                         }}
                         activeCell={isSelected ? activeCell : null}
                         onCellDown={
@@ -1115,6 +1299,21 @@ export const SlideEditor = forwardRef(function SlideEditor(
         ) : null}
       </div>
       {showing !== null ? <SlideShow presentation={presentation} start={showing} labels={words} onClose={() => setShowing(null)} /> : null}
+      {listMenu.menu ? <ContextMenu label={words.slideMenu} items={slideItems()} x={listMenu.menu.x} y={listMenu.menu.y} onClose={listMenu.close} /> : null}
+      {stageMenu.menu ? (
+        <ContextMenu
+          label={stageMenuKind === 'shape' ? words.shapeMenu : stageMenuKind === 'text' ? words.textMenu : words.canvasMenu}
+          items={stageItems()}
+          x={stageMenu.menu.x}
+          y={stageMenu.menu.y}
+          onClose={(refocus) => {
+            // Closed by a press elsewhere: the text being written is kept, as its blur would keep it.
+            const written = stage.current?.querySelector<HTMLDivElement>('[contenteditable="true"]');
+            if (!refocus && editingText !== null && written) commitText(editingText, written);
+            stageMenu.close(refocus);
+          }}
+        />
+      ) : null}
       {poweredBy ? <PoweredBy /> : null}
     </div>
   );
