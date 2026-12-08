@@ -366,7 +366,9 @@ export class SheetCollaboration {
   /** The removal of the sheet or chart an operation added, which only its result names. */
   private creationInverse(operation: SheetOperation, result: unknown): SheetOperation[] {
     if (typeof result !== 'number') return [];
-    if (operation.method === 'addSheet') return [{ method: 'removeSheet', args: [result], locale: operation.locale }];
+    if (operation.method === 'addSheet' || operation.method === 'duplicateSheet') {
+      return [{ method: 'removeSheet', args: [result], locale: operation.locale }];
+    }
     if (operation.method === 'addChart') {
       return [{ method: 'removeChart', args: [operation.args[0], result], locale: operation.locale }];
     }
@@ -540,6 +542,18 @@ export class SheetCollaboration {
       }
       case 'restoreSheet':
         return [{ method: 'removeSheet', args: [sheet], locale }];
+      case 'moveSheet': {
+        const to = args[1] as number;
+        return to === sheet ? [] : [{ method: 'moveSheet', args: [to, sheet], locale }];
+      }
+      case 'setSheetHidden': {
+        const before = summary();
+        return before ? [{ method: 'setSheetHidden', args: [sheet, before.hidden === true], locale }] : [];
+      }
+      case 'setSheetTabColor': {
+        const before = summary();
+        return before ? [{ method: 'setSheetTabColor', args: [sheet, before.tabColor ?? null], locale }] : [];
+      }
       case 'removeSheet': {
         let snapshot: string;
         try {
