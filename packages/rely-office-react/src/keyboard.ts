@@ -28,7 +28,8 @@ export function isCommand(event: KeyLike): boolean {
   return (event.ctrlKey || event.metaKey) && !isAltGraph(event);
 }
 
-function applePlatform(): boolean {
+/** Whether the page runs on a Mac, an iPhone or an iPad, where Cmd is the command key. */
+export function isApplePlatform(): boolean {
   try {
     const navigator = globalThis.navigator as (Navigator & { userAgentData?: { platform?: string } }) | undefined;
     const platform = navigator?.userAgentData?.platform ?? navigator?.platform ?? '';
@@ -46,7 +47,7 @@ export function typesCharacter(event: KeyLike): boolean {
   if ([...event.key].length !== 1) return false;
   if (isAltGraph(event)) return true;
   if (event.ctrlKey || event.metaKey) return false;
-  return !event.altKey || applePlatform();
+  return !event.altKey || isApplePlatform();
 }
 
 /**
