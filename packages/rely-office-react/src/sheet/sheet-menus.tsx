@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { ContextMenu } from '../menu/context-menu.js';
+import { ContextMenu, type ContextMenuItem } from '../menu/context-menu.js';
 import type { SheetGridLabels } from './labels.js';
 
 /** One entry of a context menu; `separator` draws a line before it. */
@@ -17,6 +17,10 @@ export interface SheetMenuItem {
   /** Why the entry is off, shown under it. */
   hint?: string;
   destructive?: boolean;
+  /** A toggle, drawn with a check mark when true. */
+  checked?: boolean;
+  /** Entries of a submenu the entry opens instead of running `onSelect`. */
+  submenu?: readonly ContextMenuItem[];
 }
 
 /** Where a menu opens, in the coordinates of the page. */

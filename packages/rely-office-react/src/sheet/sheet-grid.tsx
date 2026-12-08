@@ -78,6 +78,8 @@ import {
 } from './sheet-menus.js';
 import { RelyOfficeError, SheetEngineError, WorkbookTooLargeToEditError, toSheetEngineError } from '../runtime/shared.js';
 import { isCommand, isTypingTarget, keepBrowserKeys, typesCharacter } from '../keyboard.js';
+import { pasteMenuItem, readClipboard, writeClipboardText } from '../menu/clipboard.js';
+import { isContextMenuKey } from '../menu/use-context-menu.js';
 
 const DEFAULT_ROW_HEIGHT = rowHeightPixels(15);
 const DEFAULT_COLUMN_WIDTH = columnWidthPixels(8.43);
@@ -231,6 +233,23 @@ export interface SheetGridProps {
   onSaveShortcut?: () => void;
 }
 
+/** The context menus of the grid: a row or column header, the cells, a sheet tab, a chart. */
+type MenuKind = 'row' | 'column' | 'cell' | 'tab' | 'chart';
+
+/** What a paste from a menu takes: everything, the values alone, or the looks alone. */
+type PasteMode = 'all' | 'values' | 'formats';
+
+/** The sheet the grid shows for `index`: itself, else the next sheet shown, else the one before. */
+function shownSheet(sheets: readonly { hidden?: boolean }[], index: number): number {
+  if (!sheets[index]?.hidden) return index;
+  for (let next = index + 1; next < sheets.length; next += 1) if (!sheets[next]!.hidden) return next;
+  for (let previous = index - 1; previous >= 0; previous -= 1) if (!sheets[previous]!.hidden) return previous;
+  return index;
+}
+
+/** The longest name a sheet takes. */
+const MAX_SHEET_NAME = 31;
+
 /** A range copied or cut in the grid, for a paste in the same workbook. */
 interface CopiedRange {
   /** The text put on the clipboard with it: a paste of other text is not this copy. */
@@ -345,11 +364,14 @@ const SheetGridView = forwardRef(function SheetGridView(
   const [chartError, setChartError] = useState<string | null>(null);
   const [pivotError, setPivotError] = useState<string | null>(null);
   const [chartDrag, setChartDrag] = useState<ChartDrag | null>(null);
-  const [menu, setMenu] = useState<{ kind: 'row' | 'column' | 'cell'; position: MenuPosition } | null>(null);
+  const [menu, setMenu] = useState<{ kind: MenuKind; position: MenuPosition; tab?: number } | null>(null);
   const [sizing, setSizing] = useState<{ axis: Axis; position: MenuPosition } | null>(null);
   const [headerDrag, setHeaderDrag] = useState<HeaderDrag | null>(null);
   const [painter, setPainter] = useState<Painter | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef(menu);
+  menuRef.current = menu;
   const rowHeaders = useRef<HTMLDivElement>(null);
   const columnHeaders = useRef<HTMLDivElement>(null);
   const cellEditor = useRef<HTMLInputElement>(null);
@@ -366,7 +388,7 @@ const SheetGridView = forwardRef(function SheetGridView(
 
   const workbook = useMemo(() => {
     const sheets = sheet.sheets();
-    const index = Math.min(activeSheet, sheets.length - 1);
+    const index = shownSheet(sheets, Math.min(activeSheet, sheets.length - 1));
     const looks = new Map<string, ConditionalLook>();
     for (const look of sheet.conditionalLooks(index)) looks.set(`${look.row}:${look.column}`, look);
     return {
@@ -824,8 +846,11 @@ const SheetGridView = forwardRef(function SheetGridView(
   };
 
   const closeMenu = useCallback(() => {
+    const current = menuRef.current;
     setMenu(null);
-    viewport.current?.focus();
+    // A tab's menu gives the focus back to its tab, the others to the grid.
+    const tab = current?.kind === 'tab' ? tabsRef.current?.querySelector<HTMLElement>(`[data-sheet="${current.tab}"]`) : null;
+    (tab ?? viewport.current)?.focus();
   }, []);
 
   /** Where a menu opened from the keyboard goes: by the selection's top-left cell. */
@@ -842,7 +867,8 @@ const SheetGridView = forwardRef(function SheetGridView(
     const lastColumn = Math.max(workbook.summary.columns - 1, selected.right, 0);
     const shown = hiddenAround(hiddenRows, top, bottom);
     return [
-      { key: 'insertAbove', label: words.insertRowsAbove(count), onSelect: () => mutate(() => sheet.insertRows(workbook.index, top, count)) },
+      ...clipboardItems(false),
+      { key: 'insertAbove', separator: true, label: words.insertRowsAbove(count), onSelect: () => mutate(() => sheet.insertRows(workbook.index, top, count)) },
       { key: 'insertBelow', label: words.insertRowsBelow(count), onSelect: () => mutate(() => sheet.insertRows(workbook.index, bottom + 1, count)) },
       { key: 'delete', separator: true, label: words.deleteRows(count), onSelect: () => mutate(() => sheet.deleteRows(workbook.index, top, count)) },
       {
@@ -879,8 +905,10 @@ const SheetGridView = forwardRef(function SheetGridView(
     const shown = hiddenAround(hiddenColumns, left, right);
     const name = columnName(left);
     return [
+      ...clipboardItems(false),
       {
         key: 'insertLeft',
+        separator: true,
         label: words.insertColumnsLeft(count),
         onSelect: () => mutate(() => sheet.insertColumns(workbook.index, left, count)),
       },
@@ -930,8 +958,51 @@ const SheetGridView = forwardRef(function SheetGridView(
         : []),
       { key: 'sortAscending', separator: true, label: words.sortSheetAscending(name), onSelect: () => sortSheetBy(left, false) },
       { key: 'sortDescending', label: words.sortSheetDescending(name), onSelect: () => sortSheetBy(left, true) },
+      filterItem(),
     ];
   };
+
+  /** Cut, Copy and Paste; the cell menu adds Paste values only and Paste formats only. */
+  const clipboardItems = (cells: boolean): SheetMenuItem[] => {
+    const own = copied.current !== null;
+    const paste = pasteMenuItem(words, { internal: own, run: () => void pasteFromMenu('all') });
+    const items: SheetMenuItem[] = [
+      { key: 'cut', label: words.cut, shortcut: 'Ctrl+X', onSelect: () => copyFromMenu('cut') },
+      { key: 'copy', label: words.copy, shortcut: 'Ctrl+C', onSelect: () => copyFromMenu('copy') },
+      { key: 'paste', label: paste.label, shortcut: paste.shortcut, disabled: paste.disabled, hint: paste.hint, onSelect: paste.run },
+    ];
+    if (!cells) return items;
+    return [
+      ...items,
+      {
+        key: 'pasteValues',
+        label: words.pasteValuesOnly,
+        disabled: paste.disabled,
+        hint: paste.hint,
+        onSelect: () => void pasteFromMenu('values'),
+      },
+      {
+        key: 'pasteFormats',
+        label: words.pasteFormatsOnly,
+        disabled: !own,
+        hint: own ? undefined : words.pasteFormatsUnavailable,
+        onSelect: () => void pasteFromMenu('formats'),
+      },
+    ];
+  };
+
+  const filterItem = (): SheetMenuItem => ({
+    key: 'filter',
+    separator: true,
+    label: filter ? words.removeFilter : words.createFilter,
+    onSelect: toggleFilter,
+  });
+
+  /** What a menu offers in a grid that cannot be changed: copying and choosing. */
+  const readOnlyItems = (): SheetMenuItem[] => [
+    { key: 'copy', label: words.copy, shortcut: 'Ctrl+C', onSelect: () => copyFromMenu('copy') },
+    { key: 'selectAll', label: words.selectAll, shortcut: 'Ctrl+A', onSelect: selectAll },
+  ];
 
   const cellItems = (): SheetMenuItem[] => {
     const from = (items: SheetMenuItem[], axis: string) => (key: string): SheetMenuItem => ({
@@ -941,22 +1012,209 @@ const SheetGridView = forwardRef(function SheetGridView(
     });
     const row = from(rowItems(), 'row');
     const column = from(columnItems(), 'column');
+    const merged = workbook.merges.some(
+      (merge) =>
+        merge.firstRow <= selected.bottom && merge.lastRow >= selected.top && merge.firstColumn <= selected.right && merge.lastColumn >= selected.left,
+    );
     return [
-      row('insertAbove'),
+      ...clipboardItems(true),
+      { ...row('insertAbove'), separator: true },
       row('insertBelow'),
       column('insertLeft'),
       column('insertRight'),
-      { ...row('delete'), separator: true },
+      row('delete'),
       column('delete'),
-      { key: 'paint', separator: true, label: words.paintFormat, onSelect: () => setPainter({ sheet: workbook.index, source: selected, sticky: false }) },
+      {
+        key: 'clearContents',
+        separator: true,
+        label: words.clearContents,
+        shortcut: 'Del',
+        onSelect: () => mutate(() => sheet.clearRange(workbook.index, selected)),
+      },
+      { key: 'clearFormatting', label: words.clearFormatting, onSelect: () => mutate(() => sheet.clearStyles(workbook.index, selected)) },
+      { key: 'merge', separator: true, label: words.merge, disabled: single, onSelect: () => mutate(() => sheet.mergeCells(workbook.index, selected)) },
+      { key: 'unmerge', label: words.unmerge, disabled: !merged, onSelect: () => mutate(() => sheet.unmergeCells(workbook.index, selected)) },
+      { key: 'sortRangeAscending', separator: true, label: words.sortRangeAscending, onSelect: () => sort(false) },
+      { key: 'sortRangeDescending', label: words.sortRangeDescending, onSelect: () => sort(true) },
+      { ...filterItem(), separator: false },
+      { key: 'comment', separator: true, label: words.insertComment, onSelect: () => setPanel('comments') },
+      {
+        key: 'chart',
+        label: words.insertChart,
+        onSelect: () => {
+          setPanel('charts');
+          insertChart('column');
+        },
+      },
+      { key: 'name', label: words.defineNamedRange, onSelect: () => setPanel('names') },
+      {
+        key: 'paint',
+        separator: true,
+        label: words.paintFormat,
+        onSelect: () => setPainter({ sheet: workbook.index, source: selected, sticky: false }),
+      },
     ];
   };
 
-  const openMenu = (kind: 'row' | 'column' | 'cell', position: MenuPosition) => {
-    if (!editable) return;
+  /** A name for a copy of a sheet that no other sheet has, cut to the longest a name takes. */
+  const copyName = (name: string): string => {
+    const taken = new Set(workbook.sheets.map((summary) => summary.name.toLowerCase()));
+    for (let number = 2; number < 1000; number += 1) {
+      const full = words.copyOfSheet(name, number);
+      const over = full.length - MAX_SHEET_NAME;
+      const fitted = over > 0 ? words.copyOfSheet(name.slice(0, Math.max(1, name.length - over)), number) : full;
+      if (!taken.has(fitted.toLowerCase())) return fitted;
+    }
+    return words.newSheetName(workbook.sheets.length + 1);
+  };
+
+  const addSheet = () => {
+    const names = new Set(workbook.sheets.map((summary) => summary.name));
+    let number = workbook.sheets.length + 1;
+    while (names.has(words.newSheetName(number))) number += 1;
+    let added = -1;
+    if (mutate(() => (added = sheet.addSheet(words.newSheetName(number))))) setActiveSheet(added);
+  };
+
+  /** The menu of the tab of sheet `tab`. */
+  const tabItems = (tab: number): SheetMenuItem[] => {
+    const sheets = workbook.sheets;
+    const summary = sheets[tab];
+    if (!summary) return [];
+    const shownIndexes = sheets.flatMap((each, index) => (each.hidden ? [] : [index]));
+    const before = shownIndexes.filter((index) => index < tab);
+    const after = shownIndexes.filter((index) => index > tab);
+    const hidden = sheets.flatMap((each, index) => (each.hidden ? [{ name: each.name, index }] : []));
+    const colour = summary.tabColor?.toUpperCase();
+    const move = (to: number) => {
+      if (mutate(() => sheet.moveSheet(tab, to))) setActiveSheet(to);
+    };
+    return [
+      { key: 'rename', label: words.renameSheetEntry, onSelect: () => setRenaming({ index: tab, name: summary.name }) },
+      { key: 'insert', label: words.insertSheet, onSelect: addSheet },
+      {
+        key: 'duplicate',
+        label: words.duplicateSheet,
+        onSelect: () => {
+          let made = -1;
+          if (mutate(() => (made = sheet.duplicateSheet(tab, copyName(summary.name))))) setActiveSheet(made);
+        },
+      },
+      {
+        key: 'delete',
+        label: words.deleteSheet,
+        destructive: true,
+        disabled: sheets.length < 2,
+        onSelect: () => {
+          if (mutate(() => sheet.removeSheet(tab))) setActiveSheet(Math.max(0, tab - 1));
+        },
+      },
+      {
+        key: 'left',
+        separator: true,
+        label: words.moveSheetLeft,
+        disabled: before.length === 0,
+        onSelect: () => move(before[before.length - 1]!),
+      },
+      { key: 'right', label: words.moveSheetRight, disabled: after.length === 0, onSelect: () => move(after[0]!) },
+      {
+        key: 'hide',
+        separator: true,
+        label: words.hideSheet,
+        disabled: shownIndexes.length < 2,
+        onSelect: () => {
+          if (mutate(() => sheet.setSheetHidden(tab, true))) setActiveSheet(shownSheet(sheet.sheets(), tab));
+        },
+      },
+      {
+        key: 'unhide',
+        label: words.unhideSheet,
+        disabled: hidden.length === 0,
+        onSelect: () => undefined,
+        submenu: hidden.map(({ name, index }) => ({
+          id: `unhide-${index}`,
+          label: name,
+          run: () => {
+            if (mutate(() => sheet.setSheetHidden(index, false))) setActiveSheet(index);
+          },
+        })),
+      },
+      {
+        key: 'colour',
+        label: words.tabColour,
+        onSelect: () => undefined,
+        submenu: [
+          { id: 'colour-none', label: words.noTabColour, checked: colour === undefined, run: () => void mutate(() => sheet.setSheetTabColor(tab, null)) },
+          ...Object.entries(words.tabColours).map(([value, name]) => ({
+            id: `colour-${value.slice(1).toLowerCase()}`,
+            label: name,
+            checked: colour === value.toUpperCase(),
+            run: () => void mutate(() => sheet.setSheetTabColor(tab, value)),
+          })),
+        ],
+      },
+    ];
+  };
+
+  /** The menu of the chosen chart. */
+  const chartItems = (): SheetMenuItem[] => {
+    const index = chosenChart;
+    if (index === null) return [];
+    return [
+      { key: 'edit', label: words.editChart, onSelect: () => setPanel('charts') },
+      {
+        key: 'delete',
+        label: words.deleteChart,
+        shortcut: 'Del',
+        destructive: true,
+        onSelect: () => {
+          setChosenChart(null);
+          mutate(() => sheet.removeChart(workbook.index, index));
+        },
+      },
+    ];
+  };
+
+  const menuItems = (kind: MenuKind, tab?: number): SheetMenuItem[] => {
+    if (!editable) return readOnlyItems();
+    if (kind === 'row') return rowItems();
+    if (kind === 'column') return columnItems();
+    if (kind === 'tab') return tabItems(tab ?? workbook.index);
+    if (kind === 'chart') return chartItems();
+    return cellItems();
+  };
+
+  const menuLabel = (kind: MenuKind): string =>
+    ({ row: words.rowMenu, column: words.columnMenu, cell: words.cellMenu, tab: words.sheetMenu, chart: words.chartMenu })[kind];
+
+  const openMenu = (kind: MenuKind, position: MenuPosition, tab?: number) => {
+    // A grid that cannot be changed has no menu for its tabs and charts.
+    if (!editable && (kind === 'tab' || kind === 'chart')) return;
     if (editing) commit();
     setSizing(null);
-    setMenu({ kind, position });
+    setMenu({ kind, position, tab });
+  };
+
+  /** Copy or cut the selection from a menu, which no copy event comes with. */
+  const copyFromMenu = (mode: 'copy' | 'cut') => {
+    const text = selectionText();
+    writeClipboardText(text);
+    remember(text, mode === 'cut' && editable ? 'cut' : 'copy');
+  };
+
+  /**
+   * Paste from a menu: this workbook's own copy or cut first, which needs no permission, else
+   * the system clipboard when the browser lets the page read it.
+   */
+  const pasteFromMenu = async (mode: PasteMode) => {
+    const own = copied.current;
+    if (own) {
+      pasteText(own.text, mode);
+      return;
+    }
+    if (mode === 'formats') return;
+    const read = await readClipboard();
+    if (read) pasteText(read.text, mode);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -999,9 +1257,14 @@ const SheetGridView = forwardRef(function SheetGridView(
     } else if (command && key === 'r' && editable && (selected.right > selected.left || selected.left > 0)) {
       const source = selected.right > selected.left ? { ...selected, right: selected.left } : { ...selected, left: selected.left - 1, right: selected.left - 1 };
       mutate(() => sheet.fillRange(workbook.index, source, { ...selected, left: source.left }));
-    } else if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
-      const kind = selection.whole === 'rows' ? 'row' : selection.whole === 'columns' ? 'column' : 'cell';
-      openMenu(kind, menuNearSelection());
+    } else if (isContextMenuKey(event)) {
+      if (chosenChart !== null && editable) {
+        const frame = viewport.current?.querySelector<HTMLElement>('.rely-sheet-chart-chosen')?.getBoundingClientRect();
+        openMenu('chart', frame ? { x: frame.left + 8, y: frame.top + 8 } : menuNearSelection());
+      } else {
+        const kind = selection.whole === 'rows' ? 'row' : selection.whole === 'columns' ? 'column' : 'cell';
+        openMenu(kind, menuNearSelection());
+      }
     } else if (event.key === ' ' && event.shiftKey && !command) {
       selectRows(selected.top, selected.bottom);
     } else if (event.key === ' ' && command) {
@@ -1225,9 +1488,47 @@ const SheetGridView = forwardRef(function SheetGridView(
     if (!editable || editing || isTypingTarget(event.target)) return;
     const text = event.clipboardData.getData('text/plain');
     event.preventDefault();
+    pasteText(text, 'all');
+  };
+
+  /**
+   * Paste text at the selection. This workbook's own copy pastes its cells, formulas following
+   * (a cut moves them, once); other text is split on tabs and lines. `values` pastes what the
+   * cells show, never their formulas or looks; `formats` pastes the looks of a copy of this
+   * workbook alone.
+   */
+  const pasteText = (text: string, mode: PasteMode) => {
+    if (!editable) return;
     const { anchor } = selection;
-    const own = copied.current;
-    if (own !== null && own.text === text && own.mode === 'cut') {
+    const own = copied.current !== null && copied.current.text === text ? copied.current : null;
+    if (own !== null && mode === 'formats') {
+      const height = own.window.bottom - own.window.top;
+      const width = own.window.right - own.window.left;
+      const target = {
+        top: anchor.row,
+        left: anchor.column,
+        bottom: Math.max(selected.bottom, anchor.row + height),
+        right: Math.max(selected.right, anchor.column + width),
+      };
+      mutate(() => sheet.copyStyles(own.sheet, own.window, workbook.index, target));
+      return;
+    }
+    if (mode === 'formats') return;
+    if (own !== null && mode === 'values') {
+      // What the cells show, typed again: no formula, no look.
+      const shown = new Map(sheet.cells(own.sheet, own.window).map((cell) => [`${cell.row}:${cell.column}`, cell]));
+      const inputs: [number, number, string][] = [];
+      for (let row = own.window.top; row <= own.window.bottom; row += 1) {
+        for (let column = own.window.left; column <= own.window.right; column += 1) {
+          const cell = shown.get(`${row}:${column}`);
+          const value = cell === undefined ? '' : cell.input.startsWith('=') ? cell.display : cell.input;
+          inputs.push([anchor.row + row - own.window.top, anchor.column + column - own.window.left, value]);
+        }
+      }
+      mutate(() => sheet.setInputs(workbook.index, inputs));
+      return;
+    }
+    if (own !== null && own.mode === 'cut') {
       // A cut from this workbook moves its cells, once.
       const { window } = own;
       const moved = mutate(() => sheet.moveRange(own.sheet, window, workbook.index, anchor.row, anchor.column));
@@ -1240,7 +1541,7 @@ const SheetGridView = forwardRef(function SheetGridView(
       });
       return;
     }
-    if (own !== null && own.text === text) {
+    if (own !== null) {
       // From this workbook: the formulas move with their relative references, as a spreadsheet does.
       mutate(() => sheet.copyRange(own.sheet, own.window, workbook.index, anchor.row, anchor.column));
       return;
@@ -1335,7 +1636,6 @@ const SheetGridView = forwardRef(function SheetGridView(
           } else if (dragging.current) setSelection((current) => ({ anchor: current.anchor, focus: { row, column } }));
         }}
         onContextMenu={(event) => {
-          if (!editable) return;
           event.preventDefault();
           if (!contains(selected, { row, column })) moveTo({ row, column });
           openMenu('cell', { x: event.clientX, y: event.clientY });
@@ -1770,7 +2070,6 @@ const SheetGridView = forwardRef(function SheetGridView(
         style={{ left: columns.offset(column), width: columns.size(column), height: HEADER_HEIGHT }}
         onMouseDown={(event) => pressHeader('column', column, event)}
         onContextMenu={(event) => {
-          if (!editable) return;
           event.preventDefault();
           openMenu('column', { x: event.clientX, y: event.clientY });
         }}
@@ -1806,7 +2105,6 @@ const SheetGridView = forwardRef(function SheetGridView(
         style={{ top: rows.offset(row), height: rows.size(row), width: HEADER_WIDTH }}
         onMouseDown={(event) => pressHeader('row', row, event)}
         onContextMenu={(event) => {
-          if (!editable) return;
           event.preventDefault();
           openMenu('row', { x: event.clientX, y: event.clientY });
         }}
@@ -2226,6 +2524,12 @@ const SheetGridView = forwardRef(function SheetGridView(
                           height: Math.max(16, height + (moving?.mode === 'resize' ? moving.dy : 0)),
                         }}
                         onPointerDown={(event) => startChartDrag(event, chart.index, 'move')}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          setChosenChart(chart.index);
+                          openMenu('chart', { x: event.clientX, y: event.clientY });
+                        }}
                         onPointerMove={moveChartDrag}
                         onPointerUp={(event) => endChartDrag(event, chart)}
                         onDoubleClick={() => {
@@ -2435,9 +2739,9 @@ const SheetGridView = forwardRef(function SheetGridView(
         ) : null}
       </div>
 
-      <div className="rely-sheet-tabs" role="tablist" aria-label={words.sheets}>
+      <div ref={tabsRef} className="rely-sheet-tabs" role="tablist" aria-label={words.sheets}>
         {workbook.sheets.map((summary, index) =>
-          renaming?.index === index ? (
+          summary.hidden && renaming?.index !== index ? null : renaming?.index === index ? (
             <input
               key={index}
               className="rely-sheet-tab-name"
@@ -2458,7 +2762,21 @@ const SheetGridView = forwardRef(function SheetGridView(
               type="button"
               role="tab"
               aria-selected={index === workbook.index}
+              aria-haspopup={editable ? 'menu' : undefined}
+              data-sheet={index}
               className="rely-sheet-tab"
+              style={summary.tabColor ? { boxShadow: `inset 0 -3px 0 ${summary.tabColor}` } : undefined}
+              onContextMenu={(event) => {
+                if (!editable) return;
+                event.preventDefault();
+                openMenu('tab', { x: event.clientX, y: event.clientY }, index);
+              }}
+              onKeyDown={(event) => {
+                if (!editable || !isContextMenuKey(event)) return;
+                event.preventDefault();
+                const box = event.currentTarget.getBoundingClientRect();
+                openMenu('tab', { x: box.left, y: box.top }, index);
+              }}
               onClick={() => {
                 setActiveSheet(index);
                 setSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
@@ -2473,19 +2791,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         )}
         {editable ? (
           <>
-            <button
-              type="button"
-              className="rely-tool"
-              aria-label={words.addSheet}
-              title={words.addSheet}
-              onClick={() => {
-                const names = new Set(workbook.sheets.map((summary) => summary.name));
-                let number = workbook.sheets.length + 1;
-                while (names.has(words.newSheetName(number))) number += 1;
-                let added = -1;
-                if (mutate(() => (added = sheet.addSheet(words.newSheetName(number))))) setActiveSheet(added);
-              }}
-            >
+            <button type="button" className="rely-tool" aria-label={words.addSheet} title={words.addSheet} onClick={addSheet}>
               +
             </button>
             {workbook.sheets.length > 1 ? (
@@ -2505,12 +2811,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         ) : null}
       </div>
       {menu ? (
-        <SheetContextMenu
-          label={menu.kind === 'row' ? words.rowMenu : menu.kind === 'column' ? words.columnMenu : words.cellMenu}
-          items={menu.kind === 'row' ? rowItems() : menu.kind === 'column' ? columnItems() : cellItems()}
-          position={menu.position}
-          onClose={closeMenu}
-        />
+        <SheetContextMenu label={menuLabel(menu.kind)} items={menuItems(menu.kind, menu.tab)} position={menu.position} onClose={closeMenu} />
       ) : null}
       {sizing ? (
         <SizePanel
