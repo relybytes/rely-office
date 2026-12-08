@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
 import type { BoardPaletteColor, BoardShapeGeometry } from '../model.js';
+import { ENGLISH_CONTEXT_MENU_LABELS, ITALIAN_CONTEXT_MENU_LABELS } from '../menu/labels.js';
 import type { BoardAlignment, BoardDistribution } from './board-arrange.js';
 
 /** The reactions anybody in a room can send. */
@@ -183,6 +184,8 @@ export interface WhiteboardEditorLabels {
   copy: string;
   paste: string;
   pasteHere: string;
+  /** Why Paste is off: nothing copied on this board and the browser does not let the page read the clipboard. */
+  pasteUnavailable: string;
   addNoteHere: string;
   selectAll: string;
   editText: string;
@@ -493,6 +496,7 @@ export const ITALIAN_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   copy: 'Copia',
   paste: 'Incolla',
   pasteHere: 'Incolla qui',
+  pasteUnavailable: ITALIAN_CONTEXT_MENU_LABELS.pasteUnavailable,
   addNoteHere: 'Aggiungi una nota qui',
   selectAll: 'Seleziona tutto',
   editText: 'Modifica il testo',
@@ -704,6 +708,7 @@ export const ENGLISH_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   copy: 'Copy',
   paste: 'Paste',
   pasteHere: 'Paste here',
+  pasteUnavailable: ENGLISH_CONTEXT_MENU_LABELS.pasteUnavailable,
   addNoteHere: 'Add a note here',
   selectAll: 'Select all',
   editText: 'Edit the text',

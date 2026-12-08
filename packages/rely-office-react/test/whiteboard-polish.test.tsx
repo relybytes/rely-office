@@ -325,7 +325,9 @@ describe('the context menu (P2.3)', () => {
     expect(names).toEqual(['cut', 'copy', 'paste', 'duplicate', 'forward', 'backward', 'front', 'back', 'edit', 'delete']);
     expect(menuItem(L.duplicate).textContent).toContain('Ctrl+D');
     expect(document.activeElement).toBe(menuItem(L.cut));
-    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    // Nothing copied and no clipboard the page may read: Paste is off, says why, and is skipped.
+    expect(menuItem(L.paste).getAttribute('aria-disabled')).toBe('true');
+    expect(menuItem(L.paste).getAttribute('aria-describedby')).toBeTruthy();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(menuItem(L.duplicate));

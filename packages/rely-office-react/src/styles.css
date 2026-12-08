@@ -1727,7 +1727,6 @@
   color: var(--rely-accent);
 }
 
-.rely-sheet-context-menu,
 .rely-sheet-size-panel {
   position: fixed;
   z-index: 20;
@@ -1735,40 +1734,6 @@
   border-radius: var(--rely-radius);
   background: var(--rely-surface);
   box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
-}
-
-.rely-sheet-context-menu {
-  min-width: 220px;
-  padding: 4px 0;
-}
-
-.rely-sheet-context-item {
-  display: block;
-  width: 100%;
-  padding: 5px 16px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.rely-sheet-context-item:hover,
-.rely-sheet-context-item:focus-visible {
-  outline: none;
-  background: var(--rely-accent-soft);
-}
-
-.rely-sheet-context-item[aria-disabled='true'] {
-  color: var(--rely-muted);
-  opacity: 0.6;
-  cursor: default;
-}
-
-.rely-sheet-context-separator {
-  margin: 4px 0;
-  border-top: 1px solid var(--rely-border);
 }
 
 .rely-sheet-size-panel {
@@ -2714,58 +2679,6 @@
 }
 
 /* The context menu: right click, long press, Shift+F10 or the Menu key. */
-.rely-board-menu {
-  position: absolute;
-  z-index: 8;
-  display: flex;
-  flex-direction: column;
-  min-width: 220px;
-  padding: 4px;
-  border: 1px solid var(--rely-border);
-  border-radius: var(--rely-radius);
-  background: var(--rely-surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-}
-
-.rely-board-menu-item {
-  display: flex;
-  gap: 16px;
-  justify-content: space-between;
-  align-items: center;
-  min-height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--rely-radius);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.rely-board-menu-item:hover:not(:disabled),
-.rely-board-menu-item:focus-visible {
-  background: var(--rely-accent-soft);
-  outline: none;
-}
-
-.rely-board-menu-item:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.rely-board-menu-separated {
-  margin-top: 4px;
-  border-top: 1px solid var(--rely-border);
-  border-radius: 0 0 var(--rely-radius) var(--rely-radius);
-}
-
-.rely-board-menu-shortcut {
-  color: var(--rely-muted);
-  font: inherit;
-  font-size: 12px;
-}
-
 /* The ring around the selection shows only while the canvas has the keyboard focus. */
 .rely-board-focus-ring {
   display: none;
@@ -3229,5 +3142,103 @@
 @media (prefers-reduced-motion: reduce) {
   .rely-board-reaction {
     animation: none;
+  }
+}
+
+/* Context menu ----------------------------------------------------------------------------- */
+
+/* The menu every editor shares (a right click, a long press, Shift+F10 or the Menu key). It sits
+ * in the window, so a scrolling editor or the edge of a frame does not cut it; the fallbacks keep
+ * it readable outside an editor that sets the theme. */
+.rely-context-menu {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  max-width: min(360px, calc(100vw - 8px));
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--rely-border, #d0d7de);
+  border-radius: var(--rely-radius, 6px);
+  background: var(--rely-surface, #ffffff);
+  color: var(--rely-text, #1f2328);
+  font-family: var(--rely-font, inherit);
+  font-size: 14px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  outline: none;
+}
+
+.rely-context-menu-item {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--rely-radius, 6px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rely-context-menu-item:hover:not([aria-disabled='true']),
+.rely-context-menu-item:focus-visible,
+.rely-context-menu-item[aria-expanded='true'] {
+  background: var(--rely-accent-soft, #dbeafe);
+  outline: none;
+}
+
+.rely-context-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--rely-accent, #2563eb);
+}
+
+.rely-context-menu-item[aria-disabled='true'] {
+  color: var(--rely-muted, #57606a);
+  opacity: 0.6;
+  cursor: default;
+}
+
+.rely-context-menu-destructive:not([aria-disabled='true']) {
+  color: var(--rely-danger, #b91c1c);
+}
+
+.rely-context-menu-label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.rely-context-menu-hint {
+  color: var(--rely-muted, #57606a);
+  font-size: 12px;
+}
+
+.rely-context-menu-check {
+  width: 14px;
+  text-align: center;
+}
+
+.rely-context-menu-shortcut {
+  color: var(--rely-muted, #57606a);
+  font: inherit;
+  font-size: 12px;
+}
+
+.rely-context-menu-arrow {
+  color: var(--rely-muted, #57606a);
+}
+
+.rely-context-menu-separator {
+  margin: 4px 0;
+  border-top: 1px solid var(--rely-border, #d0d7de);
+}
+
+@media (pointer: coarse) {
+  .rely-context-menu-item {
+    min-height: 40px;
   }
 }
