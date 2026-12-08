@@ -17,6 +17,9 @@ import * as Y from 'yjs';
 import { ENGLISH_TEXT_EDITOR_LABELS, type TextEditorLabels } from './labels.js';
 import { PoweredBy } from '../powered-by.js';
 import { isCommand, keepBrowserKeys } from '../keyboard.js';
+import { pasteMenuItem, readClipboard, writeClipboardText } from '../menu/clipboard.js';
+import { ContextMenu, type ContextMenuItem } from '../menu/context-menu.js';
+import { useContextMenu } from '../menu/use-context-menu.js';
 import { lineAndColumn, textNeedsUnicode, writeTextFile, type TextFile } from './text-files.js';
 
 /** What a host can ask of a mounted text editor. */
@@ -302,6 +305,63 @@ export const TextEditor = forwardRef(function TextEditor(
     [file],
   );
 
+  /** The text chosen in the area, and where. */
+  const chosen = () => {
+    const element = area.current;
+    const start = element?.selectionStart ?? 0;
+    const end = element?.selectionEnd ?? start;
+    return { start, end, text: textRef.current.slice(start, end) };
+  };
+  /** Put `inserted` in place of the text chosen, as one step of this editor's undo. */
+  const replaceChosen = (inserted: string) => {
+    const { start, end } = chosen();
+    write(`${textRef.current.slice(0, start)}${inserted}${textRef.current.slice(end)}`);
+    placeCaret(start + inserted.length);
+    area.current?.focus();
+  };
+  const contextMenu = useContextMenu({
+    ref: area,
+    // The browser's own menu stays one Ctrl or Shift away.
+    textSurface: true,
+    keyboardAnchor: () => {
+      const box = area.current?.getBoundingClientRect();
+      return box ? { x: box.left + 16, y: box.top + 16 } : null;
+    },
+  });
+  const menuItems = (): ContextMenuItem[] => {
+    const selection = chosen();
+    const copy: ContextMenuItem = {
+      id: 'copy',
+      label: words.copy,
+      shortcut: 'Ctrl+C',
+      disabled: selection.text === '',
+      run: () => void writeClipboardText(chosen().text),
+    };
+    const selectAll: ContextMenuItem = { id: 'selectAll', label: words.selectAll, shortcut: 'Ctrl+A', run: () => area.current?.select() };
+    if (!editable) return [copy, selectAll];
+    return [
+      {
+        id: 'cut',
+        label: words.cut,
+        shortcut: 'Ctrl+X',
+        disabled: selection.text === '',
+        run: () => {
+          writeClipboardText(chosen().text);
+          replaceChosen('');
+        },
+      },
+      copy,
+      pasteMenuItem(words, {
+        internal: false,
+        run: () =>
+          void readClipboard().then((read) => {
+            if (read) replaceChosen(read.text);
+          }),
+      }),
+      selectAll,
+    ];
+  };
+
   const position = lineAndColumn(text, caret);
   const lossy = file.encoding === 'windows-1252' && textNeedsUnicode(text);
   const track = () => setCaret(area.current?.selectionStart ?? 0);
@@ -331,7 +391,11 @@ export const TextEditor = forwardRef(function TextEditor(
         onSelect={track}
         onKeyUp={track}
         onClick={track}
-        onKeyDown={onKeyDown}
+        {...contextMenu.handlers}
+        onKeyDown={(event) => {
+          contextMenu.handlers.onKeyDown(event);
+          if (!event.defaultPrevented) onKeyDown(event);
+        }}
       />
       <div className="rely-text-status" aria-live="polite">
         <span>{words.position(position.line, position.column)}</span>
@@ -339,6 +403,9 @@ export const TextEditor = forwardRef(function TextEditor(
         <span>{words.lineEnding(file.lineEnding)}</span>
         {lossy ? <span className="rely-text-warning">{words.savedAsUnicode}</span> : null}
       </div>
+      {contextMenu.menu ? (
+        <ContextMenu label={words.contextMenu} items={menuItems()} x={contextMenu.menu.x} y={contextMenu.menu.y} onClose={contextMenu.close} />
+      ) : null}
       {poweredBy ? <PoweredBy /> : null}
     </div>
   );
