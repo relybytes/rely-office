@@ -195,6 +195,7 @@ fn apply_view(sheet: &mut Sheet, layout: &SheetLayout) {
         .collect();
     sheet.frozen_rows = layout.frozen_rows;
     sheet.frozen_columns = layout.frozen_columns;
+    sheet.tab_color.clone_from(&layout.tab_color);
     sheet.auto_filter = layout
         .auto_filter
         .as_ref()
@@ -333,6 +334,12 @@ fn read_binary(bytes: &[u8], odf_formulas: bool) -> Result<Vec<Sheet>, OfficeErr
     let unreadable = |error: calamine::Error| OfficeError::UnreadableWorkbook(error.to_string());
     let mut workbook = open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(unreadable)?;
     let names = workbook.sheet_names();
+    let hidden: Vec<String> = workbook
+        .sheets_metadata()
+        .iter()
+        .filter(|sheet| sheet.visible != calamine::SheetVisible::Visible)
+        .map(|sheet| sheet.name.clone())
+        .collect();
     if names.len() > MAX_SHEETS {
         return Err(too_large("sheets", MAX_SHEETS));
     }
@@ -383,6 +390,7 @@ fn read_binary(bytes: &[u8], odf_formulas: bool) -> Result<Vec<Sheet>, OfficeErr
             return Err(too_large("cells", MAX_CELLS));
         }
         sheets.push(Sheet {
+            hidden: hidden.contains(&name),
             name,
             cells,
             stored,
@@ -969,9 +977,7 @@ fn sheet_part(
         r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" "#,
         r#"xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">"#
     ));
-    if let Some(code_name) = &sheet.code_name {
-        let _ = write!(xml, r#"<sheetPr codeName="{}"/>"#, escape(code_name));
-    }
+    xml.push_str(&sheet_properties_xml(sheet));
     xml.push_str(&sheet_views_xml(sheet));
     if !sheet.column_widths.is_empty() {
         xml.push_str("<cols>");
@@ -1065,6 +1071,24 @@ fn sheet_part(
 }
 
 /// The view of a sheet: its frozen rows and columns, when it has any.
+/// The `sheetPr` of a worksheet: the name its macros know it by and the colour of its tab.
+fn sheet_properties_xml(sheet: &Sheet) -> String {
+    if sheet.code_name.is_none() && sheet.tab_color.is_none() {
+        return String::new();
+    }
+    let mut xml = String::from("<sheetPr");
+    if let Some(code_name) = &sheet.code_name {
+        let _ = write!(xml, r#" codeName="{}""#, escape(code_name));
+    }
+    match &sheet.tab_color {
+        Some(colour) => {
+            let _ = write!(xml, r#"><tabColor rgb="FF{}"/></sheetPr>"#, escape(colour));
+        }
+        None => xml.push_str("/>"),
+    }
+    xml
+}
+
 fn sheet_views_xml(sheet: &Sheet) -> String {
     if sheet.frozen_rows == 0 && sheet.frozen_columns == 0 {
         return String::new();
@@ -1333,13 +1357,27 @@ fn workbook_part(workbook: &Workbook, pivots: &[Vec<CarriedPivot>]) -> String {
     if let Some(code_name) = &workbook.code_name {
         let _ = write!(xml, r#"<workbookPr codeName="{}"/>"#, escape(code_name));
     }
+    // Excel opens the first tab unless told otherwise, and a hidden one cannot be the one open.
+    if let Some(shown) = workbook.sheets.iter().position(|sheet| !sheet.hidden)
+        && shown > 0
+    {
+        let _ = write!(
+            xml,
+            r#"<bookViews><workbookView firstSheet="{shown}" activeTab="{shown}"/></bookViews>"#
+        );
+    }
     xml.push_str("<sheets>");
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         let _ = write!(
             xml,
-            r#"<sheet name="{}" sheetId="{}" r:id="rId{}"/>"#,
+            r#"<sheet name="{}" sheetId="{}"{} r:id="rId{}"/>"#,
             escape(&sheet.name),
             index + 1,
+            if sheet.hidden {
+                r#" state="hidden""#
+            } else {
+                ""
+            },
             index + 1
         );
     }

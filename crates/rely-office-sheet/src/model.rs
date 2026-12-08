@@ -99,6 +99,10 @@ pub struct Sheet {
     /// The name the macros of an xlsm know the sheet by, its `codeName`.
     pub(crate) code_name: Option<String>,
     pub(crate) pivot_tables: Vec<crate::pivots::PivotTable>,
+    /// Whether the sheet's tab is hidden; a workbook keeps at least one sheet shown.
+    pub hidden: bool,
+    /// The colour of the sheet's tab as `RRGGBB`, `None` for the default.
+    pub tab_color: Option<String>,
 }
 
 impl Sheet {
@@ -626,7 +630,8 @@ impl Workbook {
         Ok(())
     }
 
-    /// Remove a sheet; formulas that named it show `#REF!`.
+    /// Remove a sheet; formulas that named it show `#REF!`. When only hidden sheets are left, the
+    /// first is shown.
     ///
     /// # Errors
     ///
@@ -650,6 +655,7 @@ impl Workbook {
                 *index -= 1;
             }
         }
+        self.keep_a_sheet_shown();
         self.recalculate();
         Ok(())
     }

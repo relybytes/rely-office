@@ -127,6 +127,11 @@ struct SheetSummary<'a> {
     auto_filter: Option<FilterSummary<'a>>,
     /// How many pictures and charts [`SheetDocument::pictures_summary`] lists.
     pictures: usize,
+    /// Whether the sheet's tab is hidden.
+    hidden: bool,
+    /// The colour of the sheet's tab as `#RRGGBB`, absent for the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab_color: Option<String>,
 }
 
 /// A name the workbook defines, its formula written as the document's locale writes it.
@@ -513,6 +518,8 @@ impl SheetDocument {
                         hidden_rows: filter.hidden_rows().collect(),
                     }),
                     pictures: sheet.pictures().len(),
+                    hidden: sheet.hidden,
+                    tab_color: sheet.tab_color.as_ref().map(|colour| format!("#{colour}")),
                 }
             })
             .collect();
@@ -2281,6 +2288,74 @@ impl SheetDocument {
             document
                 .workbook
                 .remove_sheet(sheet)
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
+    /// Copy a sheet, named `name`, just after it, and return the copy's index.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = duplicateSheet)]
+    pub fn duplicate_sheet(&mut self, sheet: usize, name: &str) -> Result<usize, JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .duplicate_sheet(sheet, name)
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
+    /// Move the sheet at `from` so it ends at index `to`.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = moveSheet)]
+    pub fn move_sheet(&mut self, from: usize, to: usize) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .move_sheet(from, to)
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
+    /// Hide or show a sheet's tab; the only sheet shown cannot be hidden.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = setSheetHidden)]
+    pub fn set_sheet_hidden(&mut self, sheet: usize, hidden: bool) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .set_sheet_hidden(sheet, hidden)
+                .map_err(|error| throw(&error.into()))
+        })
+    }
+
+    /// Give a sheet's tab a colour, `#RRGGBB`, or take it away with `undefined`.
+    ///
+    /// # Errors
+    ///
+    /// An `Error` whose message starts with the failure code.
+    #[wasm_bindgen(js_name = setSheetTabColor)]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen hands an optional string over owned"
+    )]
+    pub fn set_sheet_tab_color(
+        &mut self,
+        sheet: usize,
+        colour: Option<String>,
+    ) -> Result<(), JsError> {
+        self.recorded(|document| {
+            document
+                .workbook
+                .set_sheet_tab_color(sheet, colour.as_deref())
                 .map_err(|error| throw(&error.into()))
         })
     }

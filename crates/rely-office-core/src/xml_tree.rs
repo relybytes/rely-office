@@ -53,6 +53,8 @@ pub(crate) enum Namespace {
     LoExt,
     /// `LibreOffice`'s spreadsheet extensions: conditional formats among them.
     OdfCalcExt,
+    /// `OpenOffice`'s table extensions, `tableooo:tab-color` among them.
+    OdfTableOoo,
     /// The settings of an `OpenDocument` file, `config:config-item`.
     OdfConfig,
     /// The timing attributes of ODF animations and transitions.
@@ -116,6 +118,7 @@ impl Namespace {
             "urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" => {
                 Self::OdfCalcExt
             }
+            "http://openoffice.org/2009/table" => Self::OdfTableOoo,
             "urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0" => Self::OdfSmil,
             "urn:oasis:names:tc:opendocument:xmlns:animation:1.0" => Self::OdfAnimation,
             "http://www.w3.org/XML/1998/namespace" => Self::Xml,

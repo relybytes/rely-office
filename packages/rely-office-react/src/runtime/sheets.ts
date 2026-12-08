@@ -400,6 +400,22 @@ class BrowserSheetDocument implements SheetDocument {
     call(() => this.document.removeSheet(sheet));
   }
 
+  duplicateSheet(sheet: number, name: string): number {
+    return call(() => this.document.duplicateSheet(sheet, String(name)));
+  }
+
+  moveSheet(from: number, to: number): void {
+    call(() => this.document.moveSheet(from, to));
+  }
+
+  setSheetHidden(sheet: number, hidden: boolean): void {
+    call(() => this.document.setSheetHidden(sheet, Boolean(hidden)));
+  }
+
+  setSheetTabColor(sheet: number, color: string | null): void {
+    call(() => this.document.setSheetTabColor(sheet, color === null || color === undefined ? undefined : String(color)));
+  }
+
   conditionalFormats(sheet: number): ConditionalFormat[] {
     return parse(() => this.document.conditionalFormatsJson(sheet));
   }

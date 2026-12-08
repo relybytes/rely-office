@@ -51,6 +51,7 @@ const NAMESPACES: &str = concat!(
     r#"xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" "#,
     r#"xmlns:calcext="urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" "#,
     r#"xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" "#,
+    r#"xmlns:tableooo="http://openoffice.org/2009/table" "#,
     r#"xmlns:dc="http://purl.org/dc/elements/1.1/" "#,
     r#"xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" "#,
     r#"xmlns:xlink="http://www.w3.org/1999/xlink" "#,
@@ -440,8 +441,9 @@ fn content_part(workbook: &Workbook, conditional: &ConditionalStyles, objects: &
     let mut column_styles: Vec<String> = Vec::new();
     let mut row_styles: Vec<String> = Vec::new();
     let mut tables = String::new();
+    let mut table_styles: Vec<String> = Vec::new();
     for (index, sheet) in workbook.sheets.iter().enumerate() {
-        tables.push_str(&table_xml(
+        let table = table_xml(
             workbook,
             index,
             sheet,
@@ -449,9 +451,32 @@ fn content_part(workbook: &Workbook, conditional: &ConditionalStyles, objects: &
             &objects.frames[index],
             &mut column_styles,
             &mut row_styles,
-        ));
+        );
+        match table_properties(sheet) {
+            Some(properties) => {
+                // The tab's look lives in a table style the table names.
+                let style = style_index(&mut table_styles, properties);
+                let opening = format!(r#"<table:table table:name="{}">"#, escape(&sheet.name));
+                tables.push_str(&table.replacen(
+                    &opening,
+                    &format!(
+                        r#"<table:table table:name="{}" table:style-name="ta{style}">"#,
+                        escape(&sheet.name)
+                    ),
+                    1,
+                ));
+            }
+            None => tables.push_str(&table),
+        }
     }
     let mut automatic = String::new();
+    for (index, properties) in table_styles.iter().enumerate() {
+        let _ = write!(
+            automatic,
+            r#"<style:style style:name="ta{}" style:family="table" style:master-page-name="Default"><style:table-properties {properties}/></style:style>"#,
+            index + 1
+        );
+    }
     for (index, width) in column_styles.iter().enumerate() {
         let _ = write!(
             automatic,
@@ -487,6 +512,23 @@ fn content_part(workbook: &Workbook, conditional: &ConditionalStyles, objects: &
         database_ranges_xml(workbook),
         pivots::data_pilot_tables_xml(workbook)
     )
+}
+
+/// The table properties of a sheet that is hidden or has a coloured tab, as `LibreOffice` writes
+/// them; none for a sheet shown with the default tab.
+fn table_properties(sheet: &Sheet) -> Option<String> {
+    if !sheet.hidden && sheet.tab_color.is_none() {
+        return None;
+    }
+    let mut properties = format!(r#"table:display="{}""#, !sheet.hidden);
+    if let Some(colour) = &sheet.tab_color {
+        let _ = write!(
+            properties,
+            r##" tableooo:tab-color="#{}""##,
+            escape(&colour.to_ascii_lowercase())
+        );
+    }
+    Some(properties)
 }
 
 /// The index, from 1, of a style among those already made, adding it when it is new.

@@ -1040,6 +1040,10 @@ export interface SheetSummary {
   autoFilter: AutoFilterSummary | null;
   /** How many pictures and charts `pictures` lists. */
   pictures: number;
+  /** Whether the sheet's tab is hidden; a workbook keeps at least one sheet shown. */
+  hidden: boolean;
+  /** The colour of the sheet's tab as `#RRGGBB`; absent for the default. */
+  tabColor?: string;
 }
 
 /** The filter buttons of a sheet, on the first row of their window. */
@@ -1317,6 +1321,18 @@ export interface SheetDocument {
   addSheet(name: string): number;
   renameSheet(sheet: number, name: string): void;
   removeSheet(sheet: number): void;
+  /**
+   * Copy a sheet, named `name`, just after it, and return the copy's index: cells, looks, sizes,
+   * merges, rules, validations, comments, filter, frozen panes, tab colour, pictures, charts,
+   * pivot tables and the names of the sheet. The copy is shown even when the sheet is hidden.
+   */
+  duplicateSheet(sheet: number, name: string): number;
+  /** Move the sheet at `from` so it ends at index `to`; formulas follow, as they name sheets by name. */
+  moveSheet(from: number, to: number): void;
+  /** Hide or show a sheet's tab; hiding the only sheet shown throws `LAST_SHEET`. */
+  setSheetHidden(sheet: number, hidden: boolean): void;
+  /** Give a sheet's tab a colour, `#RRGGBB`, or take it away with `null`; another form throws `INVALID_STYLE`. */
+  setSheetTabColor(sheet: number, color: string | null): void;
   conditionalFormats(sheet: number): ConditionalFormat[];
   /** Replace the conditional formats of a sheet; their formulas must parse. */
   setConditionalFormats(sheet: number, formats: ConditionalFormat[]): void;

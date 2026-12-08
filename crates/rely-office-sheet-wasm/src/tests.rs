@@ -43,7 +43,8 @@ fn edits_and_shows_a_window_of_cells() {
         sheets,
         json!([{
             "name": "Foglio1", "rows": 3, "columns": 2, "columnWidths": [], "rowHeights": [],
-            "pivotTables": 0, "frozenRows": 0, "frozenColumns": 0, "autoFilter": null, "pictures": 0
+            "pivotTables": 0, "frozenRows": 0, "frozenColumns": 0, "autoFilter": null, "pictures": 0,
+            "hidden": false
         }])
     );
     assert_eq!(document.preview_input("=A1"), "formula");
