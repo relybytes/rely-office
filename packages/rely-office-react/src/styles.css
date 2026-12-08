@@ -2664,6 +2664,147 @@
   pointer-events: none;
 }
 
+/* Connection dots: a drag connects, a click adds the next object. */
+.rely-board-dot {
+  cursor: crosshair;
+}
+
+.rely-board-dot:hover {
+  fill: var(--rely-accent);
+}
+
+.rely-board-connector-preview,
+.rely-board-connect-target,
+.rely-board-drop-target {
+  pointer-events: none;
+}
+
+/* The shape tool and the caret of its menu, side by side. */
+.rely-board-split {
+  position: relative;
+  display: inline-flex;
+}
+
+.rely-board-caret {
+  min-width: 0;
+  padding-inline: 2px;
+}
+
+.rely-board-shape-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 6;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--rely-border);
+  border-radius: var(--rely-radius);
+  background: var(--rely-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.rely-board-shape-menu [aria-checked='true'] {
+  background: var(--rely-accent-soft);
+}
+
+.rely-board-shape-menu button {
+  cursor: grab;
+}
+
+/* Over the canvas while something is dragged onto it. */
+.rely-board-drop-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--rely-accent);
+  border-radius: var(--rely-radius);
+  background: rgba(37, 99, 235, 0.06);
+  color: var(--rely-accent);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* The quick insert palette (Ctrl+/). */
+.rely-board-palette {
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100% - 32px));
+  max-height: min(420px, calc(100% - 48px));
+  transform: translateX(-50%);
+  border: 1px solid var(--rely-border);
+  border-radius: var(--rely-radius);
+  background: var(--rely-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.rely-board-palette input {
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--rely-border);
+  border-radius: var(--rely-radius) var(--rely-radius) 0 0;
+  background: transparent;
+  color: var(--rely-text);
+  font: inherit;
+  outline: none;
+}
+
+.rely-board-palette ul {
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  list-style: none;
+}
+
+.rely-board-palette li[role='option'] {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: var(--rely-radius);
+  cursor: pointer;
+}
+
+.rely-board-palette li[aria-selected='true'] {
+  background: var(--rely-accent-soft);
+}
+
+.rely-board-palette-grid {
+  display: grid;
+  gap: 2px;
+}
+
+.rely-board-palette-grid li[role='option'] {
+  justify-content: center;
+  font-size: 24px;
+}
+
+.rely-board-palette-icon {
+  display: inline-flex;
+  justify-content: center;
+  width: 20px;
+}
+
+.rely-board-palette-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--rely-border);
+  border-radius: 3px;
+}
+
+.rely-board-palette-empty {
+  padding: 8px;
+  color: var(--rely-muted);
+}
+
 .rely-board-workspace {
   display: flex;
   flex: 1;
