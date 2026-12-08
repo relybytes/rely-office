@@ -95,7 +95,8 @@ export {
   type UseContextMenu,
   type UseContextMenuOptions,
 } from './menu/use-context-menu.js';
-export { canReadClipboard, pasteMenuItem, readClipboard, type ClipboardContent } from './menu/clipboard.js';
+export { canReadClipboard, pasteMenuItem, readClipboard, writeClipboardText, type ClipboardContent } from './menu/clipboard.js';
+export { chosenText, copyText, cutText, pasteText, selectAllText } from './menu/text-actions.js';
 export { ENGLISH_CONTEXT_MENU_LABELS, ITALIAN_CONTEXT_MENU_LABELS, type ContextMenuLabels } from './menu/labels.js';
 
 export {
