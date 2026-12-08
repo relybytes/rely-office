@@ -49,6 +49,12 @@ read-only file. The slide show and a read-only editor call it too, so a host can
 <SheetGrid sheet={sheet} onSaveShortcut={() => void upload(sheet.save())} />
 ```
 
+- **The context menu from the keyboard.** Shift+F10 (with no Ctrl, Alt or Meta, so AltGr never
+  opens it) and the Menu key open the context menu in every editor: the document, the cells,
+  headers, a focused sheet tab and a chosen chart of the spreadsheet, a slide thumbnail, the slide
+  and the text being written of a presentation, the text editor and the whiteboard. The menus are
+  listed in [context-menus.md](context-menus.md).
+
 ## Documents (Word, Markdown, HTML)
 
 `DocumentEditor` edits docx, odt, Markdown and HTML the same way: the shortcuts are ProseMirror's
