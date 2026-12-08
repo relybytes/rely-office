@@ -39,6 +39,10 @@ export interface SheetGridLabels {
   /** The name a new sheet gets, from its number. */
   newSheetName: (number: number) => string;
   invalidValue: string;
+  /** The button on a cell with a list validation that opens its choices. */
+  validationChoices: string;
+  /** The choice of that list that empties the cell. */
+  validationClear: string;
   sortAscending: string;
   sortDescending: string;
   filter: string;
@@ -286,6 +290,8 @@ export const ENGLISH_SHEET_GRID_LABELS: SheetGridLabels = {
   renameSheet: 'Sheet name',
   newSheetName: (number) => `Sheet${number}`,
   invalidValue: 'This value is not accepted',
+  validationChoices: 'Show choices',
+  validationClear: '(Empty)',
   sortAscending: 'Sort A to Z',
   sortDescending: 'Sort Z to A',
   filter: 'Filter',
@@ -524,6 +530,8 @@ export const ITALIAN_SHEET_GRID_LABELS: SheetGridLabels = {
   renameSheet: 'Nome del foglio',
   newSheetName: (number) => `Foglio${number}`,
   invalidValue: 'Questo valore non è accettato',
+  validationChoices: 'Mostra le scelte',
+  validationClear: '(Vuoto)',
   sortAscending: 'Ordina dalla A alla Z',
   sortDescending: 'Ordina dalla Z alla A',
   filter: 'Filtro',

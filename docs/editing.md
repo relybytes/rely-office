@@ -860,6 +860,33 @@ saved (or shared) version and passes the new `SheetDocument`, and the grid draws
 workbook `SheetCollaboration` also calls its `onReload` (see
 [collaboration.md](collaboration.md)).
 
+### List validation in the grid
+
+A cell whose validation is a list (`kind: 'list'`, its items from `validation(sheet, row,
+column).items`) offers its choices as Excel and Google Sheets do:
+
+- In an editable grid the active cell shows a small arrow (`rely-sheet-validation-arrow`, named
+  "Show choices", "Mostra le scelte" in Italian) at its right edge, drawn in the pane the cell is
+  in, frozen panes included. A list whose rule sets `dropdown: false` shows no arrow; a read-only
+  grid shows none, as its values cannot change.
+- A click on the arrow, or Alt+Down on the active cell, opens a list (`role="listbox"`) of every
+  item, whatever the cell holds, under the cell (above it when there is no room below) and kept
+  inside the window, at most 260 pixels high and scrolled beyond. The current value is checked
+  (`aria-selected`) and focused. The arrow keys, Page Up and Down, Home, End and typing the start
+  of an item move through it; Enter, Space or a click chooses; Escape or Tab closes it and gives the
+  focus back to the grid; a press outside it, a scroll or moving to another cell closes it.
+- Choosing writes the item through the same path as typing (`setInput` and the validation check),
+  so it is one step of the history, one shared operation and the invalid marks follow. When the
+  rule allows blanks (`allowBlank` not `false`) and the cell has a value, a first "(Empty)"
+  ("(Vuoto)") choice clears it.
+- While a cell is typed into, Alt+Down (or the arrow, still shown) drops the edit and opens the
+  list on the first item the typed text starts. The editor has no browser `datalist`: it filtered
+  the items by the text already in the cell, so a filled cell offered nothing else. A typed value
+  is still checked on Enter, and one a stop rule refuses is not written.
+
+The list is `ValidationListMenu` in `sheet/sheet-menus.tsx`; the labels are `validationChoices`
+and `validationClear`.
+
 ### Row and column actions in the grid
 
 `SheetGrid` gives rows and columns the actions of Google Sheets, each one call of the workbook, so

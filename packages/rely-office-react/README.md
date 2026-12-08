@@ -168,6 +168,8 @@ arrows move, Shift extends, Delete clears, Ctrl+B, I and U style, Ctrl+Z and Ctr
 The formula bar shows a formula in the workbook's locale, `=SOMMA(A1;0,5)` in Italian. A copy inside the workbook
 pastes its formulas with their references moved; text from another program is pasted as typed
 cells. A value a stop validation refuses is not written, and the message of the rule is shown.
+A cell with a list validation shows an arrow that opens all its choices (also Alt+Down), see
+[editing.md](../../docs/editing.md#list-validation-in-the-grid).
 
 Dragging the edge of a column or row header resizes it and a double click fits it; dragging the
 square at the corner of the selection fills the cells it reaches, numbers along their trend, dates
