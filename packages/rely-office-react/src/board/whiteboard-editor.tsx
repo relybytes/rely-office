@@ -2473,6 +2473,17 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
           ? [
               pasteMenuItem(labels, { internal: lastCopy.current !== null, label: labels.pasteHere, run: () => pasteFromMenu(at) }),
               { id: 'note', label: labels.addNoteHere, run: () => insertNote('yellow', at) },
+              {
+                id: 'insert',
+                label: labels.insertHere,
+                // The entry opens its submenu; it runs nothing itself.
+                run: () => undefined,
+                submenu: [
+                  { id: 'insertShape', label: labels.tools.shape, run: () => insertShape(geometry, at) },
+                  { id: 'insertText', label: labels.tools.text, run: () => create('text', at, at) },
+                  { id: 'insertFrame', label: labels.tools.frame, run: () => create('frame', at, at) },
+                ],
+              },
             ]
           : []),
         { id: 'selectAll', label: labels.selectAll, shortcut: 'Ctrl+A', separator: canEdit, run: () => setSelection(objects.map((object) => object.id)) },

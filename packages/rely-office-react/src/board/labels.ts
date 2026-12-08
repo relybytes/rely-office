@@ -187,6 +187,8 @@ export interface WhiteboardEditorLabels {
   /** Why Paste is off: nothing copied on this board and the browser does not let the page read the clipboard. */
   pasteUnavailable: string;
   addNoteHere: string;
+  /** The submenu of the empty canvas that inserts a shape, a text or a frame where it opened. */
+  insertHere: string;
   selectAll: string;
   editText: string;
   editAltText: string;
@@ -500,6 +502,7 @@ export const ITALIAN_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   pasteHere: 'Incolla qui',
   pasteUnavailable: ITALIAN_CONTEXT_MENU_LABELS.pasteUnavailable,
   addNoteHere: 'Aggiungi una nota qui',
+  insertHere: 'Inserisci qui',
   selectAll: 'Seleziona tutto',
   editText: 'Modifica il testo',
   editAltText: 'Modifica il testo alternativo',
@@ -712,6 +715,7 @@ export const ENGLISH_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   pasteHere: 'Paste here',
   pasteUnavailable: ENGLISH_CONTEXT_MENU_LABELS.pasteUnavailable,
   addNoteHere: 'Add a note here',
+  insertHere: 'Insert here',
   selectAll: 'Select all',
   editText: 'Edit the text',
   editAltText: 'Edit the alternative text',
