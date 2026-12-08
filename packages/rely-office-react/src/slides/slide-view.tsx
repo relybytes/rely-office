@@ -140,7 +140,7 @@ export function TextBodyView({
   scale,
   editable = false,
   onCommit,
-}: Readonly<{ body: TextBody; scale: number; editable?: boolean; onCommit?: (element: HTMLDivElement) => void }>): ReactElement {
+}: Readonly<{ body: TextBody; scale: number; editable?: boolean; onCommit?: (element: HTMLDivElement, staying: boolean) => void }>): ReactElement {
   const [left, top, right, bottom] = body.insetsEmu;
   const firstSize = body.paragraphs[0]?.runs[0]?.size ?? 1800;
   return (
@@ -157,7 +157,15 @@ export function TextBodyView({
         className="rely-slide-paragraphs"
         contentEditable={editable || undefined}
         suppressContentEditableWarning
-        onBlur={editable && onCommit ? (event) => onCommit(event.currentTarget) : undefined}
+        onBlur={
+          editable && onCommit
+            ? (event) => {
+                // The focus going to a context menu opened on the text keeps the text being written.
+                const next = event.relatedTarget;
+                onCommit(event.currentTarget, next instanceof Element && next.closest('.rely-context-menu') !== null);
+              }
+            : undefined
+        }
       >
         {body.paragraphs.map((paragraph, index) => (
           <div key={index} data-paragraph={index} style={paragraphCss(paragraph, scale)}>
@@ -262,7 +270,8 @@ export function ShapeView({
   scale: number;
   media: MediaUrls;
   editingText?: boolean;
-  onCommitText?: (element: HTMLDivElement) => void;
+  /** The text written, kept; `staying` when the focus only went to the text's context menu. */
+  onCommitText?: (element: HTMLDivElement, staying: boolean) => void;
   activeCell?: TableCellPlace | null;
   onCellDown?: (cell: TableCellPlace) => void;
   onCommitCell?: (cell: TableCellPlace, element: HTMLDivElement) => void;

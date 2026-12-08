@@ -172,6 +172,27 @@ export function withShapeOrder(slide: Slide, index: number, step: 1 | -1): Slide
   return { ...slide, shapes, animations: (slide.animations ?? []).map((animation) => ({ ...animation, shape: swap(animation.shape) })) };
 }
 
+/**
+ * The slide with a shape moved to the front (drawn last) or the back: the back is the first place
+ * after the shapes the layout gives, which stay behind. Animations follow their shapes.
+ */
+export function withShapeAtEdge(slide: Slide, index: number, edge: 'front' | 'back'): Slide {
+  const shapes = [...(slide.shapes ?? [])];
+  if (!shapes[index] || shapes[index].inherited) return slide;
+  const firstOwn = shapes.findIndex((shape) => !shape.inherited);
+  const target = edge === 'front' ? shapes.length - 1 : Math.max(0, firstOwn);
+  if (target === index) return slide;
+  const [shape] = shapes.splice(index, 1);
+  shapes.splice(target, 0, shape!);
+  const follow = (at: number): number => {
+    if (at === index) return target;
+    if (index < target && at > index && at <= target) return at - 1;
+    if (target < index && at >= target && at < index) return at + 1;
+    return at;
+  };
+  return { ...slide, shapes, animations: (slide.animations ?? []).map((animation) => ({ ...animation, shape: follow(animation.shape) })) };
+}
+
 /** A copy of a slide, its own shapes and its notes, for "duplicate". */
 export function duplicatedSlide(slide: Slide): Slide {
   return structuredClone({

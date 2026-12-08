@@ -1,6 +1,8 @@
 // Copyright 2026 RelyBytes S.r.l. <https://relybytes.com>
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
+import { ENGLISH_CONTEXT_MENU_LABELS, ITALIAN_CONTEXT_MENU_LABELS } from '../menu/labels.js';
+
 /** The words of the slide editor; a host passes its own language. */
 export interface SlideEditorLabels {
   toolbar: string;
@@ -81,6 +83,17 @@ export interface SlideEditorLabels {
   effectName: (name: string) => string;
   shapeName: (preset: string) => string;
   animationOf: (shape: number) => string;
+  /** The context menus of a slide thumbnail, of the shapes, of the empty slide and of a text being written. */
+  slideMenu: string;
+  shapeMenu: string;
+  canvasMenu: string;
+  textMenu: string;
+  bringToFront: string;
+  sendToBack: string;
+  editText: string;
+  selectAll: string;
+  /** Why Paste is off: nothing copied here and no clipboard the page may read. */
+  pasteUnavailable: string;
 }
 
 export const ENGLISH_SLIDE_EDITOR_LABELS: SlideEditorLabels = {
@@ -173,6 +186,15 @@ export const ENGLISH_SLIDE_EDITOR_LABELS: SlideEditorLabels = {
     heart: 'Heart', callout: 'Speech bubble',
   } as Record<string, string>)[preset] ?? preset,
   animationOf: (shape) => `Shape ${shape}`,
+  slideMenu: 'Slide actions',
+  shapeMenu: 'Shape actions',
+  canvasMenu: 'Slide content actions',
+  textMenu: 'Text actions',
+  bringToFront: 'Bring to front',
+  sendToBack: 'Send to back',
+  editText: 'Edit text',
+  selectAll: ENGLISH_CONTEXT_MENU_LABELS.selectAll,
+  pasteUnavailable: ENGLISH_CONTEXT_MENU_LABELS.pasteUnavailable,
 };
 
 export const ITALIAN_SLIDE_EDITOR_LABELS: SlideEditorLabels = {
@@ -264,4 +286,13 @@ export const ITALIAN_SLIDE_EDITOR_LABELS: SlideEditorLabels = {
     heart: 'Cuore', callout: 'Fumetto',
   } as Record<string, string>)[preset] ?? preset,
   animationOf: (shape) => `Forma ${shape}`,
+  slideMenu: 'Azioni sulla diapositiva',
+  shapeMenu: 'Azioni sulla forma',
+  canvasMenu: 'Azioni sul contenuto della diapositiva',
+  textMenu: 'Azioni sul testo',
+  bringToFront: 'Porta in primo piano',
+  sendToBack: 'Porta in fondo',
+  editText: 'Modifica il testo',
+  selectAll: ITALIAN_CONTEXT_MENU_LABELS.selectAll,
+  pasteUnavailable: ITALIAN_CONTEXT_MENU_LABELS.pasteUnavailable,
 };

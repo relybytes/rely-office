@@ -17,6 +17,7 @@ import {
   withMedia,
   withNotesText,
   withRunStyle,
+  withShapeAtEdge,
   withShapeOrder,
   withoutShape,
 } from './slide-model.js';
@@ -131,6 +132,18 @@ describe('slides', () => {
     expect(forward.animations!.map((animation) => animation.shape)).toEqual([2, 1]);
     expect(withShapeOrder(slide, 1, -1)).toBe(slide);
     expect(withShapeOrder(slide, 2, 1)).toBe(slide);
+  });
+
+  test('a shape goes to the front or the back with its animation, the layout staying behind', () => {
+    const front = withShapeAtEdge(slide, 1, 'front');
+    expect(front.shapes![2].content).toMatchObject({ type: 'text' });
+    expect(front.animations!.map((animation) => animation.shape)).toEqual([2, 1]);
+    const back = withShapeAtEdge(slide, 2, 'back');
+    expect(back.shapes![0].inherited).toBe(true);
+    expect(back.shapes![1].content).toMatchObject({ type: 'none' });
+    expect(back.animations!.map((animation) => animation.shape)).toEqual([2, 1]);
+    expect(withShapeAtEdge(slide, 2, 'front')).toBe(slide);
+    expect(withShapeAtEdge(slide, 0, 'front')).toBe(slide);
   });
 
   test('a duplicate is a deep copy whose shapes have no id', () => {
