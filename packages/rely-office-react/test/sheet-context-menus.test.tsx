@@ -177,6 +177,16 @@ describe('the cell menu', () => {
     expect(sheet.charts(0)).toHaveLength(1);
   });
 
+  test('names the delete key as the keyboard prints it', () => {
+    const { cell } = mount({ labels: ITALIAN_SHEET_GRID_LABELS });
+    fireEvent.mouseDown(cell('A1'));
+    fireEvent.mouseUp(window);
+    fireEvent.contextMenu(cell('A1'));
+    const menu = screen.getByRole('menu');
+    expect(menu.querySelector('[data-action="clearContents"] kbd')?.textContent).toBe('Canc');
+    expect(menu.querySelector('[data-action="copy"] kbd')?.textContent).toBe('Ctrl+C');
+  });
+
   test('a grid that cannot be changed offers only Copy and Select all', () => {
     const { cell, tab } = mount({ editable: false });
     const menu = cellMenu(cell('A1'));

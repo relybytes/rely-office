@@ -39,6 +39,38 @@ export function isApplePlatform(): boolean {
   }
 }
 
+/** The modifiers as a Mac menu writes them, in the order it writes them. */
+const APPLE_MODIFIERS: [RegExp, string][] = [
+  [/^(alt|option)$/i, '⌥'],
+  [/^shift$/i, '⇧'],
+  [/^(ctrl|cmd|meta)$/i, '⌘'],
+];
+
+/**
+ * A shortcut hint as the platform writes it. Menus name shortcuts as `Ctrl+Shift+V`, which
+ * Windows and Linux show as it is; on a Mac, where Cmd is the command key, it reads `⇧⌘V`,
+ * the modifiers as symbols in the order macOS menus give them.
+ */
+export function shortcutHint(keys: string, apple = isApplePlatform()): string {
+  if (!apple) return keys;
+  // A shortcut on the `+` key itself ends in `++`.
+  const plusKey = keys.endsWith('++');
+  const parts = (plusKey ? keys.slice(0, -2) : keys).split('+').filter((part) => part !== '');
+  const key = plusKey ? '+' : parts.pop() ?? '';
+  const known = parts.every((part) => APPLE_MODIFIERS.some(([name]) => name.test(part)));
+  if (!known) return keys;
+  const symbols = APPLE_MODIFIERS.filter(([name]) => parts.some((part) => name.test(part))).map(([, symbol]) => symbol);
+  return `${symbols.join('')}${key}`;
+}
+
+/**
+ * The name of the key that deletes, for a menu's hint: `name` (`Canc` on an Italian keyboard,
+ * `Del` on an English one), or `⌫` on a Mac, whose key reads delete with that symbol.
+ */
+export function deleteKeyHint(name: string, apple = isApplePlatform()): string {
+  return apple ? '⌫' : name;
+}
+
 /**
  * Whether a key types one character: no Ctrl or Cmd command, and Alt only as AltGr, or as the
  * Option key a Mac types `@`, `#` or `€` with.

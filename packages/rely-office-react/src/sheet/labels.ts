@@ -261,7 +261,9 @@ export interface SheetGridLabels {
   pasteValuesOnly: string;
   pasteFormatsOnly: string;
   /** Why Paste is off: nothing copied here and no clipboard the page may read. */
-  pasteUnavailable: string;
+  pasteUnavailable: (keys: string) => string;
+  /** The name of the key that deletes, shown as the shortcut of a delete entry; a Mac shows `⌫`. */
+  deleteKey: string;
   /** Why Paste formats only is off: formats come only from cells copied in this workbook. */
   pasteFormatsUnavailable: string;
   selectAll: string;
@@ -541,6 +543,7 @@ export const ENGLISH_SHEET_GRID_LABELS: SheetGridLabels = {
   pasteValuesOnly: 'Paste values only',
   pasteFormatsOnly: 'Paste formats only',
   pasteUnavailable: ENGLISH_CONTEXT_MENU_LABELS.pasteUnavailable,
+  deleteKey: ENGLISH_CONTEXT_MENU_LABELS.deleteKey,
   pasteFormatsUnavailable: 'Copy cells of this workbook first',
   selectAll: ENGLISH_CONTEXT_MENU_LABELS.selectAll,
   clearContents: 'Clear contents',
@@ -822,6 +825,7 @@ export const ITALIAN_SHEET_GRID_LABELS: SheetGridLabels = {
   pasteValuesOnly: 'Incolla solo i valori',
   pasteFormatsOnly: 'Incolla solo il formato',
   pasteUnavailable: ITALIAN_CONTEXT_MENU_LABELS.pasteUnavailable,
+  deleteKey: ITALIAN_CONTEXT_MENU_LABELS.deleteKey,
   pasteFormatsUnavailable: 'Copia prima delle celle di questa cartella',
   selectAll: ITALIAN_CONTEXT_MENU_LABELS.selectAll,
   clearContents: 'Cancella i contenuti',

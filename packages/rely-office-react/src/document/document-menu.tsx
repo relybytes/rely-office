@@ -7,6 +7,7 @@
 import type { Editor } from '@tiptap/core';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { deleteKeyHint } from '../keyboard.js';
 import type { ContextMenuItem } from '../menu/context-menu.js';
 import { pasteMenuItem, readClipboard, writeClipboardText } from '../menu/clipboard.js';
 import type { DocumentEditorLabels } from './labels.js';
@@ -108,7 +109,7 @@ export function documentMenuItems(context: DocumentMenuContext): ContextMenuItem
       { id: 'cut', label: labels.cut, shortcut: 'Ctrl+X', run: () => cutSelection(editor) },
       copy,
       ...(onAltText ? [{ id: 'altText', label: labels.editAltText, run: onAltText }] : []),
-      { id: 'deleteImage', label: labels.deleteImage, shortcut: 'Del', destructive: true, separator: true, run: () => chain().deleteSelection().run() },
+      { id: 'deleteImage', label: labels.deleteImage, shortcut: deleteKeyHint(labels.deleteKey), destructive: true, separator: true, run: () => chain().deleteSelection().run() },
     ];
   }
 

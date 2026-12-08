@@ -16,6 +16,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
 } from 'react';
+import { shortcutHint } from '../keyboard.js';
 
 /** One entry of a context menu. */
 export interface ContextMenuItem {
@@ -24,7 +25,10 @@ export interface ContextMenuItem {
   label: string;
   /** What the entry does; an entry with a `submenu` opens it instead. */
   run?: () => void;
-  /** The shortcut that does the same, shown at the end of the entry (for example `Ctrl+C`). */
+  /**
+   * The shortcut that does the same, shown at the end of the entry, written as on Windows
+   * (`Ctrl+C`, `Ctrl+Shift+V`): a Mac shows it with its own symbols (`⌘C`, `⇧⌘V`).
+   */
   shortcut?: string;
   /** Shown and announced, but skipped by the arrow keys and not run. */
   disabled?: boolean;
@@ -300,7 +304,7 @@ function MenuPanel({
               </span>
               {item.shortcut ? (
                 <kbd className="rely-context-menu-shortcut" aria-hidden="true">
-                  {item.shortcut}
+                  {shortcutHint(item.shortcut)}
                 </kbd>
               ) : null}
               {item.submenu ? (

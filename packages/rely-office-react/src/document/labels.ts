@@ -133,7 +133,9 @@ export interface DocumentEditorLabels {
   paste: string;
   pastePlainText: string;
   /** Why Paste is off: the browser does not let the page read the clipboard. */
-  pasteUnavailable: string;
+  pasteUnavailable: (keys: string) => string;
+  /** The name of the key that deletes, shown as the shortcut of a delete entry; a Mac shows `⌫`. */
+  deleteKey: string;
   selectAll: string;
   insertLink: string;
   editLink: string;
@@ -269,6 +271,7 @@ export const ENGLISH_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   paste: ENGLISH_CONTEXT_MENU_LABELS.paste,
   pastePlainText: ENGLISH_CONTEXT_MENU_LABELS.pastePlainText,
   pasteUnavailable: ENGLISH_CONTEXT_MENU_LABELS.pasteUnavailable,
+  deleteKey: ENGLISH_CONTEXT_MENU_LABELS.deleteKey,
   selectAll: ENGLISH_CONTEXT_MENU_LABELS.selectAll,
   insertLink: 'Insert link',
   editLink: 'Edit link',
@@ -403,6 +406,7 @@ export const ITALIAN_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   paste: ITALIAN_CONTEXT_MENU_LABELS.paste,
   pastePlainText: ITALIAN_CONTEXT_MENU_LABELS.pastePlainText,
   pasteUnavailable: ITALIAN_CONTEXT_MENU_LABELS.pasteUnavailable,
+  deleteKey: ITALIAN_CONTEXT_MENU_LABELS.deleteKey,
   selectAll: ITALIAN_CONTEXT_MENU_LABELS.selectAll,
   insertLink: 'Inserisci collegamento',
   editLink: 'Modifica collegamento',

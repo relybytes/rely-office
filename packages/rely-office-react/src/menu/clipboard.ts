@@ -5,6 +5,7 @@
 // itself, which browsers allow only through the asynchronous Clipboard API (with a permission
 // prompt in Chrome, partly in Firefox and Safari). An editor's own last copy needs none of it.
 
+import { shortcutHint } from '../keyboard.js';
 import type { ContextMenuItem } from './context-menu.js';
 import type { ContextMenuLabels } from './labels.js';
 
@@ -96,7 +97,8 @@ export async function readClipboard(options: { html?: boolean } = {}): Promise<C
 
 /**
  * The Paste entry of a context menu: on when the editor holds a copy of its own (`internal`) or
- * the browser may read the clipboard; otherwise off, with a hint pointing to Ctrl+V.
+ * the browser may read the clipboard; otherwise off, with a hint pointing to Ctrl+V (Cmd+V on a
+ * Mac).
  */
 export function pasteMenuItem(
   labels: Pick<ContextMenuLabels, 'paste' | 'pasteUnavailable'>,
@@ -109,7 +111,7 @@ export function pasteMenuItem(
     shortcut: options.shortcut ?? 'Ctrl+V',
     separator: options.separator,
     disabled: !available,
-    hint: available ? undefined : labels.pasteUnavailable,
+    hint: available ? undefined : labels.pasteUnavailable(shortcutHint('Ctrl+V')),
     run: options.run,
   };
 }

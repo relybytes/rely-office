@@ -20,7 +20,7 @@ export interface TextEditorLabels {
   copy: string;
   paste: string;
   /** Why Paste is off: the browser does not let the page read the clipboard. */
-  pasteUnavailable: string;
+  pasteUnavailable: (keys: string) => string;
   selectAll: string;
 }
 

@@ -93,7 +93,9 @@ export interface SlideEditorLabels {
   editText: string;
   selectAll: string;
   /** Why Paste is off: nothing copied here and no clipboard the page may read. */
-  pasteUnavailable: string;
+  pasteUnavailable: (keys: string) => string;
+  /** The name of the key that deletes, shown as the shortcut of a delete entry; a Mac shows `⌫`. */
+  deleteKey: string;
 }
 
 export const ENGLISH_SLIDE_EDITOR_LABELS: SlideEditorLabels = {
@@ -195,6 +197,7 @@ export const ENGLISH_SLIDE_EDITOR_LABELS: SlideEditorLabels = {
   editText: 'Edit text',
   selectAll: ENGLISH_CONTEXT_MENU_LABELS.selectAll,
   pasteUnavailable: ENGLISH_CONTEXT_MENU_LABELS.pasteUnavailable,
+  deleteKey: ENGLISH_CONTEXT_MENU_LABELS.deleteKey,
 };
 
 export const ITALIAN_SLIDE_EDITOR_LABELS: SlideEditorLabels = {
@@ -295,4 +298,5 @@ export const ITALIAN_SLIDE_EDITOR_LABELS: SlideEditorLabels = {
   editText: 'Modifica il testo',
   selectAll: ITALIAN_CONTEXT_MENU_LABELS.selectAll,
   pasteUnavailable: ITALIAN_CONTEXT_MENU_LABELS.pasteUnavailable,
+  deleteKey: ITALIAN_CONTEXT_MENU_LABELS.deleteKey,
 };
