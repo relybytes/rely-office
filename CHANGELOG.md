@@ -55,6 +55,18 @@ below 1.0, a minor version may change the API.
 - Presentations: the toolbar Paste pastes the clipboard text as the menu Paste does; the shapes
   gallery closes on Escape and on a click elsewhere; Duplicate slide has an icon of its own; the
   Text colour, Fill and Outline tools look disabled when they are.
+- Spreadsheet: a pending cut is called off by any other change of the workbook, and a copy is
+  forgotten when its sheet moved, so a paste never moves or wipes the cells of another sheet or
+  of the row now at the cut's old place.
+- Spreadsheet: in a shared workbook, a sheet another client inserts, duplicates, moves or removes
+  before the open one no longer switches the grid (and the typing) to another sheet.
+- Spreadsheet: a read-only grid's autofilter menu no longer sorts or filters the workbook.
+- Spreadsheet: the arrows, Tab, Enter, Page Up and Page Down pass over hidden rows and columns.
+- Spreadsheet: deleting or hiding another sheet from its tab menu keeps the open sheet open.
+- Spreadsheet: choosing whole columns or rows (headers, Ctrl+Space, Shift+Space) or the whole
+  sheet again and again no longer grows the grid each time.
+- Spreadsheet: closing the autofilter menu gives the keyboard back to the grid.
+- Spreadsheet: a sheet name typed into its tab is kept when the field loses the focus.
 
 ## 0.19.0
 

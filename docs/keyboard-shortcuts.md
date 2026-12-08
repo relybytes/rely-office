@@ -89,7 +89,7 @@ tracked change; only what this person types is.
 | Keys | What they do |
 | --- | --- |
 | Ctrl+C | Copy the selection as tab-separated text. Inside the workbook a paste moves the formulas' relative references. The copied range is framed by a dashed line. |
-| Ctrl+X | Cut: the range is framed and nothing goes yet. The paste moves the cells (`moveRange`): values, formulas, look and comments, the source left empty, as one undo step; the formulas keep reading the cells they read, and those that read the moved cells follow them (see `editing.md`). A cut pastes once. |
+| Ctrl+X | Cut: the range is framed and nothing goes yet. The paste moves the cells (`moveRange`): values, formulas, look and comments, the source left empty, as one undo step; the formulas keep reading the cells they read, and those that read the moved cells follow them (see `editing.md`). A cut pastes once, and any other change of the workbook (an edit, an undo, another client's operation) calls it off, as in Excel. A copy is forgotten when its sheet moved or went. |
 | Ctrl+V | Paste at the active cell: the workbook's own copy or cut, else text from elsewhere as typed cells. |
 | Ctrl+C, Ctrl+X in the cell editor or the formula bar | The browser's copy and cut of the text chosen there. |
 | Ctrl+Z | Undo (this client's changes in a shared workbook). |
@@ -102,7 +102,7 @@ tracked change; only what this person types is.
 | Alt+Down | On a cell with a list validation, from the grid or the cell editor: open its choices. Arrows, Home, End and typing move through them, Enter or Space choose, Escape or Tab close. |
 | F2 | Edit the active cell. Typing a character (AltGr ones included) replaces it. |
 | Enter, Shift+Enter, Tab, Shift+Tab | Move down, up, right and left, as in Excel; in the editor they write the cell first. |
-| Arrows, Shift+Arrows | Move, extend. |
+| Arrows, Shift+Arrows | Move, extend. Hidden and filtered-out rows and columns are passed over, by the arrows, Tab, Enter, Page Up and Page Down alike. |
 | Ctrl+Arrows | Jump to the edge of the data: the end of the run of filled cells, or the next filled cell past a gap. With Shift, extend. |
 | Home, Ctrl+Home, Ctrl+End | First column of the row, A1, the last used cell. |
 | Page Up, Page Down | A screen up or down. |
