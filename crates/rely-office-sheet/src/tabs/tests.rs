@@ -44,6 +44,13 @@ fn reread(bytes: &[u8], file: &str) -> Workbook {
     read_spreadsheet(bytes, Some(file), &Limits::default(), Locale::English).unwrap()
 }
 
+fn part(bytes: &[u8], name: &str) -> String {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut text).unwrap();
+    text
+}
+
 #[test]
 fn duplicates_a_sheet_just_after_it() {
     let mut workbook = three();
@@ -184,6 +191,10 @@ fn an_xlsx_keeps_hidden_sheets_and_tab_colours() {
     workbook.set_sheet_hidden(0, true).unwrap();
     workbook.set_sheet_tab_color(2, Some("00AA55")).unwrap();
     let bytes = write_xlsx(&workbook).unwrap();
+    // Excel opens the first tab shown, not the hidden first one.
+    assert!(
+        part(&bytes, "xl/workbook.xml").contains(r#"<workbookView firstSheet="1" activeTab="1"/>"#)
+    );
     let read = reread(&bytes, "tabs.xlsx");
     assert!(read.sheets()[0].hidden);
     assert!(!read.sheets()[1].hidden);
@@ -214,4 +225,25 @@ fn a_removed_hidden_sheet_comes_back_hidden() {
     workbook.restore_sheet(1, &snapshot).unwrap();
     assert!(workbook.sheets()[1].hidden);
     assert_eq!(workbook.sheets()[1].tab_color.as_deref(), Some("FFC000"));
+}
+
+#[test]
+fn a_hidden_sheet_has_a_shown_copy() {
+    let mut workbook = three();
+    workbook.set_sheet_hidden(1, true).unwrap();
+    let copy = workbook.duplicate_sheet(1, "Copia").unwrap();
+    assert!(workbook.sheets()[1].hidden);
+    assert!(!workbook.sheets()[copy].hidden);
+}
+
+#[test]
+fn a_copy_has_no_code_name_of_its_own() {
+    let mut workbook = three();
+    workbook.sheets[0].code_name = Some("Foglio1".to_owned());
+    let copy = workbook.duplicate_sheet(0, "Copia").unwrap();
+    assert_eq!(workbook.sheets()[0].code_name.as_deref(), Some("Foglio1"));
+    assert_eq!(workbook.sheets()[copy].code_name, None);
+    let bytes = write_xlsx(&workbook).unwrap();
+    assert!(part(&bytes, "xl/worksheets/sheet1.xml").contains(r#"<sheetPr codeName="Foglio1"/>"#));
+    assert!(!part(&bytes, "xl/worksheets/sheet2.xml").contains("codeName"));
 }

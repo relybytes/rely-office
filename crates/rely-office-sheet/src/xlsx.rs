@@ -1070,7 +1070,6 @@ fn sheet_part(
     xml
 }
 
-/// The view of a sheet: its frozen rows and columns, when it has any.
 /// The `sheetPr` of a worksheet: the name its macros know it by and the colour of its tab.
 fn sheet_properties_xml(sheet: &Sheet) -> String {
     if sheet.code_name.is_none() && sheet.tab_color.is_none() {
@@ -1089,6 +1088,7 @@ fn sheet_properties_xml(sheet: &Sheet) -> String {
     xml
 }
 
+/// The view of a sheet: its frozen rows and columns, when it has any.
 fn sheet_views_xml(sheet: &Sheet) -> String {
     if sheet.frozen_rows == 0 && sheet.frozen_columns == 0 {
         return String::new();
