@@ -188,6 +188,6 @@ fn comments_merges_and_rules_inside_the_rectangle_move_with_it() {
     assert_eq!(moved.conditional_formats()[0].ranges, [range("A1:B1")]);
     assert_eq!(moved.validations()[0].ranges, [range("A1:B1")]);
     assert_eq!(moved.validations()[0].formulas, ["Foglio1!$A$9"]);
-    assert!(book.sheets()[0].validations().is_empty());
+    assert_eq!(book.sheets()[0].validations(), []);
     assert_eq!(book.sheets()[0].conditional_formats().len(), 1);
 }
