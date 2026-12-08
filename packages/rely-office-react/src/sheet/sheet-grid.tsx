@@ -626,10 +626,20 @@ const SheetGridView = forwardRef(function SheetGridView(
 
   const focusGrid = () => viewport.current?.focus();
 
+  /**
+   * Close the choices of a list for a reason other than a press: the focus goes back to the grid
+   * when it was in the list, as the list is about to go and the focus would fall to the page.
+   */
+  const dropListMenu = useCallback(() => {
+    const focused = typeof document === 'undefined' ? null : document.activeElement;
+    if (focused?.closest?.('.rely-sheet-validation-menu')) viewport.current?.focus();
+    setListMenu(null);
+  }, []);
+
   // The choices of a list belong to the cell they opened from: moving away, or to another sheet, closes them.
   useEffect(() => {
-    setListMenu(null);
-  }, [workbook.index, selection.anchor.row, selection.anchor.column]);
+    dropListMenu();
+  }, [dropListMenu, workbook.index, selection.anchor.row, selection.anchor.column]);
 
   const updateHints = (text: string, caret: number | null) => {
     const token = caret === null ? null : functionTokenAt(text, caret);
@@ -1358,7 +1368,8 @@ const SheetGridView = forwardRef(function SheetGridView(
       ...activeList.items.map((item) => ({ value: item, label: item })),
     ];
     const typedAt = typed === '' ? -1 : choices.findIndex((choice) => choice.value.toLowerCase().startsWith(typed));
-    const checkedAt = choices.findIndex((choice) => choice.value === current);
+    // The engine accepts the items whatever their case, so 'assente' checks 'Assente'.
+    const checkedAt = choices.findIndex((choice) => choice.value.toLowerCase() === current.toLowerCase());
     const box = viewport.current?.getBoundingClientRect();
     const area = activeArea;
     const x = columns.offset(area.left) - (area.left >= frozenColumns ? scroll.left : 0);
@@ -1394,7 +1405,18 @@ const SheetGridView = forwardRef(function SheetGridView(
       row < frozenRows ? (column < frozenColumns ? 'corner' : 'top') : column < frozenColumns ? 'left' : 'main';
     const selectionRectangle = rectangle(selected);
     const handleHere = editable && !editing && paneOf({ row: selected.bottom, column: selected.right }) === pane;
-    const arrowHere = activeList !== null && paneOf({ row: activeArea.top, column: activeArea.right }) === pane;
+    // The arrow sits just outside the cell's right edge, as in Excel, so it covers neither the
+    // cell's text, its editor nor its filter button. On the last column of a frozen pane, or of
+    // the sheet, there is no room outside: it goes inside, left of a filter button, and hides
+    // while the cell is typed into.
+    const arrowInside =
+      (frozenColumns > 0 && activeArea.right === frozenColumns - 1) || activeArea.right >= columnCount - 1;
+    const arrowOverFilter =
+      filter !== null && activeArea.top === filter.top && activeArea.right >= filter.left && activeArea.right <= filter.right;
+    const arrowHere =
+      activeList !== null &&
+      !(arrowInside && editing) &&
+      paneOf({ row: activeArea.top, column: activeArea.right }) === pane;
     return (
       <>
         {others.map((other) => (
@@ -1433,13 +1455,22 @@ const SheetGridView = forwardRef(function SheetGridView(
             aria-expanded={listMenu !== null}
             style={{
               top: rows.offset(activeArea.top) + 2,
-              left: columns.offset(activeArea.right + 1) - 18,
+              left: arrowInside
+                ? columns.offset(activeArea.right + 1) - 20 - (arrowOverFilter ? 20 : 0)
+                : columns.offset(activeArea.right + 1) + 1,
               height: Math.max(8, rows.offset(activeArea.bottom + 1) - rows.offset(activeArea.top) - 4),
             }}
             onMouseDown={(event) => {
               // Keeps the focus, and an edit under way, where it is until the click opens the list.
               event.preventDefault();
+              if (event.button === 0) event.stopPropagation();
+            }}
+            onContextMenu={(event) => {
+              // The arrow is part of the cell: a right click opens the cell's menu, not the browser's.
+              event.preventDefault();
               event.stopPropagation();
+              setListMenu(null);
+              openMenu('cell', { x: event.clientX, y: event.clientY });
             }}
             onClick={(event) => {
               event.stopPropagation();
@@ -2004,7 +2035,7 @@ const SheetGridView = forwardRef(function SheetGridView(
             onScroll={(event) => {
               setScroll({ top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft });
               setOpenFilter(null);
-              setListMenu(null);
+              dropListMenu();
             }}
             onKeyDown={onKeyDown}
             onCopy={copySelection}

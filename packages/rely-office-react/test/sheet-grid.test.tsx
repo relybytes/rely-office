@@ -760,6 +760,148 @@ describe('SheetGrid list validation', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  test('the arrow sits just outside the right edge of the cell, clear of its filter button', () => {
+    presence();
+    sheet.setAutoFilter(0, { top: 4, left: 0, bottom: 6, right: 0 });
+    const { cell } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    const box = cell('A5');
+    expect(box.querySelector('.rely-sheet-filter-button')).not.toBeNull();
+    const right = parseFloat(box.style.left) + parseFloat(box.style.width);
+    expect(parseFloat(arrow()!.style.left)).toBeGreaterThanOrEqual(right);
+  });
+
+  test('on the last column of a frozen pane the arrow goes inside, left of a filter button', () => {
+    presence();
+    sheet.setFrozen(0, 0, 1);
+    sheet.setAutoFilter(0, { top: 4, left: 0, bottom: 6, right: 0 });
+    mount();
+    const frozen = document.querySelector('.rely-sheet-pane-left [aria-label="A5"]') as HTMLElement;
+    fireEvent.mouseDown(frozen);
+    const right = parseFloat(frozen.style.left) + parseFloat(frozen.style.width);
+    // The filter button takes the last 19 pixels of the cell; the arrow is 18 wide.
+    expect(parseFloat(arrow()!.style.left) + 18).toBeLessThanOrEqual(right - 19);
+  });
+
+  test('a right click on the arrow opens the menu of the cell', () => {
+    presence();
+    const { cell } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    fireEvent.click(arrow()!);
+    const event = fireEvent.contextMenu(arrow()!, { clientX: 40, clientY: 90 });
+
+    expect(event).toBe(false);
+    expect(screen.getByRole('menu')).not.toBeNull();
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  test('a value in another case checks its item and opens the list on it', () => {
+    presence();
+    sheet.setInput(0, 4, 0, 'assente');
+    const { cell } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    fireEvent.click(arrow()!);
+
+    const checked = options().filter((option) => option.getAttribute('aria-selected') === 'true');
+    expect(checked.map(label)).toEqual(['Assente']);
+    expect(document.activeElement).toBe(checked[0]);
+  });
+
+  test('a space typed in the middle of a search is part of it, not a choice', () => {
+    sheet.setValidations(0, [
+      {
+        ranges: [{ firstRow: 0, firstColumn: 3, lastRow: 0, lastColumn: 3 }],
+        kind: 'list',
+        formulas: ['"Non noto,Non presente,Presente"'],
+        allowBlank: true,
+        dropdown: true,
+        errorStyle: 'stop',
+        showError: true,
+      },
+    ]);
+    const { cell, grid } = mount();
+    fireEvent.mouseDown(cell('D1'));
+    fireEvent.keyDown(grid, { key: 'ArrowDown', altKey: true });
+    const listbox = screen.getByRole('listbox');
+    for (const key of ['n', 'o', 'n', ' ', 'p']) fireEvent.keyDown(listbox, { key });
+
+    expect(screen.getByRole('listbox')).toBe(listbox);
+    expect(sheet.input(0, 0, 3)).toBe('');
+    expect(label(document.activeElement as HTMLElement)).toBe('Non presente');
+    fireEvent.keyDown(listbox, { key: 'Enter' });
+    expect(sheet.input(0, 0, 3)).toBe('Non presente');
+  });
+
+  test('the pointer moves the focus, so Enter chooses the row under it', () => {
+    presence();
+    const { cell } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    fireEvent.click(arrow()!);
+    const ferie = screen.getByRole('option', { name: 'Ferie' });
+    fireEvent.mouseMove(ferie);
+
+    expect(document.activeElement).toBe(ferie);
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Enter' });
+    expect(sheet.input(0, 4, 0)).toBe('Ferie');
+  });
+
+  test('a scroll of the grid closes the list and gives the focus back to the grid', () => {
+    presence();
+    const { cell, grid } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    fireEvent.click(arrow()!);
+    expect(grid.contains(document.activeElement)).toBe(false);
+    fireEvent.scroll(grid);
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(grid);
+  });
+
+  test('a scroll of the page or a resize closes the list, a scroll inside it does not', () => {
+    presence();
+    const { cell, grid } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    fireEvent.click(arrow()!);
+    fireEvent.scroll(screen.getByRole('listbox'));
+    expect(screen.queryByRole('listbox')).not.toBeNull();
+    fireEvent.scroll(document);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(grid);
+
+    fireEvent.click(arrow()!);
+    fireEvent(window, new Event('resize'));
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  describe('placement', () => {
+    const size = { width: window.innerWidth, height: window.innerHeight };
+    afterEach(() => {
+      vi.restoreAllMocks();
+      Object.assign(window, { innerWidth: size.width, innerHeight: size.height });
+    });
+
+    test('with no room under the cell the list opens above it, kept inside the window', () => {
+      presence();
+      Object.assign(window, { innerWidth: 200, innerHeight: 400 });
+      const original = HTMLElement.prototype.getBoundingClientRect;
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('rely-sheet-validation-menu')) return DOMRect.fromRect({ width: 150, height: 100 });
+        if (this.classList.contains('rely-sheet-viewport')) return DOMRect.fromRect({ x: 100, y: 200, width: 100, height: 200 });
+        return original.call(this);
+      });
+      const { cell } = mount();
+      fireEvent.mouseDown(cell('A5'));
+      fireEvent.click(arrow()!);
+
+      const box = cell('A5');
+      const top = 200 + parseFloat(box.style.top);
+      const menu = screen.getByRole('listbox');
+      expect(parseFloat(menu.style.top)).toBe(top - 100);
+      // Clamped from x = 100 to the window's width less the menu's and a 4 pixel margin.
+      expect(parseFloat(menu.style.left)).toBe(200 - 150 - 4);
+    });
+  });
+
   test('in a frozen pane the arrow is drawn in that pane', () => {
     presence();
     sheet.setFrozen(0, 0, 1);

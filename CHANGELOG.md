@@ -8,12 +8,19 @@ below 1.0, a minor version may change the API.
 ### Fixed
 
 - Spreadsheet: a cell with a list validation opens its choices again. The active cell of an
-  editable grid shows an arrow at its right edge (in frozen panes too); a click on it, or Alt+Down,
+  editable grid shows an arrow by its right edge (in frozen panes too); a click on it, or Alt+Down,
   opens every item of the list whatever the cell holds, the current one checked, moved through
   with the arrow keys, Home, End and typing, chosen with Enter or a click (one undo step, through
   the same path as typing), closed with Escape. A rule allowing blanks adds an "(Empty)" choice.
   The cell editor no longer uses a browser `datalist`, which filtered the items by the text in
   the cell and so offered nothing else on a filled cell. A read-only grid shows no arrow.
+- Spreadsheet list choices: the arrow sits just outside the cell's right edge, so it no longer
+  covers right-aligned values, the cell editor or an autofilter button, and has a 24 pixel hit
+  area; a right click on it opens the cell's menu. The current value is checked whatever its
+  case. A scroll of the grid or the page, or a resize, closes the list and gives the focus back to
+  the grid; the wheel at the end of the list no longer scrolls the page. The pointer moves the
+  focus, so one row only is marked, with a stronger indicator; a space typed while searching is
+  part of the search.
 - New labels: `validationChoices`, `validationClear`.
 
 ## 0.18.0
