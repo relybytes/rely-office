@@ -714,6 +714,7 @@ describe('a shared workbook', () => {
     a.grid.setInputs(0, [
       [0, 0, '1'],
       [1, 0, '=A1*2'],
+      [0, 5, '=A1+A2'],
     ]);
     await network.flush();
     a.grid.moveRange(0, { top: 0, left: 0, bottom: 1, right: 0 }, 0, 4, 2);
@@ -721,15 +722,19 @@ describe('a shared workbook', () => {
     b.grid.insertRows(0, 0, 1);
     await network.flush();
     expect(contents(a.sheet)).toEqual(contents(b.sheet));
+    // The formulas that read the moved cells follow them, inside the range and outside it.
     expect(contents(a.sheet)).toEqual([
+      [1, 5, '=C6+C7'],
       [5, 2, '1'],
-      [6, 2, '=A2*2'],
+      [6, 2, '=C6*2'],
     ]);
     expect(a.grid.undo()).toBe(true);
     await network.flush();
     expect(contents(a.sheet)).toEqual(contents(b.sheet));
+    // The undo moves them back, and the formulas follow them back.
     expect(contents(a.sheet)).toEqual([
       [1, 0, '1'],
+      [1, 5, '=A2+A3'],
       [2, 0, '=A2*2'],
     ]);
     expect(transformSheetOperation(

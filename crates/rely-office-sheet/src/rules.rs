@@ -29,30 +29,37 @@ const MAX_LIST_ITEMS: usize = 10_000;
 fn rule_formulas(sheet: &mut Sheet) -> Vec<&mut String> {
     let mut found = Vec::new();
     for format in &mut sheet.conditional_formats {
-        for rule in &mut format.rules {
-            match &mut rule.condition {
-                Condition::CellIs { formulas, .. } => found.extend(formulas.iter_mut()),
-                Condition::Expression { formula } => found.push(formula),
-                Condition::ColorScale { points } => {
-                    found.extend(
-                        points
-                            .iter_mut()
-                            .filter_map(|point| scale_formula(&mut point.value)),
-                    );
-                }
-                Condition::DataBar { min, max, .. } => {
-                    found.extend(scale_formula(min));
-                    found.extend(scale_formula(max));
-                }
-                Condition::IconSet { thresholds, .. } => {
-                    found.extend(thresholds.iter_mut().filter_map(scale_formula));
-                }
-                _ => {}
-            }
-        }
+        found.extend(format_formulas(format));
     }
     for validation in &mut sheet.validations {
         found.extend(validation.formulas.iter_mut());
+    }
+    found
+}
+
+/// Every formula of a conditional format, as text.
+pub(crate) fn format_formulas(format: &mut ConditionalFormat) -> Vec<&mut String> {
+    let mut found = Vec::new();
+    for rule in &mut format.rules {
+        match &mut rule.condition {
+            Condition::CellIs { formulas, .. } => found.extend(formulas.iter_mut()),
+            Condition::Expression { formula } => found.push(formula),
+            Condition::ColorScale { points } => {
+                found.extend(
+                    points
+                        .iter_mut()
+                        .filter_map(|point| scale_formula(&mut point.value)),
+                );
+            }
+            Condition::DataBar { min, max, .. } => {
+                found.extend(scale_formula(min));
+                found.extend(scale_formula(max));
+            }
+            Condition::IconSet { thresholds, .. } => {
+                found.extend(thresholds.iter_mut().filter_map(scale_formula));
+            }
+            _ => {}
+        }
     }
     found
 }
@@ -68,11 +75,16 @@ fn scale_formula(value: &mut ScaleValue) -> Option<&mut String> {
 /// text as the file had it, and one that does not parse is kept as it is.
 pub(crate) fn rewrite_rule_formulas(sheet: &mut Sheet, rewrite: &mut dyn FnMut(&Expr) -> Expr) {
     for formula in rule_formulas(sheet) {
-        if let Ok(expression) = parse_formula(formula) {
-            let rewritten = rewrite(&expression);
-            if rewritten != expression {
-                *formula = print_formula(&rewritten);
-            }
+        rewrite_rule_formula(formula, rewrite);
+    }
+}
+
+/// Rewrite one formula of a rule, as [`rewrite_rule_formulas`] does.
+pub(crate) fn rewrite_rule_formula(formula: &mut String, rewrite: &mut dyn FnMut(&Expr) -> Expr) {
+    if let Ok(expression) = parse_formula(formula) {
+        let rewritten = rewrite(&expression);
+        if rewritten != expression {
+            *formula = print_formula(&rewritten);
         }
     }
 }

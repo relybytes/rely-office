@@ -487,12 +487,19 @@ export class SheetCollaboration {
         });
       }
       case 'moveRange': {
-        // Both ends as they were: the target the move fills and the source it empties.
+        // The cells moved back, so the formulas that followed them follow them back, then both
+        // ends as they were: the target the move fills and the source it empties.
         const source = args[1] as CellWindow;
+        const targetSheet = args[2] as number;
         const row = args[3] as number;
         const column = args[4] as number;
         const target = { top: row, left: column, bottom: row + source.bottom - source.top, right: column + source.right - source.left };
-        return [...restore(args[2] as number, target), ...restore(sheet, source)];
+        if (targetSheet === sheet && row === source.top && column === source.left) return [];
+        return [
+          { method: 'moveRange', args: [targetSheet, target, sheet, source.top, source.left], locale },
+          ...restore(targetSheet, target),
+          ...restore(sheet, source),
+        ];
       }
       case 'insertRows':
         return [{ method: 'deleteRows', args: [sheet, args[1], args[2] ?? 1], locale }];
