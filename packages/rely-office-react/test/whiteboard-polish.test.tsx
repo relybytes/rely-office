@@ -349,7 +349,7 @@ describe('the context menu (P2.3)', () => {
     fireEvent.click(menuItem(L.copy));
     rightClick(svg, [300, 700]);
     expect(ref.current!.selection()).toEqual([]);
-    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('data-action'))).toEqual(['paste', 'note', 'selectAll', 'fit']);
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('data-action'))).toEqual(['paste', 'note', 'insert', 'selectAll', 'fit']);
     fireEvent.click(menuItem(L.pasteHere));
     const pasted = objectsOf(ref).slice(2) as BoardNote[];
     expect(pasted.map((object) => [object.x, object.y])).toEqual([[300, 700], [700, 700]]);
@@ -406,6 +406,29 @@ describe('the context menu (P2.3)', () => {
     expect(ref.current!.selection()).toEqual(['a']);
     fireEvent.pointerUp(svg, { ...screenAt([100, 100]), pointerId: 7 });
     expect(find<BoardNote>(ref, 'a')).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it('inserts a shape, a text or a frame where the canvas menu opened', () => {
+    const { ref, svg } = open({ formatVersion: '1.0', objects: [] });
+    rightClick(svg, [300, 300]);
+    fireEvent.click(menuItem(L.insertHere));
+    const insert = screen.getByRole('menu', { name: L.insertHere });
+    expect(within(insert).getAllByRole('menuitem').map((item) => item.getAttribute('data-action'))).toEqual(['insertShape', 'insertText', 'insertFrame']);
+    fireEvent.click(within(insert).getByRole('menuitem', { name: L.tools.shape }));
+    expect(objectsOf(ref).at(-1)).toMatchObject({ type: 'shape', x: 220, y: 250 });
+    rightClick(svg, [1500, 300]);
+    fireEvent.click(menuItem(L.insertHere));
+    fireEvent.click(within(screen.getByRole('menu', { name: L.insertHere })).getByRole('menuitem', { name: L.tools.frame }));
+    expect(objectsOf(ref).at(-1)).toMatchObject({ type: 'frame', x: 1200, y: 100 });
+  });
+
+  it('a board that cannot be changed offers Copy, Select all and Fit', () => {
+    const { svg } = open(PAIR, { viewMode: 'view' });
+    rightClick(svg, [100, 100]);
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('data-action'))).toEqual(['copy']);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    rightClick(svg, [300, 700]);
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.getAttribute('data-action'))).toEqual(['selectAll', 'fit']);
   });
 
   it('opens nothing on the right click that drops a connector being drawn', () => {
