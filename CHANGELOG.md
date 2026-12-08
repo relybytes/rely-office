@@ -96,6 +96,14 @@ below 1.0, a minor version may change the API.
   and the browser cannot read the clipboard. The menu items' class names are now
   `rely-context-menu-*`; the menus keep `rely-sheet-context-menu` and `rely-board-menu` as extra
   classes.
+- React: the toolbars and panel buttons of the document, spreadsheet, presentation and
+  whiteboard editors draw bundled SVG line icons (24 unit grid, `currentColor`, `aria-hidden`)
+  instead of text symbols such as `↶`, `A↓`, `⊞`, `▾` and `×`, which took their size and weight
+  from the system's fonts and looked squashed and uneven; Bold, Italic, Underline and
+  Strikethrough are drawn too. Toolbar buttons are squares of the new custom property
+  `--rely-tool-size` (28 pixels, 32 under a finger) with the icon centred at 16 pixels; buttons
+  with words grow to fit them. Names, tooltips and `aria-pressed` are unchanged. The menus' check
+  marks and submenu arrows use the same icons.
 
 ### Fixed
 
