@@ -19,6 +19,8 @@ import {
 import { mediaDataUrl, sniffImageType } from '../document/media.js';
 import type { Frame, Presentation, Slide, SlideRun, SlideShape, SlideTable, TextBody } from '../model.js';
 import { PoweredBy } from '../powered-by.js';
+import { isCommand, isTypingTarget, keepBrowserKeys } from '../keyboard.js';
+import { writeClipboardText } from '../menu/clipboard.js';
 import { writeOdp, writePptx } from '../runtime/documents.js';
 import { bodyFromEditedElement } from './edited-text.js';
 import { ENGLISH_SLIDE_EDITOR_LABELS, type SlideEditorLabels } from './labels.js';
@@ -142,6 +144,11 @@ export interface SlideEditorProps {
   /** False hides the "Powered by RelyBytes S.r.l." line, which needs RelyBytes S.r.l.'s written permission. */
   poweredBy?: boolean;
   className?: string;
+  /**
+   * Called on Ctrl+S (Cmd+S on a Mac) anywhere in the editor, the slide show included, for the
+   * host to save. The browser's "Save page as" never opens from the editor, with or without it.
+   */
+  onSaveShortcut?: () => void;
 }
 
 async function readFile(file: File): Promise<Uint8Array | null> {
@@ -175,7 +182,17 @@ function PresetIcon({ preset }: Readonly<{ preset: ShapePreset }>): ReactElement
  * layout shows locked, as PowerPoint shows it.
  */
 export const SlideEditor = forwardRef(function SlideEditor(
-  { presentation: initial, onChange, editable = true, labels, onImageFile = readFile, collaboration, poweredBy = true, className }: SlideEditorProps,
+  {
+    presentation: initial,
+    onChange,
+    editable = true,
+    labels,
+    onImageFile = readFile,
+    collaboration,
+    poweredBy = true,
+    className,
+    onSaveShortcut,
+  }: SlideEditorProps,
   ref: Ref<SlideEditorHandle>,
 ): ReactElement {
   const words = useMemo(() => ({ ...ENGLISH_SLIDE_EDITOR_LABELS, ...labels }), [labels]);
@@ -192,6 +209,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
   const [effectsOpen, setEffectsOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
+  const slideList = useRef<HTMLOListElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -451,6 +469,58 @@ export const SlideEditor = forwardRef(function SlideEditor(
     updateSlide((current) => ({ ...current, shapes: [...(current.shapes ?? []), created] }));
     select([shapes.length]);
     setShapesOpen(false);
+    // The keys (Delete, arrows, Ctrl+C) go to the new shape at once.
+    stage.current?.focus();
+  };
+
+  /** Put the focus on the thumbnail of slide `index`, once it is drawn. */
+  const focusThumbnail = (index: number) => {
+    setTimeout(() => {
+      const thumbnails = slideList.current?.querySelectorAll<HTMLButtonElement>('.rely-slide-thumbnail');
+      thumbnails?.[Math.min(index, thumbnails.length - 1)]?.focus();
+    }, 0);
+  };
+
+  /**
+   * The keys of the slide list: the arrows, Home and End go through the slides, Delete removes
+   * the current one, Ctrl+D duplicates it, Enter and Escape go to the slide's canvas.
+   */
+  const onListKeyDown = (event: KeyboardEvent<HTMLOListElement>) => {
+    if (showing !== null) return;
+    const command = isCommand(event);
+    const moves: Record<string, number> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
+    if (!command && event.key in moves) {
+      goToSlide(slideIndex + moves[event.key]!);
+      focusThumbnail(slideIndex + moves[event.key]!);
+    } else if (!command && (event.key === 'Home' || event.key === 'End')) {
+      const target = event.key === 'Home' ? 0 : presentation.slides.length - 1;
+      goToSlide(target);
+      focusThumbnail(target);
+    } else if (!command && (event.key === 'Delete' || event.key === 'Backspace') && editable && presentation.slides.length > 1) {
+      update((current) => ({ ...current, slides: current.slides.filter((_, index) => index !== slideIndex) }));
+      setActive(Math.max(0, slideIndex - 1));
+      select([]);
+      focusThumbnail(Math.max(0, slideIndex - 1));
+    } else if (command && event.key.toLowerCase() === 'd' && editable && slide) {
+      update((current) => ({ ...current, slides: [...current.slides.slice(0, slideIndex + 1), duplicatedSlide(slide), ...current.slides.slice(slideIndex + 1)] }));
+      setActive(slideIndex + 1);
+      select([]);
+      focusThumbnail(slideIndex + 1);
+    } else if (!command && (event.key === 'Enter' || event.key === 'Escape')) {
+      stage.current?.focus();
+    } else {
+      return;
+    }
+    event.preventDefault();
+  };
+
+  /** Go to another slide, from the keyboard. */
+  const goToSlide = (index: number) => {
+    const target = Math.max(0, Math.min(presentation.slides.length - 1, index));
+    if (target === slideIndex) return false;
+    setActive(target);
+    select([]);
+    return true;
   };
 
   const centred = (widthShare: number, heightShare: number): Frame => {
@@ -529,7 +599,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
   };
 
   const pasteFromEvent = (event: ReactClipboardEvent<HTMLDivElement>) => {
-    if (!editable || !slide || editingText !== null) return;
+    if (!editable || !slide || editingText !== null || showing !== null) return;
     const file = [...(event.clipboardData.files ?? [])].find((each) => each.type.startsWith('image/'));
     if (file) {
       event.preventDefault();
@@ -570,10 +640,27 @@ export const SlideEditor = forwardRef(function SlideEditor(
   };
 
   const onStageKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!editable || editingText !== null) return;
-    const command = event.ctrlKey || event.metaKey;
+    if (showing !== null) return;
+    if (editingText !== null) {
+      // Escape leaves the text or the table cell being written, keeping what was typed.
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      const typing = globalThis.document?.activeElement;
+      if (typing instanceof HTMLElement && typing.isContentEditable) typing.blur();
+      setEditingText(null);
+      stage.current?.focus();
+      return;
+    }
+    const command = isCommand(event);
     const key = event.key.toLowerCase();
-    if (command && key === 'a') {
+    if (!editable) {
+      // Nothing can be chosen: Ctrl+A must not choose the text of the whole page either.
+      if (command && key === 'a') event.preventDefault();
+      return;
+    }
+    if (!command && selected.length === 0 && (event.key === 'PageDown' || event.key === 'PageUp')) {
+      goToSlide(slideIndex + (event.key === 'PageDown' ? 1 : -1));
+    } else if (command && key === 'a') {
       select(shapes.map((_, index) => index).filter((index) => !shapes[index].inherited));
     } else if (command && key === 'd') {
       duplicateSelection();
@@ -623,16 +710,19 @@ export const SlideEditor = forwardRef(function SlideEditor(
     <div
       className={['rely-slide-editor', className].filter(Boolean).join(' ')}
       onKeyDown={(event) => {
-        // Text being written and the notes keep the browser's own undo.
-        const target = event.target as HTMLElement;
-        if (editingText !== null || target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'INPUT') return;
+        // Save, bookmark and reload never reach the browser, from anywhere in the editor.
+        if (keepBrowserKeys(event, onSaveShortcut)) return;
+        // The slide show has its own keys, and a show must never change the presentation.
+        if (showing !== null) return;
+        // Text being written, the notes and the fields keep the browser's own undo.
+        if (editingText !== null || isTypingTarget(event.target)) return;
         if (event.key === 'F5') {
           event.preventDefault();
           setShowing(event.shiftKey ? slideIndex : 0);
           return;
         }
         const key = event.key.toLowerCase();
-        if (!(event.ctrlKey || event.metaKey)) return;
+        if (!isCommand(event)) return;
         if (key === 'z' && !event.shiftKey) travel('undo');
         else if (key === 'y' || (key === 'z' && event.shiftKey)) travel('redo');
         else return;
@@ -723,9 +813,16 @@ export const SlideEditor = forwardRef(function SlideEditor(
             />
           </div>
           <div className="rely-tool-group">
-            {tool(words.copy, () => void copySelection(), '⧉', { disabled: selected.length === 0 })}
+            {tool(words.copy, () => {
+              // The system clipboard gets the copy too, so Ctrl+V pastes these shapes, not an older text.
+              const text = copySelection();
+              if (text !== null) writeClipboardText(text);
+            }, '⧉', { disabled: selected.length === 0 })}
             {tool(words.cut, () => {
-              if (copySelection() !== null) deleteSelection();
+              const text = copySelection();
+              if (text === null) return;
+              writeClipboardText(text);
+              deleteSelection();
             }, '✂', { disabled: selected.length === 0 })}
             {tool(words.paste, () => copiedShapes && pasteShapes(copiedShapes.copied), '⎀', { disabled: !slide })}
             {tool(words.duplicate, duplicateSelection, '⿻', { disabled: selected.length === 0 })}
@@ -847,7 +944,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
       ) : null}
 
       <div className="rely-slide-workspace">
-        <ol className="rely-slide-list" aria-label={words.slides}>
+        <ol ref={slideList} className="rely-slide-list" aria-label={words.slides} onKeyDown={onListKeyDown}>
           {presentation.slides.map((each, index) => (
             <li key={index}>
               <button
@@ -881,7 +978,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
               event.preventDefault();
             }}
             onCut={(event) => {
-              if (editingText !== null || !editable) return;
+              if (editingText !== null || !editable || showing !== null) return;
               const text = copySelection();
               if (text === null) return;
               event.clipboardData.setData('text/plain', text);
