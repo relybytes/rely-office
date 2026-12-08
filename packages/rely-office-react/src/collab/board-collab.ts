@@ -3,6 +3,7 @@
 
 import * as Y from 'yjs';
 import type { BoardJson, BoardMediaFile, BoardObject, BoardVoteSession } from '../model.js';
+import { steppedOrder } from '../board/board-arrange.js';
 
 /**
  * The names of the shared types a board lives in, so a server that checks what a room holds
@@ -241,16 +242,33 @@ export class SharedBoard {
     });
   }
 
-  /** Bring objects to the front or send them to the back, keeping their order among themselves. */
-  reorder(ids: readonly string[], to: 'front' | 'back'): void {
+  /**
+   * Bring objects to the front or send them to the back, or one place forward or backward past
+   * the next object that does not move, keeping their order among themselves. One change.
+   */
+  reorder(ids: readonly string[], to: 'front' | 'back' | 'forward' | 'backward'): void {
     const moved = new Set(ids);
     this.transact(() => {
-      const kept = this.order.toArray().filter((id) => moved.has(id));
+      const order = this.order.toArray();
+      if (to === 'front' || to === 'back') {
+        const kept = order.filter((id) => moved.has(id));
+        for (let index = this.order.length - 1; index >= 0; index -= 1) {
+          if (moved.has(this.order.get(index))) this.order.delete(index, 1);
+        }
+        if (to === 'front') this.order.push(kept);
+        else this.order.insert(0, kept);
+        return;
+      }
+      const next = steppedOrder(order, moved, to);
+      if (next.every((id, index) => id === order[index])) return;
+      // Out with the moved ones, then each back in at its new place, from the first: the objects
+      // that stay keep their places in the shared array, so a peer's concurrent change merges.
       for (let index = this.order.length - 1; index >= 0; index -= 1) {
         if (moved.has(this.order.get(index))) this.order.delete(index, 1);
       }
-      if (to === 'front') this.order.push(kept);
-      else this.order.insert(0, kept);
+      next.forEach((id, index) => {
+        if (moved.has(id)) this.order.insert(index, [id]);
+      });
     });
   }
 
