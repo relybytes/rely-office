@@ -104,6 +104,10 @@ below 1.0, a minor version may change the API.
   `--rely-tool-size` (28 pixels, 32 under a finger) with the icon centred at 16 pixels; buttons
   with words grow to fit them. Names, tooltips and `aria-pressed` are unchanged. The menus' check
   marks and submenu arrows use the same icons.
+- React: the find bar's previous and next buttons, the slide effects panel's move and remove
+  buttons, the remove button of a sheet comment reply and the border menu's placement buttons
+  are squares like the other icon buttons, and the document's line spacing select shows "Line
+  spacing" instead of the `↕` symbol while no spacing is set.
 
 ### Fixed
 

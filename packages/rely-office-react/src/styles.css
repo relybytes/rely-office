@@ -72,8 +72,10 @@
 }
 
 /* A button with one 16 pixel icon is a square: the side padding leaves exactly the icon and
- * the border, so nothing is squeezed; a button with words grows to fit them. */
-.rely-tool {
+ * the border, so nothing is squeezed; a button with words grows to fit them. The second
+ * selector keeps the square padding inside panels, whose own button rule is more specific. */
+.rely-tool,
+.rely-toolbar-panel .rely-tool {
   display: inline-flex;
   flex-shrink: 0;
   gap: 4px;
@@ -1497,7 +1499,7 @@
 
 .rely-sheet-border-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, var(--rely-tool-size));
   gap: 2px;
 }
 
@@ -1615,6 +1617,13 @@
 
 .rely-sheet-rules .rely-sheet-comment-replies li button {
   grid-row: 1;
+}
+
+/* The remove button of a reply holds one icon: a square as high as the panel's buttons. */
+.rely-sheet-panel .rely-sheet-comment-replies button {
+  flex-shrink: 0;
+  width: 28px;
+  padding: 0;
 }
 
 .rely-sheet-comment-resolved {
@@ -2407,6 +2416,13 @@
   display: flex;
   gap: 4px;
   justify-content: flex-end;
+}
+
+/* Move earlier, move later and remove hold one icon each: squares as high as the panel's buttons. */
+.rely-slide-panel .rely-slide-animation-actions button {
+  flex-shrink: 0;
+  width: 26px;
+  padding: 0;
 }
 
 .rely-slide-panel-add {

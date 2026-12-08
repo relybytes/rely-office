@@ -37,8 +37,15 @@ name; `ICON_NAMES` lists them all.
 - `.rely-icon` is 16 by 16 pixels with `flex-shrink: 0`. Smaller places set their own size: 12
   pixels in the filter and list arrows of a cell, 10 in the markers of hidden rows and columns, 14
   in the menus' check marks and submenu arrows.
+- The square padding also applies to a `.rely-tool` inside a panel (`.rely-toolbar-panel`, such as
+  the find bar), whose own button rule would otherwise widen it.
+- The small icon buttons of side panels are squares as high as the panel's buttons: the slide
+  effects panel's move earlier, move later and remove (26 pixels) and the remove button of a sheet
+  comment reply (28 pixels). The border menu's placement buttons sit in columns of
+  `--rely-tool-size`, so they do not stretch across the menu.
 - Selects (`.rely-tool-select`) keep their own width; groups (`.rely-tool-group`) are 2 pixels
-  apart inside and 10 pixels apart from each other.
+  apart inside and 10 pixels apart from each other. A select shows words, never a symbol, even
+  when nothing is chosen: the empty line spacing option reads "Line spacing" ("Interlinea").
 
 ## Colours and themes
 
@@ -51,7 +58,7 @@ for a dark theme gets light icons with nothing more to do.
 Every toolbar button keeps its `aria-label` and `title` (the same words, in English and Italian
 through the labels), and a toggle its `aria-pressed`. `test/toolbar-icons.test.tsx` renders each
 editor and fails when a toolbar button has no accessible name or shows a bare symbol instead of an
-icon (or a lone letter where an icon belongs).
+icon (or a lone letter where an icon belongs), or when a select shows a symbol as its face.
 
 ## Trying it locally
 
