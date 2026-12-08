@@ -32,11 +32,15 @@ export interface WhiteboardEditorLabels {
   zoomOut: string;
   zoom: string;
   fitView: string;
+  /** The zoom menu's entry that fits the selection in the view (Shift+2). */
+  zoomToSelection: string;
   background: string;
   backgrounds: { dots: string; squares: string; plain: string };
   color: string;
   fill: string;
   stroke: string;
+  /** The menu of a line's style: solid, dashed or dotted. */
+  strokeStyle: string;
   strokeStyles: { solid: string; dashed: string; dotted: string };
   strokeWidth: string;
   fontSize: string;
@@ -51,6 +55,10 @@ export interface WhiteboardEditorLabels {
   routes: { straight: string; elbow: string; curved: string };
   startArrow: string;
   endArrow: string;
+  /** Swaps a connector's ends, so its arrow points the other way. */
+  reverse: string;
+  /** The hint under the toolbar while the connector tool is on, with the route of the next connector. */
+  connectorHint: (route: string) => string;
   label: string;
   title: string;
   altText: string;
@@ -112,7 +120,7 @@ const SHORTCUTS_IT: [string, string][] = [
   ['N', 'Nota'],
   ['S', 'Forma'],
   ['T', 'Testo'],
-  ['C', 'Connettore'],
+  ['C', 'Connettore (di nuovo: cambia il percorso)'],
   ['P', 'Penna'],
   ['E', 'Gomma'],
   ['I', 'Immagine'],
@@ -120,7 +128,7 @@ const SHORTCUTS_IT: [string, string][] = [
   ['L', 'Collega i due oggetti selezionati'],
   ['Tab / Maiusc+Tab', 'Oggetto successivo o precedente, in ordine di lettura'],
   ['Invio', 'Modifica il testo'],
-  ['Esc', 'Esci dalla modifica o dalla selezione'],
+  ['Esc', 'Esci dalla modifica, dalla selezione o dallo strumento; annulla la freccia in corso'],
   ['Frecce', 'Sposta di 1 (con Maiusc di 10)'],
   ['Canc', 'Elimina'],
   ['Ctrl+D', 'Duplica'],
@@ -130,6 +138,7 @@ const SHORTCUTS_IT: [string, string][] = [
   ['Ctrl+A', 'Seleziona tutto'],
   ['+ / -', 'Ingrandisci, riduci'],
   ['Maiusc+1', 'Adatta alla vista'],
+  ['Maiusc+2', 'Zoom sulla selezione'],
   ['Spazio + trascina', 'Sposta la vista'],
   ['?', 'Scorciatoie da tastiera'],
 ];
@@ -140,7 +149,7 @@ const SHORTCUTS_EN: [string, string][] = [
   ['N', 'Note'],
   ['S', 'Shape'],
   ['T', 'Text'],
-  ['C', 'Connector'],
+  ['C', 'Connector (again: change the route)'],
   ['P', 'Pen'],
   ['E', 'Eraser'],
   ['I', 'Image'],
@@ -148,7 +157,7 @@ const SHORTCUTS_EN: [string, string][] = [
   ['L', 'Connect the two selected objects'],
   ['Tab / Shift+Tab', 'Next or previous object, in reading order'],
   ['Enter', 'Edit the text'],
-  ['Esc', 'Leave editing or the selection'],
+  ['Esc', 'Leave editing, the selection or the tool; drop the connector being drawn'],
   ['Arrows', 'Move by 1 (10 with Shift)'],
   ['Delete', 'Delete'],
   ['Ctrl+D', 'Duplicate'],
@@ -158,6 +167,7 @@ const SHORTCUTS_EN: [string, string][] = [
   ['Ctrl+A', 'Select all'],
   ['+ / -', 'Zoom in, zoom out'],
   ['Shift+1', 'Fit to view'],
+  ['Shift+2', 'Zoom to selection'],
   ['Space + drag', 'Move the view'],
   ['?', 'Keyboard shortcuts'],
 ];
@@ -201,11 +211,13 @@ export const ITALIAN_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   zoomOut: 'Riduci',
   zoom: 'Zoom',
   fitView: 'Adatta alla vista',
+  zoomToSelection: 'Zoom sulla selezione',
   background: 'Sfondo',
   backgrounds: { dots: 'Puntini', squares: 'Quadretti', plain: 'Liscio' },
   color: 'Colore',
   fill: 'Riempimento',
   stroke: 'Bordo',
+  strokeStyle: 'Stile del bordo',
   strokeStyles: { solid: 'Continuo', dashed: 'Tratteggiato', dotted: 'Puntinato' },
   strokeWidth: 'Spessore',
   fontSize: 'Dimensione del testo',
@@ -220,6 +232,8 @@ export const ITALIAN_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   routes: { straight: 'Dritto', elbow: 'A gomito', curved: 'Curvo' },
   startArrow: 'Freccia all’inizio',
   endArrow: 'Freccia alla fine',
+  reverse: 'Inverti direzione',
+  connectorHint: (route) => `Trascina da un oggetto all’altro, oppure fai clic sul primo e poi sul secondo · C cambia il percorso (${route}) · Esc per uscire`,
   label: 'Etichetta',
   title: 'Titolo',
   altText: 'Testo alternativo',
@@ -321,11 +335,13 @@ export const ENGLISH_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   zoomOut: 'Zoom out',
   zoom: 'Zoom',
   fitView: 'Fit to view',
+  zoomToSelection: 'Zoom to selection',
   background: 'Background',
   backgrounds: { dots: 'Dots', squares: 'Squares', plain: 'Plain' },
   color: 'Colour',
   fill: 'Fill',
   stroke: 'Outline',
+  strokeStyle: 'Outline style',
   strokeStyles: { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted' },
   strokeWidth: 'Width',
   fontSize: 'Text size',
@@ -340,6 +356,8 @@ export const ENGLISH_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   routes: { straight: 'Straight', elbow: 'Elbow', curved: 'Curved' },
   startArrow: 'Arrow at the start',
   endArrow: 'Arrow at the end',
+  reverse: 'Reverse direction',
+  connectorHint: (route) => `Drag from one object to another, or click the first and then the second · C changes the route (${route}) · Esc to leave`,
   label: 'Label',
   title: 'Title',
   altText: 'Alternative text',
