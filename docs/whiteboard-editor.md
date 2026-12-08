@@ -110,6 +110,12 @@ sides, up to five tries, and falls back to the first spot.
   opens. On a **note** a click adds the note alone (no arrow); a drag from its dot connects.
 - **Ctrl+Arrow** (Cmd+Arrow) on a selected note, shape, text or image does the same in that
   direction, always connected, without opening the editor; pressed again it makes a chain.
+- From a **text**, the copy is a draft, as a text made with the text tool: its editor opens (from
+  Ctrl+Arrow too) and the arrow shows, but neither reaches the board until the first character,
+  which adds both as one step. Left empty (Esc, a click elsewhere), they leave nothing behind.
+- A **double click** on a dot is one click: its second press and the double click itself, within
+  500 ms and 8 pixels of the dot, do nothing, so no note lands in the gap and no label editor
+  opens on the new arrow.
 - **Alt+Arrow** selects the object connected to the selection in that direction (its centre within
   45 degrees), with `preventDefault`, so the browser never goes back in its history.
 - Arrow and Shift+Arrow still nudge.
@@ -136,7 +142,10 @@ undo step, and a peer sees both appear together, never a dangling arrow.
   search matches the start of a word, a part of one or its letters in order, ignoring accents. With
   nothing typed the five entries used last come first. Enter inserts at the pointer, else next to
   the selection, else in the middle of the view; the arrows move, Esc closes. It is a `combobox`
-  with `aria-activedescendant` over a `listbox`.
+  with `aria-activedescendant` over a `listbox`. Esc and a choice give the keyboard back to the
+  canvas; when the keyboard moves elsewhere (a click in a field of the host page, Tab), the palette
+  closes and the keyboard stays where it went. The shape menu gives the keyboard back to its caret
+  on Esc and Tab, and closes when the keyboard leaves it.
 - **Emoji stickers.** The palette's "Emoji e adesivi" entry lists 24 emoji in a grid (the arrows
   move in two directions); picking one adds a `text` object of size 64, 96 by 80 units, centred on
   the insertion point (`newEmoji`). The export draws it with Noto Emoji like any text.
@@ -145,6 +154,9 @@ undo step, and a peer sees both appear together, never a dangling arrow.
   their notices apply. Plain text (or HTML, as text) becomes notes as a paste does. A shape from
   the menu lands at the drop point. "Rilascia per inserire" covers the canvas while something is
   dragged over it. `onExternalDrop(event, at)` sees every drop first; returning true claims it.
+- **The limit of 1,000 objects** is checked against the room as it is at the moment of each
+  insertion, not as the last render saw it: images dropped together or inserted by the host one
+  after another (`insertImage` called several times at once) stop at the limit with its notice.
 - **Image button.** It inserts next to the selection, or in the middle of the view.
 
 An image and its bytes reach the room in one transaction, so a peer never sees an image without
@@ -152,18 +164,29 @@ its picture.
 
 ## Typing and the keyboard
 
-- A printable character typed with one note, shape or text selected opens its editor and replaces
-  the text with that character. Single-key tool shortcuts then apply only with nothing selected or
-  with a selection that holds no text. Shift+1 and Shift+2 (by key position) keep fitting the view
-  and the selection, so `!` and `@` do not start a text.
+- A printable character typed with the select tool and one note, shape or text selected opens
+  its editor and replaces the text with that character. Single-key tool shortcuts then apply only
+  with nothing selected or with a selection that holds no text. With a creation tool or the
+  connector tool on (a locked note tool keeps the last note selected), C, Q and the tool keys keep
+  their meaning and Enter edits the selection. Shift+1 and Shift+2 (by key position) keep fitting
+  the view and the selection, so `!` and `@` do not start a text.
+- Ctrl+/ (the palette) and Ctrl+] and Ctrl+[ (the drawing order, `}` and `{` with Shift) go by the
+  character the key types. Only on a layout whose key there types no ASCII character (Cyrillic,
+  Greek, the Italian `è`) do they go by the key's place (`event.code`): on the Italian layout the
+  `Slash` key types `-` and `BracketRight` types `+`, and Ctrl with those stays the browser's page
+  zoom.
 - **Tab** while typing in a note ends it and starts the next note 20 units to its right, of the
   same colour and size. Shift+Tab leaves the editor as before.
 - **Ctrl+Enter** (Cmd+Enter) while typing in a shape or a note ends it and quick-creates the next
   one to the right, connected, its editor open.
-- A paste lands at the local pointer (the editor tracks it), alone or in a room; in the middle of
-  the view when the pointer is off the board.
-- `singleKeyShortcuts={false}` turns off every shortcut of one character (tools, Q, L, ?, + and -)
-  for people whose assistive technology types characters; Ctrl, Alt and Shift shortcuts stay.
+- A paste lands at the local pointer (the editor tracks it, in screen coordinates, so a scroll or
+  a zoom under a still pointer moves the point with the view), alone or in a room. The pointer is
+  forgotten when it leaves the board or the window loses focus: the paste then lands in the middle
+  of the view, and the palette inserts next to the selection or in the middle of the view.
+  `handle.pointer()` is null then.
+- `singleKeyShortcuts={false}` turns off every shortcut that types a character (tools, Q, L, C,
+  ?, + and -, Shift+1 and Shift+2) and typing into the selection, for people whose assistive
+  technology types characters: Enter then edits a text. Shortcuts with Ctrl or Alt stay.
   AltGr is never taken for Ctrl. The prop is the starting choice: the viewer can change it in the
   shortcuts dialog (below), and that choice wins on that device.
 
@@ -240,8 +263,11 @@ that inserts an image from the host's own storage:
 
 A text object made with the text tool is a draft until its first character: a click with the
 tool and a click away leave nothing on the board and nothing in the undo. Its first character adds
-it as one step. A text object whose editing ends with nothing but spaces is removed. A text box
-dragged with the tool keeps the dragged height as its minimum and grows with its text.
+it as one step. A text object whose editing ends with nothing but spaces is removed. An undo that
+brings such a text back empty (the removal is a step of its own) goes one step further, to the text
+it had before it was emptied, and a redo past the emptying goes on to the removal: an undo never
+leaves an invisible text on the board. A text box dragged with the tool keeps the dragged height as
+its minimum and grows with its text.
 
 ## Navigation
 
@@ -304,10 +330,14 @@ shows its shortcut and does exactly what the shortcut does.
 
 The menu is a `menu` of `menuitem` buttons: the first takes the focus, the arrows, Home and End
 move, Enter runs, Esc and Tab close it and give the focus back to the canvas, as does a press
-elsewhere. The right click that drops a connector being drawn opens nothing. Copy from the menu
-keeps the board objects for the menu's Paste (in this page, across boards) and puts their text on
-the system clipboard when the browser allows; with nothing copied the menu's Paste reads the system
-clipboard's text.
+elsewhere. The right click that drops a connector being drawn opens nothing.
+
+The menu's Paste does what Ctrl+V does. The browser does not let a page read the board's own data
+type from the system clipboard, so each editor keeps its last copy (Ctrl+C or the menu's Copy) and
+the text that copy put on the system clipboard. The menu's Paste reads the system clipboard's
+text: while it is still that text, the copy is pasted as board objects; anything copied since, in
+another application too, is pasted as text. When the browser does not allow reading the clipboard,
+the last copy is pasted. The copy belongs to its editor, never to another one on the page.
 
 ## Floating toolbar
 
@@ -318,9 +348,13 @@ anything is dragged. It holds what the selection shares: for shapes and connecto
 outline colour, for strokes their colour and a width from 1 to 32, then align and distribute for
 two objects or more, and always connect (two objects), the drawing order, duplicate and delete.
 
-Alt+F10 moves the focus into it (Tab is the canvas's walk through the objects); inside it Enter,
-Space, Tab and the arrows work its controls, and Esc goes back to the canvas with the selection
-kept.
+It is one stop of the Tab order, between the selection and the next object: Tab on the canvas
+with a selection moves the focus to its first control (Alt+F10 does too). Inside it Left and Right,
+Home and End move between the controls (a text field keeps its caret until it reaches its end, a
+menu keeps Up and Down for its value), Enter and Space work them, Tab walks on to the next object,
+and Shift+Tab or Esc go back to the canvas with the selection kept. Walking the objects with the
+keyboard therefore takes two Tabs per object while the toolbar shows (select tool, editable
+board); when viewing there is no toolbar and one Tab is one object.
 
 ## Icons, hints and the welcome
 
@@ -339,16 +373,22 @@ kept.
 
 - A polite live region announces the selection: the kind and text of one object, its place in the
   Tab order ("2 di 5") and what it is connected to ("collegato a: a, c"); for a connector, from
-  what to what; for several, how many.
+  what to what; for several, how many. It is said when the selection changes and not again while
+  it stays: typing in the selected note, a peer's edit or a connector routed again say nothing.
 - Tab and Shift+Tab walk the objects in reading order, connectors included (they come by the start
-  of their route). The shortcuts dialog can leave the connectors out. Alt+Left or Alt+Up on a
-  connector selects the object at its start, Alt+Right or Alt+Down the one at its end.
+  of their route), with a stop at the selection's floating toolbar on the way (see above). The
+  shortcuts dialog can leave the connectors out. Alt+Left or Alt+Up on a connector selects the
+  object at its start, Alt+Right or Alt+Down the one at its end.
 - A dashed focus ring around the selection shows while the canvas has the keyboard focus
   (`:focus-visible`).
 - Creating and connecting work from the keyboard: Ctrl+/ inserts a first note, Ctrl+Arrow adds the
   next one connected, Enter edits a text or a connector's label.
 - The shortcuts dialog has preferences: single-key shortcuts, connectors in the Tab order, the
-  tool hints.
+  tool hints. Esc closes it from any of its controls, Tab and Shift+Tab stay inside it, and on
+  closing the canvas takes the keyboard back.
+- Not verified yet with a screen reader: the NVDA smoke test of the plan (the selection announced)
+  is still to run before the release; the live region's behaviour is covered by the unit tests
+  only.
 
 **Viewer preferences** (hints hidden, grid snapping, single-key shortcuts, connectors in the Tab
 order) are kept in `localStorage` under `rely-board-preferences`, read and written in `try`, so a
