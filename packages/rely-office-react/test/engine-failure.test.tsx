@@ -5,7 +5,7 @@
 // workbook object it happened on is given up, the grid says so and the host opens it again.
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { Component, type ReactNode } from 'react';
+import { Component, useState, type ReactNode } from 'react';
 import { SheetDocument as WasmSheetDocument } from '../wasm/rely_office_sheet_wasm.js';
 import { SheetCollaboration } from '../src/collab/sheet-collab.js';
 import { transformSheetOperation, type SheetOperation } from '../src/collab/sheet-operations.js';
@@ -275,4 +275,31 @@ describe('a shared workbook after a trap', () => {
     b.sheet.free();
     a.sheet.free();
   });
+});
+
+test('a host that swaps the workbook at once after a trap while drawing shows the new one', async () => {
+  const first = await createSheet({ locale: 'it' });
+  first.setInputs(0, [[0, 0, 'uno']]);
+  const second = await createSheet({ locale: 'it' });
+  second.setInputs(0, [[0, 0, 'due']]);
+  let armed = false;
+  const cells = first.cells.bind(first);
+  (first as unknown as { cells: unknown }).cells = (...args: Parameters<SheetDocument['cells']>) => {
+    if (armed) trap();
+    return cells(...args);
+  };
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  function Host() {
+    const [sheet, setSheet] = useState<SheetDocument>(first);
+    return <SheetGrid sheet={sheet} onEngineError={() => setSheet(second)} />;
+  }
+  render(<Host />);
+  armed = true;
+  const grid = screen.getByRole('grid');
+  fireEvent.mouseDown(within(grid).getByRole('gridcell', { name: 'A1' }));
+  fireEvent.mouseUp(window);
+  fireEvent.keyDown(grid, { key: 'Delete' });
+  await act(async () => {});
+  expect(screen.queryByRole('grid')).not.toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
 });

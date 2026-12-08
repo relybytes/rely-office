@@ -106,7 +106,7 @@ function parse<T>(json: () => string): T {
  *
  * A call that traps the engine (a Rust panic) leaves the wasm object borrowed for good: the call
  * and every later one throw a `SheetEngineError` instead of the engine's own errors, and `free`
- * does nothing, since a trapped object cannot be freed (the garbage collector releases it).
+ * does nothing, since a trapped object cannot be freed (its memory stays taken until the page reloads).
  */
 class BrowserSheetDocument implements SheetDocument {
   private readonly document: WasmSheetDocument;
@@ -580,8 +580,8 @@ class BrowserSheetDocument implements SheetDocument {
   free(): void {
     const state = this.state;
     this.state = 'freed';
-    // A trapped object is still borrowed and its free would throw: the garbage collector's
-    // finalizer releases it instead.
+    // A trapped object is borrowed for good and its free would throw: it is left as it is, and its
+    // memory stays taken in the engine's heap until the page reloads.
     if (state !== 'live') return;
     try {
       this.raw.free();
