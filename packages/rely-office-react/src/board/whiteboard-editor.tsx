@@ -71,6 +71,7 @@ import {
   OPPOSITE_SIDE,
   SIDE_OF,
   arrowDirection,
+  editsText,
   holdsText,
   isNode,
   neighbourInDirection,
@@ -375,7 +376,7 @@ type Drag =
   // `armed`: a click (not a drag) started the connector; the next click ends it. `dot`: it was
   // dragged out of a connection dot, so a drop on empty space adds a copy of the object there.
   | { kind: 'connector'; start: BoardPoint; from: BoardEndpoint; current: BoardPoint; armed: boolean; keys: EndKeys; dot?: boolean }
-  | { kind: 'endpoint'; id: string; end: 'from' | 'to'; current: BoardPoint; keys: EndKeys }
+  | { kind: 'endpoint'; id: string; end: 'from' | 'to'; start: BoardPoint; current: BoardPoint; keys: EndKeys }
   | { kind: 'ink'; points: BoardPoint[] }
   | { kind: 'erase' };
 
@@ -802,6 +803,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
 
   // Images: one blob address per member, revoked when it goes.
   const urls = useRef(new Map<string, string>());
+  // Bumped when an unmount revoked the addresses and the editor mounts again (React StrictMode
+  // replays the effects), so the memo makes new ones instead of handing out revoked ones.
+  const [urlEpoch, setUrlEpoch] = useState(0);
+  const urlsRevoked = useRef(false);
   const imageUrls = useMemo(() => {
     const wanted = new Set(objects.filter((object) => object.type === 'image').map((object) => (object as { media: string }).media));
     for (const [path, url] of urls.current) {
@@ -816,8 +821,20 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       if (bytes && typeof URL.createObjectURL === 'function') urls.current.set(path, imageUrl(path, bytes));
     }
     return new Map(urls.current);
-  }, [objects, shared]);
-  useEffect(() => () => urls.current.forEach((url) => URL.revokeObjectURL?.(url)), []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- urlEpoch only asks for new addresses
+  }, [objects, shared, urlEpoch]);
+  useEffect(() => {
+    if (urlsRevoked.current) {
+      urlsRevoked.current = false;
+      setUrlEpoch((epoch) => epoch + 1);
+    }
+    const made = urls.current;
+    return () => {
+      made.forEach((url) => URL.revokeObjectURL?.(url));
+      made.clear();
+      urlsRevoked.current = true;
+    };
+  }, []);
 
   const toBoard = useCallback(
     (clientX: number, clientY: number): BoardPoint => {
@@ -1371,7 +1388,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       return;
     }
     if (endpoint && selected.length === 1 && selected[0]!.type === 'connector') {
-      setDrag({ kind: 'endpoint', id: selected[0]!.id, end: endpoint as 'from' | 'to', current: point, keys: keysOf(event) });
+      setDrag({ kind: 'endpoint', id: selected[0]!.id, end: endpoint as 'from' | 'to', start: point, current: point, keys: keysOf(event) });
       return;
     }
     switch (tool) {
@@ -1763,6 +1780,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         return;
       }
       case 'endpoint': {
+        // A click on the handle, without moving it, leaves the end bound as it was.
+        if (Math.hypot(point[0] - current.start[0], point[1] - current.start[1]) * camera.zoom < CLICK_DISTANCE) return;
         const next = movedEnd({ ...current, current: point, keys });
         if (!next) return;
         shared.updateObject(current.id, { [current.end]: next[current.end], points: next.points });
@@ -2166,6 +2185,11 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       }
       if (key !== 'Escape' && !command) return;
     }
+    if (target !== rootRef.current && !command && key !== 'Escape' && target.closest?.('button, a[href], [role="button"]')) {
+      // A button or a link of a panel (the contents, a vote, the timer, a hint) keeps its own
+      // Enter, Space and Delete: they click it, and never act on the canvas selection.
+      return;
+    }
     if ((key === 'F10' && event.shiftKey) || key === 'ContextMenu') {
       // The context menu from the keyboard, at the selection.
       event.preventDefault();
@@ -2295,8 +2319,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       setTool('select');
       return;
     }
-    if ((key === 'Enter' || key === 'F2') && selected.length === 1 && canEdit) {
-      // Enter, or F2 as in a file manager, edits the text of the selected object.
+    if ((key === 'Enter' || key === 'F2') && selected.length === 1 && canEdit && editsText(selected[0])) {
+      // Enter, or F2 as in a file manager, edits the text of the selected object: a note, a shape,
+      // a text, a frame's title or a connector's label (an image or a pen stroke has none).
       event.preventDefault();
       setEditing(selected[0]!.id);
       return;
@@ -2714,7 +2739,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   }, [editing]);
 
   const editor = (() => {
-    if (!editedObject || !canEdit) return null;
+    if (!editedObject || !canEdit || !editsText(editedObject)) return null;
     const value = textOf(editedObject);
     let box: BoardBounds | null;
     let rotation = 0;
@@ -2764,6 +2789,13 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
+            setEditing(null);
+            rootRef.current?.focus();
+          } else if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && (editedObject.type === 'frame' || editedObject.type === 'connector')) {
+            // A frame's title and a connector's label are one line: Enter finishes them
+            // (Shift+Enter still breaks a connector's label).
+            event.preventDefault();
+            shared.stopCapturing();
             setEditing(null);
             rootRef.current?.focus();
           } else if (event.key === 'Tab' && !event.shiftKey && editedObject.type === 'note') {
@@ -3059,6 +3091,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
         return connectorPreview(connector, target, connector.to, ghost);
       }
       case 'endpoint': {
+        if (Math.hypot(drag.current[0] - drag.start[0], drag.current[1] - drag.start[1]) * camera.zoom < CLICK_DISTANCE) return null;
         const next = movedEnd(drag);
         if (!next) return null;
         const end = next[drag.end];

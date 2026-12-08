@@ -605,6 +605,11 @@ export function holdsText(object: BoardObject | undefined | null): object is Ext
   return !!object && (object.type === 'note' || object.type === 'shape' || object.type === 'text');
 }
 
+/** Whether an object has a text to edit in place: one it holds, a frame's title or a connector's label. */
+export function editsText(object: BoardObject | undefined | null): boolean {
+  return holdsText(object) || object?.type === 'frame' || object?.type === 'connector';
+}
+
 /** A copy of a node with a new id and no text: same geometry, size, colours, outline and font. */
 export function blankCopy<T extends BoardNode>(source: T, newId: () => string = newObjectId): T {
   const copy = { ...source, id: newId() } as T & { frameId?: string | null; text?: string };
