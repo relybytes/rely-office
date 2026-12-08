@@ -126,11 +126,11 @@ the cells): only the moved formulas themselves keep the cells they named.
 | Delete, Backspace | Delete the selection; in the slide list, the current slide. |
 | Arrows, Shift+Arrows | Nudge the selection by a small or a large step. |
 | Page Up, Page Down | With nothing selected, the previous or the next slide. |
-| Enter | Write into the selected text box or table. |
-| Escape | Leaves the text or the table cell being written, keeping it; else deselects. |
+| Enter | Write into the selected text box or table: the caret goes to the end of its text (Edit text in the menu and a double click do the same). |
+| Escape | Leaves the text or the table cell being written, keeping it; else deselects. A click on another shape, another cell or the empty slide keeps it too. |
 | Slide list: arrows, Home, End | Go through the slides. Enter or Escape go to the slide. |
 | F5, Shift+F5 | Play from the start, from the current slide. |
-| In the show | Arrows, Space, Enter, Page Down and N next; Backspace, Page Up and P back; Home, End; Escape leaves. No other key changes the presentation while it plays. |
+| In the show | Arrows, Space, Enter, Page Down and N next; Backspace, Page Up and P back; Home, End; Escape leaves; F5 starts again from the first slide and Shift+F5 stays, neither reloading the page. No other key changes the presentation while it plays. |
 | Ctrl+S | `onSaveShortcut`, the show included. |
 | Ctrl+R | Nothing: kept from the browser. |
 

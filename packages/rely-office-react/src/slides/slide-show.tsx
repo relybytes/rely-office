@@ -56,6 +56,9 @@ export function SlideShow({ presentation, start = 0, onClose, labels, fullscreen
   const [place, setPlace] = useState<Place>({ slide: firstPosition, steps: 1 });
   const [size, setSize] = useState({ width: 1280, height: 720 });
   const root = useRef<HTMLDivElement>(null);
+  // The latest onClose, so a host passing a new one on each render never restarts the full screen.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const media: MediaUrls = useMemo(() => new Map(presentation.media.map((item) => [item.index, mediaDataUrl(item)])), [presentation.media]);
 
   const slideIndex = order[place.slide];
@@ -66,14 +69,14 @@ export function SlideShow({ presentation, start = 0, onClose, labels, fullscreen
   const next = useCallback(() => {
     setPlace((current) => {
       if (current.slide >= order.length) {
-        onClose();
+        onCloseRef.current();
         return current;
       }
       const currentSlide = presentation.slides[order[current.slide]];
       const total = showSteps(currentSlide).length;
       return current.steps < total ? { ...current, steps: current.steps + 1 } : { slide: current.slide + 1, steps: 1 };
     });
-  }, [order, presentation.slides, onClose]);
+  }, [order, presentation.slides]);
 
   const previous = useCallback(() => {
     setPlace((current) => {
@@ -97,14 +100,14 @@ export function SlideShow({ presentation, start = 0, onClose, labels, fullscreen
     if (!fullscreen || !element || typeof element.requestFullscreen !== 'function') return;
     element.requestFullscreen().catch(() => undefined);
     const left = () => {
-      if (!document.fullscreenElement) onClose();
+      if (!document.fullscreenElement) onCloseRef.current();
     };
     document.addEventListener('fullscreenchange', left);
     return () => {
       document.removeEventListener('fullscreenchange', left);
       if (document.fullscreenElement && typeof document.exitFullscreen === 'function') document.exitFullscreen().catch(() => undefined);
     };
-  }, [fullscreen, onClose]);
+  }, [fullscreen]);
 
   useEffect(() => {
     const after = slide?.transition?.advanceAfterMs;
@@ -138,7 +141,10 @@ export function SlideShow({ presentation, start = 0, onClose, labels, fullscreen
         else if (event.key === 'Home') setPlace({ slide: 0, steps: 1 });
         else if (event.key === 'End') setPlace({ slide: Math.max(0, order.length - 1), steps: 1 });
         else if (event.key === 'Escape') onClose();
-        else return;
+        else if (event.key === 'F5') {
+          // Never the browser's reload: F5 starts again from the first slide, Shift+F5 stays.
+          if (!event.shiftKey) setPlace({ slide: 0, steps: 1 });
+        } else return;
         event.preventDefault();
       }}
     >

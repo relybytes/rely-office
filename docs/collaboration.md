@@ -117,7 +117,11 @@ slot)` gives the first index at or past the end that belongs to the client's slo
 so a shape another client added does not shift the ones after it; an animation names its shape by
 key for the same reason. `matchKeys` tells, after an edit, which items kept their key and which
 changed. A slide's background, notes, hidden flag and transition are replaced whole. Undo and
-redo take back this client's changes only.
+redo take back this client's changes only, one action at a time: the editor calls
+`shared.stopCapturing()` (optional in the `shared` type) after each write, so two actions within
+the undo manager's 300 ms capture time stay two steps. The speaker notes field shows the shared
+notes whenever it does not have the focus, so another client's notes, an undo and a redo show at
+once.
 
 ## Whiteboards
 

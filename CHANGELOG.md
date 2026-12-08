@@ -42,6 +42,19 @@ below 1.0, a minor version may change the API.
   raw line break.
 - Whiteboard: with snap to grid on, every move and resize lands on the 24 unit grid, not only
   those dropped within 6 pixels of a line.
+- Presentations: text typed in a shape or a table cell is kept when the user clicks another
+  shape, another cell or the empty slide.
+- Presentations: Enter, Edit text and a double click put the caret in the text, so the keys typed
+  next go into it.
+- Presentations: the slide show no longer closes when the editor re-renders (another client's
+  edit, a host render, a resize), and F5 in the show restarts it instead of reloading the page.
+- Presentations: undo, redo and another client's edit show in the speaker notes field, which no
+  longer writes stale notes back on its next blur.
+- Presentations: in a collaboration, undo takes back one action, not the one before it too
+  (`SlideCollaboration.shared` gains an optional `stopCapturing`).
+- Presentations: the toolbar Paste pastes the clipboard text as the menu Paste does; the shapes
+  gallery closes on Escape and on a click elsewhere; Duplicate slide has an icon of its own; the
+  Text colour, Fill and Outline tools look disabled when they are.
 
 ## 0.19.0
 

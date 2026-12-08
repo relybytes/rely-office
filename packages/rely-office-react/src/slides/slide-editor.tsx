@@ -123,6 +123,11 @@ export interface SlideCollaboration {
     redo: () => boolean;
     canUndo: () => boolean;
     canRedo: () => boolean;
+    /**
+     * End the undo step being gathered, so the next write is a step of its own. Called after
+     * each action; without it two actions within the undo manager's capture time are one step.
+     */
+    stopCapturing?: () => void;
   };
   /** Put `presentation` into the shared one when it is empty: the welcome said this client seeds. */
   seed: boolean;
@@ -211,8 +216,28 @@ export const SlideEditor = forwardRef(function SlideEditor(
   const [guides, setGuides] = useState<Snapped['guides'] | null>(null);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
   const [showing, setShowing] = useState<number | null>(null);
+  // Stable, so a re-render during the show (another client's edit, a resize) does not restart it.
+  const closeShow = useCallback(() => setShowing(null), []);
+  const [notesDraft, setNotesDraft] = useState<{ slide: number; text: string } | null>(null);
   const [effectsOpen, setEffectsOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
+  const shapesButton = useRef<HTMLButtonElement>(null);
+  // The shapes gallery closes on a press anywhere outside it and its button, as a menu does.
+  useEffect(() => {
+    if (!shapesOpen) return;
+    const press = (event: Event) => {
+      const target = event.target as Node | null;
+      const anchor = shapesButton.current?.parentElement;
+      if (target && anchor?.contains(target)) return;
+      setShapesOpen(false);
+    };
+    document.addEventListener('pointerdown', press, true);
+    document.addEventListener('mousedown', press, true);
+    return () => {
+      document.removeEventListener('pointerdown', press, true);
+      document.removeEventListener('mousedown', press, true);
+    };
+  }, [shapesOpen]);
   const [stageMenuKind, setStageMenuKind] = useState<'shape' | 'canvas' | 'text'>('canvas');
   /** The part of the text chosen when its menu opened, which the menu's focus may have taken away. */
   const textRange = useRef<Range | null>(null);
@@ -255,7 +280,10 @@ export const SlideEditor = forwardRef(function SlideEditor(
   const update = useCallback(
     (change: (current: Presentation) => Presentation, notify = true) => {
       let next = change(latest.current);
-      if (notify && shared) next = shared.write(next);
+      if (notify && shared) {
+        next = shared.write(next);
+        shared.stopCapturing?.();
+      }
       latest.current = next;
       setPresentation(next);
       if (notify) {
@@ -441,6 +469,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
       if (current.moved) {
         if (shared) {
           latest.current = shared.write(latest.current);
+          shared.stopCapturing?.();
           setPresentation(latest.current);
         }
         commit();
@@ -631,13 +660,13 @@ export const SlideEditor = forwardRef(function SlideEditor(
     if (handle === null && additive) {
       const next = selected.includes(index) ? selected.filter((each) => each !== index) : [...selected, index];
       setSelected(next);
-      setEditingText(null);
+      leaveText();
       return;
     }
     if (editingText === index && handle === null) return;
     const chosen = handle === null && selected.includes(index) ? [...selected.filter((each) => each !== index), index] : [index];
     setSelected(chosen);
-    setEditingText(null);
+    leaveText();
     const target = shapes[index];
     if (handle === 'rotate') drag.current = { kind: 'rotate', shape: index, frame: target.frame, moved: false };
     else if (handle) drag.current = { kind: 'resize', shape: index, original: target, handle, startX: event.clientX, startY: event.clientY, moved: false };
@@ -703,6 +732,60 @@ export const SlideEditor = forwardRef(function SlideEditor(
     );
     setEditingText(null);
   };
+
+  /** Keep the text written in cell `place` of table `index`. */
+  const commitCell = (index: number, place: { row: number; column: number }, element: HTMLElement) => {
+    updateSlide((current) =>
+      withShape(current, index, (target) =>
+        target.content.type === 'table'
+          ? {
+              ...target,
+              content: {
+                type: 'table',
+                ...withTableCell(target.content, place.row, place.column, (each) => ({ ...each, body: bodyFromEditedElement(element, each.body) })),
+              },
+            }
+          : target,
+      ),
+    );
+  };
+
+  /**
+   * Leave the text or the table cell being written, keeping what was typed. A press elsewhere ends
+   * the editing before its blur arrives, when the text no longer listens to it: the text is kept
+   * here, first.
+   */
+  const leaveText = () => {
+    const index = editingText;
+    if (index === null) return;
+    const element = stage.current?.querySelector<HTMLDivElement>(`[data-shape="${index}"] [contenteditable="true"]`);
+    const target = shapes[index];
+    if (element && target?.content.type === 'text') commitText(index, element);
+    else if (element && target?.content.type === 'table' && activeCell) commitCell(index, activeCell, element);
+    setEditingText(null);
+  };
+
+  // Starting to write (Enter, a double click, Edit text, another cell) puts the caret at the end
+  // of the text, so the keys typed next go into it.
+  useLayoutEffect(() => {
+    if (editingText === null) return;
+    const element = stage.current?.querySelector<HTMLElement>(`[data-shape="${editingText}"] [contenteditable="true"]`);
+    if (!element) return;
+    const active = globalThis.document?.activeElement;
+    if (active && element.contains(active)) return;
+    element.focus({ preventScroll: true });
+    const selection = globalThis.getSelection?.();
+    if (!selection) return;
+    try {
+      const range = globalThis.document.createRange();
+      range.selectNodeContents(element);
+      range.collapse(false);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    } catch {
+      // No range to set where the page has no layout.
+    }
+  }, [editingText, activeCell]);
 
   const addSlide = () => {
     update((current) => ({ ...current, slides: [...current.slides.slice(0, slideIndex + 1), { shapes: [] }, ...current.slides.slice(slideIndex + 1)] }));
@@ -956,7 +1039,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
           </div>
           <div className="rely-tool-group">
             {tool(words.addSlide, addSlide, 'plus')}
-            {tool(words.duplicateSlide, duplicateSlide, 'duplicate', { disabled: !slide })}
+            {tool(words.duplicateSlide, duplicateSlide, 'duplicateSlide', { disabled: !slide })}
             {tool(words.deleteSlide, deleteSlide, 'minus', { disabled: presentation.slides.length <= 1 })}
             {tool(words.moveSlideUp, () => moveSlide(-1), 'arrowUp', { disabled: slideIndex === 0 })}
             {tool(words.moveSlideDown, () => moveSlide(1), 'arrowDown', { disabled: slideIndex >= presentation.slides.length - 1 })}
@@ -973,16 +1056,29 @@ export const SlideEditor = forwardRef(function SlideEditor(
               <button
                 type="button"
                 className="rely-tool"
+                ref={shapesButton}
                 aria-label={words.shapes}
                 title={words.shapes}
                 aria-expanded={shapesOpen}
                 disabled={!slide}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => setShapesOpen((open) => !open)}
               >
                 <Icon name="shapes" />
               </button>
               {shapesOpen ? (
-                <div className="rely-slide-shape-menu" role="menu" aria-label={words.shapes}>
+                <div
+                  className="rely-slide-shape-menu"
+                  role="menu"
+                  aria-label={words.shapes}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Escape') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setShapesOpen(false);
+                    shapesButton.current?.focus();
+                  }}
+                >
                   {SHAPE_PRESETS.map((preset) => (
                     <button
                       key={preset}
@@ -1016,7 +1112,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
           <div className="rely-tool-group">
             {tool(words.copy, copyShapes, 'copy', { disabled: selected.length === 0 })}
             {tool(words.cut, cutShapes, 'cut', { disabled: selected.length === 0 })}
-            {tool(words.paste, () => copiedShapes && pasteShapes(copiedShapes.copied), 'paste', { disabled: !slide })}
+            {tool(words.paste, () => void pasteFromMenu(), 'paste', { disabled: !slide })}
             {tool(words.duplicate, duplicateSelection, 'duplicate', { disabled: selected.length === 0 })}
             {tool(words.deleteShape, deleteSelection, 'trash', { disabled: selected.length === 0 })}
             {tool(words.bringForward, bringForward, 'bringForward', { disabled: selected.length !== 1 || primary === shapes.length - 1 })}
@@ -1193,7 +1289,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
                 onPointerDown={(event) => {
                   // A right click keeps the selection and the text being written: its menu acts on them.
                   if (event.button === 2) return;
-                  setEditingText(null);
+                  leaveText();
                   if (!editable || event.button !== 0) {
                     select([]);
                     return;
@@ -1240,26 +1336,12 @@ export const SlideEditor = forwardRef(function SlideEditor(
                         onCellDown={
                           each.content.type === 'table' && editable
                             ? (place) => {
-                                if (editingText === index && (activeCell?.row !== place.row || activeCell.column !== place.column)) setEditingText(null);
+                                if (editingText === index && (activeCell?.row !== place.row || activeCell.column !== place.column)) leaveText();
                                 setActiveCell(place);
                               }
                             : undefined
                         }
-                        onCommitCell={(place, element) => {
-                          updateSlide((current) =>
-                            withShape(current, index, (target) =>
-                              target.content.type === 'table'
-                                ? {
-                                    ...target,
-                                    content: {
-                                      type: 'table',
-                                      ...withTableCell(target.content, place.row, place.column, (each) => ({ ...each, body: bodyFromEditedElement(element, each.body) })),
-                                    },
-                                  }
-                                : target,
-                            ),
-                          );
-                        }}
+                        onCommitCell={(place, element) => commitCell(index, place, element)}
                       />
                       {single && editable && !each.inherited ? (
                         <>
@@ -1294,10 +1376,14 @@ export const SlideEditor = forwardRef(function SlideEditor(
               <textarea
                 aria-label={words.notes}
                 readOnly={!editable}
-                key={slideIndex}
-                defaultValue={textBodyText(slide.notes)}
+                // While it has the focus the field shows what is being typed; otherwise the notes of
+                // the model, so an undo, a redo or another client's edit shows at once.
+                value={notesDraft?.slide === slideIndex ? notesDraft.text : textBodyText(slide.notes)}
+                onFocus={(event) => setNotesDraft({ slide: slideIndex, text: event.currentTarget.value })}
+                onChange={(event) => setNotesDraft({ slide: slideIndex, text: event.currentTarget.value })}
                 onBlur={(event) => {
                   const text = event.currentTarget.value;
+                  setNotesDraft(null);
                   if (text !== textBodyText(latest.current.slides[slideIndex]?.notes)) updateSlide((current) => withNotesText(current, text));
                 }}
               />
@@ -1308,7 +1394,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
           <SlideEffectsPanel slide={slide} selected={selected} words={words} onChange={(next) => updateSlide(() => next)} onClose={() => setEffectsOpen(false)} />
         ) : null}
       </div>
-      {showing !== null ? <SlideShow presentation={presentation} start={showing} labels={words} onClose={() => setShowing(null)} /> : null}
+      {showing !== null ? <SlideShow presentation={presentation} start={showing} labels={words} onClose={closeShow} /> : null}
       {listMenu.menu ? <ContextMenu label={words.slideMenu} items={slideItems()} x={listMenu.menu.x} y={listMenu.menu.y} onClose={listMenu.close} /> : null}
       {stageMenu.menu ? (
         <ContextMenu
