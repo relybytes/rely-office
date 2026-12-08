@@ -365,7 +365,8 @@ board); when viewing there is no toolbar and one Tab is one object.
 ## Icons, hints and the welcome
 
 - The toolbar and the floating toolbar draw bundled SVG line icons (`BoardIcon`, 24 unit grid,
-  the text colour), the same on every system, instead of Unicode symbols and emoji.
+  the text colour), the same on every system, instead of Unicode symbols and emoji. Bold and
+  Italic use the icons the other editors share ([toolbars.md](toolbars.md)).
 - A one-line hint under the toolbar names what the active tool does (`toolHints`, in Italian and
   English), the connector hint with the route and Ctrl and Alt, and, while a tool is locked, the
   lock. The × button hides the tool hints for good on that device; the shortcuts dialog brings them

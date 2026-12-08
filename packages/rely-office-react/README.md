@@ -338,6 +338,9 @@ are custom properties set on the component's root class, so a host restyles them
 .my-app .rely-document-editor { --rely-accent: #7c3aed; --rely-font: 'Lato', sans-serif; }
 ```
 
+Toolbar buttons are squares of `--rely-tool-size` (28 pixels, 32 under a finger) with bundled
+SVG icons drawn in the text colour; see [docs/toolbars.md](../../docs/toolbars.md).
+
 The words of every toolbar come in English and Italian (`ENGLISH_*_LABELS`, `ITALIAN_*_LABELS`);
 pass any of them to translate the rest.
 
