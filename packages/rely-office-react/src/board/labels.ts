@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
 import type { BoardPaletteColor, BoardShapeGeometry } from '../model.js';
+import type { BoardAlignment, BoardDistribution } from './board-arrange.js';
 
 /** The reactions anybody in a room can send. */
 export type BoardReaction = 'like' | 'heart' | 'laugh' | 'party' | 'doubt' | 'applause';
@@ -167,7 +168,55 @@ export interface WhiteboardEditorLabels {
   /** The palette entry and the grid of emoji stickers. */
   emoji: string;
   emojiNames: Record<BoardEmojiName, string>;
+  /** The toggle that snaps moved and resized objects to the grid as well as to the other objects. */
+  snapToGrid: string;
+  /** The group of alignment buttons, and each alignment. */
+  align: string;
+  alignments: Record<BoardAlignment, string>;
+  /** Spreading three or more objects evenly. */
+  distributions: Record<BoardDistribution, string>;
+  bringForward: string;
+  sendBackward: string;
+  /** The context menu and its entries. */
+  contextMenu: string;
+  cut: string;
+  copy: string;
+  paste: string;
+  pasteHere: string;
+  addNoteHere: string;
+  selectAll: string;
+  editText: string;
+  editAltText: string;
+  /** The floating toolbar of the selection. */
+  selectionToolbar: string;
+  /** A one-line hint per tool, under the toolbar. */
+  toolHints: Record<BoardToolName, string>;
+  /** The button that hides the tool hints for this viewer. */
+  hideHints: string;
+  /** The welcome on an empty board and its first actions. */
+  welcomeTitle: string;
+  addNote: string;
+  /** What the live region says of a selected object: its kind, text, place in reading order. */
+  announceObject: (kind: string, text: string, position: number, total: number) => string;
+  /** The objects a selected object is connected to, by name. */
+  connectedTo: (names: readonly string[]) => string;
+  /** A selection of several objects. */
+  announceMany: (count: number) => string;
+  /** A connector, from what to what. */
+  connectorBetween: (from: string, to: string) => string;
+  /** A free end of a connector. */
+  freeEnd: string;
+  /** The preferences in the shortcuts dialog. */
+  preferences: string;
+  singleKeyShortcutsOption: string;
+  connectorsInTabOrder: string;
+  toolHintsOption: string;
+  /** The names of keys in the shortcuts the context menu shows. */
+  keys: { shift: string; enter: string; delete: string };
 }
+
+/** The tools of the whiteboard, by name. */
+export type BoardToolName = keyof WhiteboardEditorLabels['tools'];
 
 const SHORTCUTS_IT: [string, string][] = [
   ['V', 'Selezione'],
@@ -203,6 +252,16 @@ const SHORTCUTS_IT: [string, string][] = [
   ['Maiusc+1', 'Adatta alla vista'],
   ['Maiusc+2', 'Zoom sulla selezione'],
   ['Spazio + trascina', 'Sposta la vista'],
+  ['Alt + trascina', 'Duplica la selezione e sposta la copia'],
+  ['Alt (trascinando)', 'Senza aggancio alle guide'],
+  ['Maiusc (ridimensionando)', 'Mantieni le proporzioni'],
+  ['Maiusc (ruotando)', 'Ruota a scatti di 15°'],
+  ['Ctrl+Maiusc+Frecce', 'Allinea a sinistra, a destra, in alto, in basso'],
+  ['Ctrl+] / Ctrl+[', 'Porta avanti, porta indietro'],
+  ['Ctrl+Maiusc+] / Ctrl+Maiusc+[', 'Porta in primo piano, porta sullo sfondo'],
+  ['Maiusc+F10 / Menu', 'Menu contestuale'],
+  ['Alt+F10', 'Vai alla barra della selezione (Esc per tornare alla lavagna)'],
+  ['Alt+Frecce (su un connettore)', 'Seleziona l’oggetto all’inizio o alla fine'],
   ['?', 'Scorciatoie da tastiera'],
 ];
 
@@ -240,6 +299,16 @@ const SHORTCUTS_EN: [string, string][] = [
   ['Shift+1', 'Fit to view'],
   ['Shift+2', 'Zoom to selection'],
   ['Space + drag', 'Move the view'],
+  ['Alt + drag', 'Duplicate the selection and move the copy'],
+  ['Alt (while dragging)', 'No snapping to guides'],
+  ['Shift (while resizing)', 'Keep the proportions'],
+  ['Shift (while rotating)', 'Rotate in steps of 15°'],
+  ['Ctrl+Shift+Arrows', 'Align left, right, top, bottom'],
+  ['Ctrl+] / Ctrl+[', 'Bring forward, send backward'],
+  ['Ctrl+Shift+] / Ctrl+Shift+[', 'Bring to front, send to back'],
+  ['Shift+F10 / Menu', 'Context menu'],
+  ['Alt+F10', 'Go to the selection toolbar (Esc to go back to the whiteboard)'],
+  ['Alt+Arrows (on a connector)', 'Select the object at its start or end'],
   ['?', 'Keyboard shortcuts'],
 ];
 
@@ -322,7 +391,7 @@ export const ITALIAN_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   readOnly: 'Sola lettura',
   newerVersion: 'Questa lavagna è stata salvata da una versione più recente di Rely: ricarica la pagina.',
   phoneBanner: 'Per modificare la lavagna aprila da un computer o da un tablet.',
-  emptyHint: 'Fai doppio clic per aggiungere una nota',
+  emptyHint: 'Doppio clic per una nota · Ctrl+/ per inserire · ? per le scorciatoie',
   objectLimit: 'La lavagna ha raggiunto il limite di 1.000 elementi.',
   textLimit: 'Il testo ha raggiunto il limite di caratteri.',
   svgRefused: 'Le immagini SVG non sono supportate.',
@@ -404,6 +473,54 @@ export const ITALIAN_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
     flag: 'Bandiera',
     lock: 'Lucchetto',
   },
+  snapToGrid: 'Aggancia alla griglia',
+  align: 'Allinea',
+  alignments: {
+    left: 'Allinea gli oggetti a sinistra',
+    center: 'Centra gli oggetti in orizzontale',
+    right: 'Allinea gli oggetti a destra',
+    top: 'Allinea gli oggetti in alto',
+    middle: 'Centra gli oggetti in verticale',
+    bottom: 'Allinea gli oggetti in basso',
+  },
+  distributions: { horizontal: 'Distribuisci in orizzontale', vertical: 'Distribuisci in verticale' },
+  bringForward: 'Porta avanti',
+  sendBackward: 'Porta indietro',
+  contextMenu: 'Menu contestuale',
+  cut: 'Taglia',
+  copy: 'Copia',
+  paste: 'Incolla',
+  pasteHere: 'Incolla qui',
+  addNoteHere: 'Aggiungi una nota qui',
+  selectAll: 'Seleziona tutto',
+  editText: 'Modifica il testo',
+  editAltText: 'Modifica il testo alternativo',
+  selectionToolbar: 'Proprietà della selezione',
+  toolHints: {
+    select: 'Clic per selezionare, trascina per spostare · Alt+trascina duplica · Maiusc mantiene le proporzioni',
+    hand: 'Trascina per spostare la vista · Ctrl+rotellina per lo zoom',
+    note: 'Clic per una nota, trascina per dimensionarla',
+    shape: 'Clic per una forma, trascina per dimensionarla · R rettangolo, O ellisse',
+    text: 'Clic per un testo, trascina per la larghezza del riquadro',
+    connector: 'Trascina da un oggetto all’altro, oppure fai clic sul primo e poi sul secondo',
+    pen: 'Trascina per disegnare a mano libera',
+    eraser: 'Trascina sui tratti a mano libera per cancellarli',
+    image: 'Scegli un’immagine dal computer o trascinala sulla lavagna',
+    frame: 'Trascina per un riquadro: prende gli oggetti che racchiude',
+  },
+  hideHints: 'Nascondi i suggerimenti',
+  welcomeTitle: 'La lavagna è vuota',
+  addNote: 'Aggiungi una nota',
+  announceObject: (kind, text, position, total) => `${kind}${text ? `: ${text}` : ''}, ${position} di ${total}`,
+  connectedTo: (names) => `collegato a: ${names.join(', ')}`,
+  announceMany: (count) => `${count} oggetti selezionati`,
+  connectorBetween: (from, to) => `da ${from} a ${to}`,
+  freeEnd: 'punto libero',
+  preferences: 'Preferenze',
+  singleKeyShortcutsOption: 'Scorciatoie a un solo tasto (V, N, ?, + e -)',
+  connectorsInTabOrder: 'Includi i connettori nella navigazione con Tab',
+  toolHintsOption: 'Suggerimenti sotto la barra degli strumenti',
+  keys: { shift: 'Maiusc', enter: 'Invio', delete: 'Canc' },
 };
 
 export const ENGLISH_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
@@ -485,7 +602,7 @@ export const ENGLISH_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
   readOnly: 'Read only',
   newerVersion: 'This whiteboard was saved by a newer version of Rely: reload the page.',
   phoneBanner: 'To edit the whiteboard, open it on a computer or a tablet.',
-  emptyHint: 'Double-click to add a note',
+  emptyHint: 'Double-click for a note · Ctrl+/ to insert · ? for the shortcuts',
   objectLimit: 'The whiteboard has reached the limit of 1,000 items.',
   textLimit: 'The text has reached its character limit.',
   svgRefused: 'SVG images are not supported.',
@@ -567,4 +684,52 @@ export const ENGLISH_WHITEBOARD_EDITOR_LABELS: WhiteboardEditorLabels = {
     flag: 'Flag',
     lock: 'Lock',
   },
+  snapToGrid: 'Snap to grid',
+  align: 'Align',
+  alignments: {
+    left: 'Align objects left',
+    center: 'Centre objects horizontally',
+    right: 'Align objects right',
+    top: 'Align objects top',
+    middle: 'Centre objects vertically',
+    bottom: 'Align objects bottom',
+  },
+  distributions: { horizontal: 'Distribute horizontally', vertical: 'Distribute vertically' },
+  bringForward: 'Bring forward',
+  sendBackward: 'Send backward',
+  contextMenu: 'Context menu',
+  cut: 'Cut',
+  copy: 'Copy',
+  paste: 'Paste',
+  pasteHere: 'Paste here',
+  addNoteHere: 'Add a note here',
+  selectAll: 'Select all',
+  editText: 'Edit the text',
+  editAltText: 'Edit the alternative text',
+  selectionToolbar: 'Selection properties',
+  toolHints: {
+    select: 'Click to select, drag to move · Alt+drag duplicates · Shift keeps the proportions',
+    hand: 'Drag to move the view · Ctrl+wheel to zoom',
+    note: 'Click for a note, drag to size it',
+    shape: 'Click for a shape, drag to size it · R rectangle, O ellipse',
+    text: 'Click for a text, drag for the width of its box',
+    connector: 'Drag from one object to another, or click the first and then the second',
+    pen: 'Drag to draw freehand',
+    eraser: 'Drag over freehand strokes to erase them',
+    image: 'Choose an image from the computer or drag it onto the whiteboard',
+    frame: 'Drag for a frame: it takes in the objects it surrounds',
+  },
+  hideHints: 'Hide the hints',
+  welcomeTitle: 'The whiteboard is empty',
+  addNote: 'Add a note',
+  announceObject: (kind, text, position, total) => `${kind}${text ? `: ${text}` : ''}, ${position} of ${total}`,
+  connectedTo: (names) => `connected to: ${names.join(', ')}`,
+  announceMany: (count) => `${count} objects selected`,
+  connectorBetween: (from, to) => `from ${from} to ${to}`,
+  freeEnd: 'free point',
+  preferences: 'Preferences',
+  singleKeyShortcutsOption: 'Single-key shortcuts (V, N, ?, + and -)',
+  connectorsInTabOrder: 'Include connectors in Tab navigation',
+  toolHintsOption: 'Hints under the toolbar',
+  keys: { shift: 'Shift', enter: 'Enter', delete: 'Delete' },
 };

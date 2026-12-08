@@ -143,6 +143,7 @@ export {
   BOARD_EMOJI,
   type BoardEmojiName,
   type BoardReaction,
+  type BoardToolName,
   type WhiteboardEditorLabels,
 } from './board/labels.js';
 export {
@@ -183,3 +184,14 @@ export {
   readingOrder,
   type BoardClipboard,
 } from './board/board-model.js';
+export {
+  BOARD_ALIGNMENTS,
+  alignOffsets,
+  distributeOffsets,
+  steppedOrder,
+  type BoardAlignment,
+  type BoardDistribution,
+  type BoardOrderStep,
+} from './board/board-arrange.js';
+export { snapAngle, snapMove, type SnapLines, type SnapResult } from './board/board-snap.js';
+export { BoardIcon, type BoardIconName } from './board/board-icons.js';

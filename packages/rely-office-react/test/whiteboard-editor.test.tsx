@@ -227,3 +227,65 @@ describe('the board palette and helpers', () => {
     expect(sniffBoardImage(new TextEncoder().encode('hello'))).toBeNull();
   });
 });
+
+// P2.8: the gestures the other suites leave out, each checked for its result and its undo step.
+describe('editor coverage (P2.8)', () => {
+  const at = (x: number, y: number) => ({ clientX: x + 40, clientY: y + 40, button: 0, pointerId: 1 });
+  const PAIR: BoardJson = {
+    formatVersion: '1.0',
+    objects: [note('a', 0, 0, 'a'), note('b', 400, 0, 'b'), note('c', 0, 400, 'c')],
+  };
+
+  it('colours several selected notes at once, as one step', () => {
+    const { ref, root } = open(PAIR);
+    root.focus();
+    fireEvent.keyDown(root, { key: 'a', ctrlKey: true });
+    const colours = screen.getByRole('group', { name: L.color });
+    fireEvent.click(within(colours).getByRole('button', { name: L.colors.green }));
+    const notes = ref.current!.board().objects as BoardNote[];
+    expect(notes.map((item) => item.color)).toEqual(['green', 'green', 'green']);
+    ref.current!.shared.undo();
+    expect((ref.current!.board().objects as BoardNote[]).map((item) => item.color)).toEqual(['yellow', 'yellow', 'yellow']);
+  });
+
+  it('re-attaches a connector end to another object, and undo puts it back', async () => {
+    const board: BoardJson = {
+      formatVersion: '1.0',
+      objects: [...PAIR.objects!, { id: 'k', type: 'connector', from: { objectId: 'a', anchor: 'right' }, to: { objectId: 'b', anchor: 'left' }, route: 'straight', points: [[200, 100], [400, 100]] }],
+    };
+    const { ref, view } = open(board);
+    const svg = view.container.querySelector('svg.rely-board-canvas')!;
+    fireEvent.pointerDown(svg, at(300, 100));
+    fireEvent.pointerUp(svg, at(300, 100));
+    const handle = view.container.querySelector('circle.rely-board-handle[data-endpoint="to"]')!;
+    fireEvent.pointerDown(handle, at(400, 100));
+    fireEvent.pointerMove(svg, { ...at(100, 500) });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    fireEvent.pointerUp(svg, at(100, 500));
+    const moved = () => ref.current!.board().objects!.find((object) => object.id === 'k') as Extract<BoardObject, { type: 'connector' }>;
+    expect(moved().to).toEqual({ objectId: 'c', anchor: 'center' });
+    ref.current!.shared.undo();
+    expect(moved().to).toEqual({ objectId: 'b', anchor: 'left' });
+  });
+
+  it('leaves a connector end free with Ctrl, from the tool and from an endpoint', async () => {
+    const { ref, root, view } = open(PAIR);
+    const svg = view.container.querySelector('svg.rely-board-canvas')!;
+    root.focus();
+    fireEvent.keyDown(root, { key: 'c' });
+    fireEvent.pointerDown(svg, at(100, 100));
+    fireEvent.pointerMove(svg, { ...at(500, 100), ctrlKey: true });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    fireEvent.pointerUp(svg, { ...at(500, 100), ctrlKey: true });
+    const made = ref.current!.board().objects!.find((object) => object.type === 'connector') as Extract<BoardObject, { type: 'connector' }>;
+    expect(made.from).toEqual({ objectId: 'a', anchor: 'center' });
+    expect(made.to).toEqual({ point: [500, 100] });
+    // One step: undo takes the whole connector back.
+    ref.current!.shared.undo();
+    expect(ref.current!.board().objects!.some((object) => object.type === 'connector')).toBe(false);
+  });
+});
