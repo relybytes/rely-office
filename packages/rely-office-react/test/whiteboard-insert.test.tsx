@@ -935,3 +935,67 @@ describe('review fixes: quick create, insertion point, drops and menus', () => {
     }
   });
 });
+
+describe('the shortcuts every editor shares', () => {
+  it('F2 edits the selected object as Enter does, and AltGr types into it', () => {
+    const { ref, root, svg } = open({ formatVersion: '1.0', objects: [note('a', 0, 0, { text: 'uno' }), note('b', 400, 0)] });
+    click(svg, [100, 100]);
+    root.focus();
+    fireEvent.keyDown(root, { key: 'F2' });
+    expect(canvasEditor()?.value).toBe('uno');
+    fireEvent.keyDown(canvasEditor()!, { key: 'Escape' });
+    expect(canvasEditor()).toBeNull();
+
+    // AltGr arrives as Ctrl+Alt: the character it types starts the text, it is no command.
+    click(svg, [500, 100]);
+    root.focus();
+    fireEvent.keyDown(root, { key: '@', ctrlKey: true, altKey: true });
+    expect(find<BoardNote>(ref, 'b').text).toBe('@');
+  });
+
+  it('Ctrl+S calls the host, from the canvas and from a text being written; reload never reaches the browser', () => {
+    const onSaveShortcut = vi.fn();
+    const { root, svg } = open({ formatVersion: '1.0', objects: [note('a', 0, 0)] }, { onSaveShortcut });
+    root.focus();
+    expect(fireEvent.keyDown(root, { key: 's', ctrlKey: true })).toBe(false);
+    click(svg, [100, 100]);
+    fireEvent.keyDown(root, { key: 'Enter' });
+    expect(fireEvent.keyDown(canvasEditor()!, { key: 's', metaKey: true })).toBe(false);
+    expect(onSaveShortcut).toHaveBeenCalledTimes(2);
+    expect(fireEvent.keyDown(canvasEditor()!, { key: 'd', ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(root, { key: 'r', ctrlKey: true })).toBe(false);
+  });
+
+  it('Ctrl+C without a copy event (Safari) still copies, and Ctrl+V pastes the objects', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    try {
+      const { ref, root, svg } = open({ formatVersion: '1.0', objects: [note('a', 0, 0, { text: 'idea' })] });
+      click(svg, [100, 100]);
+      root.focus();
+      expect(fireEvent.keyDown(root, { key: 'c', metaKey: true })).toBe(true);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      });
+      expect(writeText).toHaveBeenCalledWith('idea');
+      // The clipboard holds the text alone: being the last copy's, the objects are pasted.
+      fireEvent.paste(root, { clipboardData: { getData: (type: string) => (type === 'text/plain' ? 'idea' : ''), files: [] } });
+      const notes = ofType<BoardNote>(ref, 'note');
+      expect(notes).toHaveLength(2);
+      expect(notes.map((each) => each.color)).toEqual([notes[0]!.color, notes[0]!.color]);
+
+      // Cut the same way: the selection goes once the copy is made.
+      writeText.mockClear();
+      fireEvent.keyDown(root, { key: 'x', ctrlKey: true });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      });
+      expect(writeText).toHaveBeenCalledWith('idea');
+      expect(ofType<BoardNote>(ref, 'note')).toHaveLength(1);
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+});

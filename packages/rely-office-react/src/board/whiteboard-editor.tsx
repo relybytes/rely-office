@@ -59,6 +59,7 @@ import { BoardIcon, type BoardIconName } from './board-icons.js';
 import { BoardImageError, imageUrl, prepareBoardImage } from './board-images.js';
 import { BoardContextMenu, type BoardMenuItem } from './board-menu.js';
 import { pasteMenuItem } from '../menu/clipboard.js';
+import { isCommand, keepBrowserKeys, typesCharacter } from '../keyboard.js';
 import { GRID_STEP, SNAP_THRESHOLD, snapAngle, snapEdge, snapLinesOf, snapMove, type SnapLines } from './board-snap.js';
 import { GeometryIcon, QuickInsertPalette, SHAPE_DRAG_TYPE, ShapeMenu, type InsertEntry } from './board-insert.js';
 import {
@@ -260,6 +261,11 @@ export interface WhiteboardEditorProps {
    * more), so a host can take its own rows, such as files from its drive.
    */
   onExternalDrop?: (event: ReactDragEvent<HTMLElement>, at: BoardPoint) => boolean;
+  /**
+   * Called on Ctrl+S (Cmd+S on a Mac) anywhere in the editor, for the host to save or keep a
+   * version. The browser's "Save page as" never opens from the editor, with or without it.
+   */
+  onSaveShortcut?: () => void;
 }
 
 /** What an entry of the host in the quick insert palette gets when it runs. */
@@ -688,6 +694,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   // menu's Paste, which cannot read the board's own data type there, uses it while that text is
   // still what the system clipboard holds.
   const lastCopy = useRef<{ copy: BoardClipboard; text: string } | null>(null);
+  // A Ctrl+C or Ctrl+X whose copy or cut event has not come yet (Safari may not send one).
+  const pendingCopy = useRef<'copy' | 'cut' | null>(null);
   // Where an image chosen from the palette goes once its file is picked.
   const pendingImageAt = useRef<BoardPoint | null>(null);
   // The object whose connection dots show after the pointer rested on it, and the timer for it.
@@ -2145,7 +2153,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (floating && target !== rootRef.current && floating.contains(target) && toolbarKey(event, floating, target)) return;
     if (target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     // AltGr arrives as Ctrl and Alt: the character it types is no command.
-    const command = (event.ctrlKey || event.metaKey) && !event.getModifierState?.('AltGraph');
+    const command = isCommand(event);
     const key = event.key;
     if (target !== rootRef.current && target.closest?.('[role="toolbar"], [role="dialog"]')) {
       // In the main toolbar or a dialog Enter, Space, Tab and the arrows work its controls; Esc goes
@@ -2179,6 +2187,20 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (key === ' ') {
       setSpaceDown(true);
       event.preventDefault();
+      return;
+    }
+    if (command && !event.shiftKey && !event.altKey && (key.toLowerCase() === 'c' || key.toLowerCase() === 'x')) {
+      // The copy or cut event does the work; should it not come (Safari on a canvas with no text
+      // selected), the copy is made from here, its text put on the clipboard when the browser allows.
+      if (editing || selected.length === 0) return;
+      const mode = key.toLowerCase() === 'x' && canEdit ? 'cut' : 'copy';
+      pendingCopy.current = mode;
+      setTimeout(() => {
+        if (pendingCopy.current !== mode) return;
+        pendingCopy.current = null;
+        copyFromMenu();
+        if (mode === 'cut') removeIds(selection);
+      }, 0);
       return;
     }
     if (command && key.toLowerCase() === 'z') {
@@ -2272,7 +2294,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       setTool('select');
       return;
     }
-    if (key === 'Enter' && selected.length === 1 && canEdit) {
+    if ((key === 'Enter' || key === 'F2') && selected.length === 1 && canEdit) {
+      // Enter, or F2 as in a file manager, edits the text of the selected object.
       event.preventDefault();
       setEditing(selected[0]!.id);
       return;
@@ -2298,7 +2321,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       else zoomToSelection();
       return;
     }
-    if (canEdit && tool === 'select' && holdsText(only) && key.length === 1 && key !== ' ' && !event.altKey) {
+    if (canEdit && tool === 'select' && holdsText(only) && key !== ' ' && typesCharacter(event)) {
       // Typing on a selected note, shape or text starts editing it: the character replaces its text.
       // Only with the select tool: with a creation or the connector tool on, C, Q and the tool keys
       // keep their meaning, and Enter edits the selected object.
@@ -2510,6 +2533,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   };
 
   const onCopy = (event: ReactClipboardEvent<HTMLDivElement>) => {
+    pendingCopy.current = null;
     if (editing || selected.length === 0 || insideControls(event.target)) return;
     event.preventDefault();
     const copy = clipboardOf(selected);
@@ -2590,6 +2614,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   };
 
   const onCut = (event: ReactClipboardEvent<HTMLDivElement>) => {
+    pendingCopy.current = null;
     if (editing || selected.length === 0 || !canEdit || insideControls(event.target)) return;
     onCopy(event);
     removeIds(selection);
@@ -2613,7 +2638,16 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       return;
     }
     const html = data.getData('text/html');
-    const text = data.getData('text/plain') || (html ? htmlText(html) : '');
+    const own = lastCopy.current;
+    const plain = data.getData('text/plain');
+    if (own && plain === own.text && (plain !== '' || !html)) {
+      // The text this editor's last copy put on the clipboard, with no board of its own (a copy
+      // made without a copy event, as in Safari): that copy is pasted as board objects.
+      event.preventDefault();
+      pasteBoard(own.copy, at);
+      return;
+    }
+    const text = plain || (html ? htmlText(html) : '');
     if (text.trim()) {
       event.preventDefault();
       add(pastedText(text, at));
@@ -3578,7 +3612,11 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       role="application"
       aria-roledescription={labels.canvas}
       aria-label={labels.canvas}
-      onKeyDown={onKeyDown}
+      onKeyDown={(event) => {
+        onKeyDown(event);
+        // Save, bookmark and reload never reach the browser, whatever has the focus in the editor.
+        keepBrowserKeys(event, props.onSaveShortcut);
+      }}
       onKeyUp={onKeyUp}
       onCopy={onCopy}
       onCut={onCut}
