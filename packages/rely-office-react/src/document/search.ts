@@ -40,34 +40,55 @@ export const searchKey = new PluginKey<SearchState>('relySearch');
 
 const EMPTY: SearchState = { query: '', caseSensitive: false, matches: [], current: -1 };
 
+/** A text folded for a search without case, one character at a time so offsets stay aligned. */
+function fold(text: string, caseSensitive: boolean): string {
+  if (caseSensitive) return text;
+  let folded = '';
+  for (const char of text) folded += char.toLocaleLowerCase();
+  return folded;
+}
+
 /**
  * Every place a text is in a document. Text is read a block at a time, so a match never spans
  * two paragraphs, and an inline atom (an image, a note reference) breaks it as a space would.
+ * Text a tracked change deleted is not read: it is no longer part of the document's text.
  */
 export function findMatches(doc: ProseMirrorNode, query: string, caseSensitive: boolean): SearchMatch[] {
   if (query.length === 0) return [];
-  const wanted = caseSensitive ? query : query.toLocaleLowerCase();
+  const wanted = fold(query, caseSensitive);
   const matches: SearchMatch[] = [];
   doc.descendants((node, position) => {
     if (!node.isTextblock) return true;
     let text = '';
-    const offsets: number[] = [];
+    // For each code unit of the folded text, where its character starts and ends in the document.
+    const starts: number[] = [];
+    const ends: number[] = [];
     node.forEach((child, offset) => {
       if (child.isText) {
-        for (let index = 0; index < child.text!.length; index += 1) offsets.push(position + 1 + offset + index);
-        text += child.text;
+        if (child.marks.some((mark) => mark.type.name === 'deletion')) return;
+        let index = 0;
+        for (const char of child.text!) {
+          const folded = fold(char, caseSensitive);
+          const from = position + 1 + offset + index;
+          for (let unit = 0; unit < folded.length; unit += 1) {
+            starts.push(from);
+            ends.push(from + char.length);
+          }
+          text += folded;
+          index += char.length;
+        }
       } else {
-        offsets.push(-1);
-        text += '\u0000';
+        starts.push(-1);
+        ends.push(-1);
+        text += '0000';
       }
     });
-    const haystack = caseSensitive ? text : text.toLocaleLowerCase();
-    let at = haystack.indexOf(wanted);
+    let at = text.indexOf(wanted);
     while (at !== -1) {
-      const start = offsets[at];
-      const end = offsets[at + wanted.length - 1];
-      if (start >= 0 && end >= 0) matches.push({ from: start, to: end + 1 });
-      at = haystack.indexOf(wanted, at + Math.max(1, wanted.length));
+      const start = starts[at];
+      const end = ends[at + wanted.length - 1];
+      if (start >= 0 && end >= 0) matches.push({ from: start, to: end });
+      at = text.indexOf(wanted, at + Math.max(1, wanted.length));
     }
     return false;
   });

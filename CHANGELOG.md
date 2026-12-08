@@ -14,6 +14,21 @@ below 1.0, a minor version may change the API.
   opens the menu again instead of nothing.
 - React: on a Mac, shortcut hints written with a localised Shift (`Ctrl+Maiusc+]`, `Maiusc+1`)
   take the Mac symbols, and the whiteboard's Delete entry shows `⌫` as the other editors do.
+- Documents: Clear formatting (menu and toolbar) removes only formatting; tracked insertions and
+  deletions, comment ranges and links stay.
+- Documents: find and replace skips text a tracked change deleted, so with track changes on a
+  replaced match is no match any more and Replace all run twice does not insert the text again.
+- Documents: find works after letters whose lower case is longer (Turkish `İ`): later matches
+  are no longer dropped or highlighted one character off.
+- Documents: accepting a tracked deletion of a table or of rows removes them instead of leaving
+  an empty grid, and paragraphs that held only deleted text go too.
+- Documents: Ctrl+K opens the link field, as the context menu says.
+- Documents: Ctrl+F or Ctrl+H with the find box open gives it the focus back.
+- Documents: opening the link field from the menu while Find is open clears the find highlights.
+- Documents: after the format painter's brush was used, Ctrl+Shift+V pastes as plain text again,
+  as the context menu says, instead of painting the format once more.
+- Documents: toolbar commands (Undo, Redo, Insert table, ...) no longer carry `aria-pressed`, so
+  screen readers no longer announce them as toggle buttons.
 
 ## 0.19.0
 

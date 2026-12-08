@@ -18,9 +18,9 @@ declare module '@tiptap/core' {
        * (the default, as Ctrl+Shift+C) only keeps it for `pasteFormat`.
        */
       copyFormat: (mode?: FormatPainterMode) => ReturnType;
-      /** Give the selection the copied formatting; a painter armed `once` turns off. */
+      /** Give the selection the copied formatting; a painter armed `once` turns off and forgets it. */
       pasteFormat: () => ReturnType;
-      /** Turn the painter off, keeping the copied formatting for `pasteFormat`. */
+      /** Turn the painter off and forget the formatting the paintbrush copied. */
       stopFormatPainter: () => ReturnType;
     };
   }
@@ -171,6 +171,12 @@ export function applyFormat(tr: Transaction, format: PaintedFormat): void {
   for (const [node, position] of blocks) paintBlock(tr, node, position, paragraph);
 }
 
+/**
+ * The painter once the paintbrush is done: off, and with nothing copied, so Ctrl+Shift+V goes
+ * back to the browser's paste as plain text. Only Ctrl+Shift+C keeps a format for Ctrl+Shift+V.
+ */
+const PAINTER_DONE: FormatPainterState = { format: null, mode: 'off' };
+
 /** A transaction that only changes the painter's state: not undone, not recorded as a change. */
 function painterMeta(tr: Transaction, next: Partial<FormatPainterState>): Transaction {
   return tr.setMeta(formatPainterKey, next).setMeta('addToHistory', false).setMeta(TRACK_SKIP, true);
@@ -182,7 +188,7 @@ function paint(view: EditorView): boolean {
   if (!format) return false;
   const tr = view.state.tr;
   applyFormat(tr, format);
-  if (mode === 'once') tr.setMeta(formatPainterKey, { mode: 'off' });
+  if (mode === 'once') tr.setMeta(formatPainterKey, PAINTER_DONE);
   view.dispatch(tr);
   return true;
 }
@@ -191,7 +197,9 @@ function paint(view: EditorView): boolean {
  * The format painter, as Word's: copy the formatting of the selection, then paint it on the
  * next selection made with the mouse or the keyboard (Shift released), once or until Escape.
  * Ctrl+Shift+C copies and Ctrl+Shift+V pastes the formatting, as in Word; Ctrl+Shift+V with
- * nothing copied is left to the browser (paste as plain text). Painting is an ordinary
+ * nothing copied is left to the browser (paste as plain text). The paintbrush forgets its
+ * format when it is done, so it never takes Ctrl+Shift+V away from the paste as plain text the
+ * menu offers with it. Painting is an ordinary
  * transaction, so undo takes it back in one step and a shared document carries it.
  */
 export const RelyFormatPainter = Extension.create({
@@ -211,7 +219,7 @@ export const RelyFormatPainter = Extension.create({
           if (!format) return false;
           if (dispatch) {
             applyFormat(tr, format);
-            if (mode === 'once') tr.setMeta(formatPainterKey, { mode: 'off' });
+            if (mode === 'once') tr.setMeta(formatPainterKey, PAINTER_DONE);
           }
           return true;
         },
@@ -219,7 +227,7 @@ export const RelyFormatPainter = Extension.create({
         () =>
         ({ state, tr, dispatch }) => {
           if (formatPainterState(state).mode === 'off') return false;
-          if (dispatch) painterMeta(tr, { mode: 'off' });
+          if (dispatch) painterMeta(tr, PAINTER_DONE);
           return true;
         },
     };

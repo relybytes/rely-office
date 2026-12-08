@@ -160,8 +160,10 @@ editable element has the class `rely-format-painting`, which draws a brush curso
 `--rely-format-painter-cursor` (the copy cursor where a browser draws no SVG cursor).
 Ctrl+Shift+C copies the formatting without arming the painter and Ctrl+Shift+V puts it on the
 selection, as in Word; with nothing copied Ctrl+Shift+V is left to the browser, which pastes as
-plain text. No other binding of the editor uses them, but a browser may keep Ctrl+Shift+C for its
-developer tools.
+plain text. The brush forgets what it copied once it is done (a single paint, Escape or a click
+that turns it off), so after using it Ctrl+Shift+V is again the paste as plain text the context
+menu offers; only Ctrl+Shift+C keeps a formatting for Ctrl+Shift+V. No other binding of the
+editor uses them, but a browser may keep Ctrl+Shift+C for its developer tools.
 
 What is copied:
 
@@ -190,6 +192,24 @@ it back in one step too. `readFormat(state)` and `applyFormat(tr, format)` are e
 host's own commands.
 
 Tested in `src/document/format-painter.test.tsx` and, shared, in `test/collab-editors.test.tsx`.
+
+### Tracked changes, find and Clear formatting
+
+- **Accepting a deletion** (or rejecting an insertion), one change or all of them, deletes the
+  text and then the blocks that deleting it left empty (`deleteTrackedRanges` in
+  `track-changes.ts`): a table whose cells are all empty (a table deleted while changes were
+  tracked; a document left with nothing holds an empty paragraph), a row whose cells are all empty
+  (a deleted row), and a paragraph that held only deleted text. A block that was empty before is
+  kept, and a cell or a list item keeps one paragraph.
+- **Find and replace** (`findMatches` in `search.ts`) reads the text as it will be: text with the
+  `deletion` mark is skipped, so a match replaced with track changes on is no match any more and
+  Replace all can be run again safely. A search without case folds one character at a time, so a
+  letter whose lower case is longer (`İ`) does not shift the matches after it.
+- **Clear formatting**, in the context menu and the toolbar, removes `FORMATTING_MARKS` only
+  (`removeFormattingMarks`) and turns the blocks into paragraphs: tracked changes, comment ranges
+  and links stay.
+
+Tested in `src/document/editor-fixes.test.tsx`.
 
 ## Writing an odt
 

@@ -70,8 +70,9 @@ and TipTap's, plus these.
 | Ctrl+A | Select the whole text. |
 | Delete, Backspace | Delete (kept as a tracked deletion with track changes on). |
 | Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic, underline. |
-| Ctrl+Shift+C, Ctrl+Shift+V | Copy and paste a formatting. |
-| Ctrl+F, Ctrl+H | Find and replace (with the toolbar shown). |
+| Ctrl+Shift+C, Ctrl+Shift+V | Copy and paste a formatting. With nothing copied by Ctrl+Shift+C (or once the format painter's brush is done), Ctrl+Shift+V is the browser's paste as plain text. |
+| Ctrl+F, Ctrl+H | Find and replace (with the toolbar shown). With the find box already open, the focus goes back to it, its text selected. |
+| Ctrl+K | Insert or edit a link: opens the toolbar's link field (with the toolbar shown). |
 | Enter, Shift+Enter in the find box | Next match, previous match. |
 | Escape | Closes the find box (from inside it) and the side panel when it floats over the page. |
 | Ctrl+S | `onSaveShortcut`. |
