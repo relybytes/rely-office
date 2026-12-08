@@ -18,6 +18,7 @@ export {
   SHEET_MUTATORS,
   SHEET_NAMED_MUTATORS,
   isSheetMutator,
+  movedSheetIndex,
   shiftIndex,
   shiftSpan,
   transformSheetOperation,

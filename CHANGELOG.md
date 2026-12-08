@@ -47,6 +47,8 @@ below 1.0, a minor version may change the API.
   shared workbook, where the four are new mutators with their undo: a room that checks the
   operations it accepts must allow `duplicateSheet(number, string)`, `moveSheet(number, number)`,
   `setSheetHidden(number, boolean)` and `setSheetTabColor(number, string | null)`.
+  `movedSheetIndex(index, from, to)`, exported from `@relybytes/rely-office-react/collab`, gives
+  where a sheet index lands once another sheet moved.
 - Spreadsheet: the cell menu gains Cut, Copy, Paste, Paste values only, Paste formats only, Clear
   contents, Clear formatting, Merge, Unmerge, Sort range, Create or Remove a filter, Insert comment,
   Insert chart and Define named range; the row and column menus start with Cut, Copy and Paste and
