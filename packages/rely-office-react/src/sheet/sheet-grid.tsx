@@ -1008,9 +1008,20 @@ const SheetGridView = forwardRef(function SheetGridView(
       selectColumns(selected.left, selected.right);
     } else if (event.key === 'ArrowDown' && event.altKey && !command && activeList) {
       openListMenu();
+    } else if (event.key in steps && command) {
+      // Ctrl+Arrow jumps to the edge of the data, as in every spreadsheet.
+      const [rowStep, columnStep] = steps[event.key];
+      moveTo(dataEdge(from, rowStep, columnStep), event.shiftKey);
     } else if (event.key in steps) {
       const [rowStep, columnStep] = steps[event.key];
       moveTo({ row: from.row + rowStep, column: from.column + columnStep }, event.shiftKey);
+    } else if (event.key === 'Home') {
+      moveTo(command ? { row: 0, column: 0 } : { row: from.row, column: 0 }, event.shiftKey);
+    } else if (event.key === 'End' && command) {
+      moveTo({ row: usedWindow.bottom, column: usedWindow.right }, event.shiftKey);
+    } else if (event.key === 'PageDown' || event.key === 'PageUp') {
+      const page = Math.max(1, visible.bottom - visible.top - 1);
+      moveTo({ row: Math.max(0, from.row + (event.key === 'PageDown' ? page : -page)), column: from.column }, event.shiftKey);
     } else if (event.key === 'Tab' || event.key === 'Enter') {
       const backwards = event.shiftKey;
       const step = event.key === 'Tab' ? { row: 0, column: backwards ? -1 : 1 } : { row: backwards ? -1 : 1, column: 0 };
@@ -1161,6 +1172,42 @@ const SheetGridView = forwardRef(function SheetGridView(
     event.clipboardData.setData('text/plain', text);
     remember(text, mode === 'cut' && editable ? 'cut' : 'copy');
     event.preventDefault();
+  };
+
+  /**
+   * Where Ctrl+Arrow lands from `from`: the last filled cell of the run it stands in, the next
+   * filled cell past a gap, or the edge of the data (the first row or column going back).
+   */
+  const dataEdge = (from: CellPosition, rowStep: number, columnStep: number): CellPosition => {
+    const vertical = rowStep !== 0;
+    const step = rowStep + columnStep > 0 ? 1 : -1;
+    const index = vertical ? from.row : from.column;
+    const limit = Math.max(vertical ? usedWindow.bottom : usedWindow.right, index);
+    const end = step > 0 ? limit : 0;
+    const at = (position: number): CellPosition => (vertical ? { row: position, column: from.column } : { row: from.row, column: position });
+    const line: CellWindow = vertical
+      ? { top: 0, bottom: limit, left: from.column, right: from.column }
+      : { top: from.row, bottom: from.row, left: 0, right: limit };
+    let filled: Set<number>;
+    try {
+      filled = new Set(
+        sheet
+          .cells(workbook.index, line)
+          .filter((cell) => cell.input !== '' || cell.kind !== 'empty')
+          .map((cell) => (vertical ? cell.row : cell.column)),
+      );
+    } catch {
+      return at(end);
+    }
+    let position = index;
+    if (position === end) return at(position);
+    if (filled.has(position) && filled.has(position + step)) {
+      while (position !== end && filled.has(position + step)) position += step;
+      return at(position);
+    }
+    position += step;
+    while (position !== end && !filled.has(position)) position += step;
+    return at(position);
   };
 
   /** Choose the used range, or the whole sheet when the used range is already chosen. */
