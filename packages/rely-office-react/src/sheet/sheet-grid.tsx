@@ -77,7 +77,7 @@ import {
   type ValidationChoice,
 } from './sheet-menus.js';
 import { RelyOfficeError, SheetEngineError, WorkbookTooLargeToEditError, toSheetEngineError } from '../runtime/shared.js';
-import { isCommand, isTypingTarget, keepBrowserKeys, typesCharacter } from '../keyboard.js';
+import { deleteKeyHint, isCommand, isTypingTarget, keepBrowserKeys, typesCharacter } from '../keyboard.js';
 import { pasteMenuItem, readClipboard, writeClipboardText } from '../menu/clipboard.js';
 import { isContextMenuKey } from '../menu/use-context-menu.js';
 
@@ -1038,7 +1038,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         key: 'clearContents',
         separator: true,
         label: words.clearContents,
-        shortcut: 'Del',
+        shortcut: deleteKeyHint(words.deleteKey),
         onSelect: () => mutate(() => sheet.clearRange(workbook.index, selected)),
       },
       { key: 'clearFormatting', label: words.clearFormatting, onSelect: () => mutate(() => sheet.clearStyles(workbook.index, selected)) },
@@ -1186,7 +1186,7 @@ const SheetGridView = forwardRef(function SheetGridView(
       {
         key: 'delete',
         label: words.deleteChart,
-        shortcut: 'Del',
+        shortcut: deleteKeyHint(words.deleteKey),
         destructive: true,
         onSelect: () => {
           setChosenChart(null);

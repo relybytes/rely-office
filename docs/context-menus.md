@@ -27,7 +27,7 @@ An entry (`ContextMenuItem`) is:
 | `id` | unique in its menu; also the entry's `data-action` |
 | `label` | the entry's name |
 | `run` | what it does; an entry with a `submenu` opens it instead |
-| `shortcut` | the shortcut that does the same, shown in a `kbd` at the end (hidden from the entry's accessible name) |
+| `shortcut` | the shortcut that does the same, shown in a `kbd` at the end (hidden from the entry's accessible name); written as on Windows (`Ctrl+C`, `Ctrl+Shift+V`), a Mac shows it with its symbols (`⌘C`, `⇧⌘V`, see [Shortcut hints](#shortcut-hints)) |
 | `disabled` | shown and announced (`aria-disabled`), skipped by the keys, never run |
 | `hint` | why the entry is off or what it needs: shown under the label and announced as its description (`aria-describedby`) |
 | `separator` | a line above the entry |
@@ -117,8 +117,9 @@ Firefox and Safari, and only in a secure context. So:
    the context is not secure, or the user refuses.
 3. `pasteMenuItem(labels, { internal, run })` builds the Paste entry: on when the editor has its
    own copy (`internal`) or `canReadClipboard()`; otherwise disabled with the hint
-   `pasteUnavailable` ("Use Ctrl+V to paste: this browser does not let the page read the
-   clipboard"), so the user knows the shortcut still works.
+   `pasteUnavailable(keys)` ("Use Ctrl+V to paste: this browser does not let the page read the
+   clipboard", with `⌘V` on a Mac, where only Cmd+V fires the paste event), so the user knows
+   the shortcut still works.
 
 Every editor's Paste uses it: the whiteboard's own copy, the shapes copied in a slide editor and
 the cells copied in the workbook come first; the document and text editors have no copy of their
@@ -139,9 +140,22 @@ instead, and the presentation editor uses it on the text being written.
 ## Labels
 
 `ContextMenuLabels` holds the words every menu shares: `contextMenu`, `cut`, `copy`, `paste`,
-`pastePlainText`, `pasteUnavailable`, `delete`, `duplicate`, `selectAll`, `undo`, `redo`,
-`rename`. The actions only one editor has (insert rows, bring to front, ...) stay in that editor's
-`labels.ts`, in both languages, as the menu names do.
+`pastePlainText`, `pasteUnavailable` (a function of the paste keys), `delete`, `deleteKey`,
+`duplicate`, `selectAll`, `undo`, `redo`, `rename`. The actions only one editor has (insert rows,
+bring to front, ...) stay in that editor's `labels.ts`, in both languages, as the menu names do.
+
+## Shortcut hints
+
+Menus write their shortcuts once, as Windows does, and `ContextMenu` draws them through
+`shortcutHint` (`keyboard.ts`): unchanged on Windows and Linux, and on a Mac, Apple devices told by
+`isApplePlatform()`, with the modifiers as symbols in the order macOS menus use (`⌥`, `⇧`, then
+`⌘` for Ctrl or Cmd): `Ctrl+Shift+V` reads `⇧⌘V`, as Google Docs and Sheets show them there. A
+shortcut with a modifier it does not know is left as written.
+
+The delete entries (clear contents, delete a chart, a slide, a shape, an image) name the key that
+deletes with the label `deleteKey`, as the keyboard prints it: `Canc` in Italian, `Del` in English,
+and `⌫` on a Mac (`deleteKeyHint`), so an action reads the same in the editors and in the rest of
+the product.
 
 ## The editors' menus
 

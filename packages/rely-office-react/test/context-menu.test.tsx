@@ -16,6 +16,7 @@ import {
   type ContextMenuItem,
   type UseContextMenuOptions,
 } from '../src/index.js';
+import { deleteKeyHint, shortcutHint } from '../src/keyboard.js';
 
 function entry(name: string | RegExp): HTMLElement {
   return screen.getByRole('menuitem', { name });
@@ -361,8 +362,17 @@ describe('Paste from a menu', () => {
       expect(pasteMenuItem(ITALIAN_CONTEXT_MENU_LABELS, { internal: false, run })).toMatchObject({
         label: 'Incolla',
         disabled: true,
-        hint: ITALIAN_CONTEXT_MENU_LABELS.pasteUnavailable,
+        hint: 'Usa Ctrl+V per incollare: questo browser non permette alla pagina di leggere gli appunti',
       });
+      // A Mac pastes with Cmd+V: the hint names the key that works there.
+      const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+      try {
+        expect(pasteMenuItem(ENGLISH_CONTEXT_MENU_LABELS, { internal: false, run }).hint).toBe(
+          'Use ⌘V to paste: this browser does not let the page read the clipboard',
+        );
+      } finally {
+        platform.mockRestore();
+      }
     });
     await withClipboard({ readText: async () => 'x' }, () => {
       expect(canReadClipboard()).toBe(true);
@@ -386,6 +396,32 @@ describe('Paste from a menu', () => {
     await withClipboard(undefined, async () => {
       expect(await readClipboard()).toBeNull();
     });
+  });
+});
+
+describe('the shortcut hints', () => {
+  it('stay as written on Windows and Linux and take the Mac symbols on a Mac', () => {
+    expect(shortcutHint('Ctrl+Shift+V', false)).toBe('Ctrl+Shift+V');
+    expect(shortcutHint('Ctrl+C', true)).toBe('⌘C');
+    expect(shortcutHint('Ctrl+Shift+V', true)).toBe('⇧⌘V');
+    expect(shortcutHint('Shift+Alt+Ctrl+K', true)).toBe('⌥⇧⌘K');
+    expect(shortcutHint('Ctrl+]', true)).toBe('⌘]');
+    expect(shortcutHint('Ctrl++', true)).toBe('⌘+');
+    expect(shortcutHint('V', true)).toBe('V');
+    expect(shortcutHint('Fn+F2', true)).toBe('Fn+F2');
+    expect(deleteKeyHint(ITALIAN_CONTEXT_MENU_LABELS.deleteKey, false)).toBe('Canc');
+    expect(deleteKeyHint(ENGLISH_CONTEXT_MENU_LABELS.deleteKey, false)).toBe('Del');
+    expect(deleteKeyHint(ITALIAN_CONTEXT_MENU_LABELS.deleteKey, true)).toBe('⌫');
+  });
+
+  it('are drawn as the platform writes them', () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      render(<ContextMenu label="Actions" x={10} y={10} items={items(() => undefined)} onClose={() => undefined} />);
+      expect(entry('Copy').querySelector('kbd')?.textContent).toBe('⌘C');
+    } finally {
+      platform.mockRestore();
+    }
   });
 });
 

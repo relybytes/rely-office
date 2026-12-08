@@ -34,7 +34,10 @@ below 1.0, a minor version may change the API.
   Shift with a right click keeps the browser's menu for spelling), `pasteMenuItem`,
   `readClipboard` and `canReadClipboard` for Paste from a menu, and the generic labels
   `ITALIAN_CONTEXT_MENU_LABELS` and `ENGLISH_CONTEXT_MENU_LABELS`. Every editor's menus are built
-  on it.
+  on it. Shortcut hints are written once as on Windows (`Ctrl+Shift+V`) and drawn with the Mac
+  symbols on Apple devices (`⇧⌘V`); `pasteUnavailable` is a function of the paste keys, so its
+  hint names `⌘V` there, and `deleteKey` names the key that deletes (`Canc`, `Del`, `⌫` on a
+  Mac).
 - Spreadsheet engine: `duplicateSheet(sheet, name)` copies a sheet just after it (cells, looks,
   rules, comments, charts, pictures, pivot tables and its names) and returns the copy's index,
   `moveSheet(from, to)` moves a sheet, `setSheetHidden(sheet, hidden)` hides or shows its tab
@@ -50,7 +53,7 @@ below 1.0, a minor version may change the API.
   the column menu creates a filter; a sheet tab has a menu (rename, insert, duplicate, delete, move
   left and right, hide, unhide, tab colour) and a chart on the grid one too (edit, delete). A grid
   that cannot be changed opens Copy and Select all. New labels: `cut`, `copy`, `paste`,
-  `pasteValuesOnly`, `pasteFormatsOnly`, `pasteUnavailable`, `pasteFormatsUnavailable`,
+  `pasteValuesOnly`, `pasteFormatsOnly`, `pasteUnavailable`, `pasteFormatsUnavailable`, `deleteKey`,
   `selectAll`, `clearContents`, `clearFormatting`, `sortRangeAscending`, `sortRangeDescending`,
   `createFilter`, `removeFilter`, `insertComment`, `defineNamedRange`, `sheetMenu`,
   `renameSheetEntry`, `insertSheet`, `duplicateSheet`, `deleteSheet`, `moveSheetLeft`,
@@ -60,16 +63,16 @@ below 1.0, a minor version may change the API.
   format painter, Clear formatting, Insert link, Add comment), with Open, Copy address, Edit and
   Remove on a link, rows, columns, merge, split and delete on a table, and Cut, Copy, Edit alt text
   and Delete on an image; Copy and Select all when the document cannot be changed. New labels:
-  `contextMenu`, `cut`, `copy`, `paste`, `pastePlainText`, `pasteUnavailable`, `selectAll`,
-  `insertLink`, `editLink`, `openLink`, `copyLinkAddress`, `insertRowAbove`, `insertRowBelow`,
-  `insertColumnLeft`, `insertColumnRight`, `deleteImage`, `editAltText`, `altText`, `apply`,
-  `cancel`.
+  `contextMenu`, `cut`, `copy`, `paste`, `pastePlainText`, `pasteUnavailable`, `deleteKey`,
+  `selectAll`, `insertLink`, `editLink`, `openLink`, `copyLinkAddress`, `insertRowAbove`,
+  `insertRowBelow`, `insertColumnLeft`, `insertColumnRight`, `deleteImage`, `editAltText`,
+  `altText`, `apply`, `cancel`.
 - Presentations: context menus on a slide thumbnail (new, duplicate, delete, move up and down,
   hide in the show), on the shapes (cut, copy, paste, duplicate, delete, forward, backward, to the
   front, to the back, edit text), on the empty slide (paste, select all, text box, rectangle,
   ellipse) and on the text being written (cut, copy, paste, select all). New labels: `slideMenu`,
   `shapeMenu`, `canvasMenu`, `textMenu`, `bringToFront`, `sendToBack`, `editText`, `selectAll`,
-  `pasteUnavailable`; new export `withShapeAtEdge`.
+  `pasteUnavailable`, `deleteKey`; new export `withShapeAtEdge`.
 - Text files: a context menu with Cut, Copy, Paste and Select all, steps of the editor's own undo.
   New labels: `contextMenu`, `cut`, `copy`, `paste`, `pasteUnavailable`, `selectAll`.
 - Whiteboard: the canvas menu inserts a shape, a text or a frame where it opened (Insert here). New

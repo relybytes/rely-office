@@ -19,7 +19,7 @@ import {
 import { mediaDataUrl, sniffImageType } from '../document/media.js';
 import type { Frame, Presentation, Slide, SlideRun, SlideShape, SlideTable, TextBody } from '../model.js';
 import { PoweredBy } from '../powered-by.js';
-import { isCommand, isTypingTarget, keepBrowserKeys } from '../keyboard.js';
+import { deleteKeyHint, isCommand, isTypingTarget, keepBrowserKeys } from '../keyboard.js';
 import { pasteMenuItem, readClipboard, writeClipboardText } from '../menu/clipboard.js';
 import { ContextMenu, type ContextMenuItem } from '../menu/context-menu.js';
 import { copyText, cutText, pasteText, selectAllText } from '../menu/text-actions.js';
@@ -806,7 +806,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
   const slideItems = (): ContextMenuItem[] => [
     { id: 'addSlide', label: words.addSlide, run: thenFocus(addSlide, () => slideIndex + 1) },
     { id: 'duplicateSlide', label: words.duplicateSlide, shortcut: 'Ctrl+D', run: thenFocus(duplicateSlide, () => slideIndex + 1) },
-    { id: 'deleteSlide', label: words.deleteSlide, shortcut: 'Del', destructive: true, disabled: presentation.slides.length <= 1, run: thenFocus(deleteSlide, () => Math.max(0, slideIndex - 1)) },
+    { id: 'deleteSlide', label: words.deleteSlide, shortcut: deleteKeyHint(words.deleteKey), destructive: true, disabled: presentation.slides.length <= 1, run: thenFocus(deleteSlide, () => Math.max(0, slideIndex - 1)) },
     { id: 'moveSlideUp', label: words.moveSlideUp, separator: true, disabled: slideIndex === 0, run: thenFocus(() => moveSlide(-1), () => slideIndex - 1) },
     { id: 'moveSlideDown', label: words.moveSlideDown, disabled: slideIndex >= presentation.slides.length - 1, run: thenFocus(() => moveSlide(1), () => slideIndex + 1) },
     { id: 'hideSlide', label: words.hideSlide, separator: true, checked: slide?.hidden ?? false, run: toggleHidden },
@@ -895,7 +895,7 @@ export const SlideEditor = forwardRef(function SlideEditor(
       { id: 'copy', label: words.copy, shortcut: 'Ctrl+C', run: copyShapes },
       pasteItem(),
       { id: 'duplicate', label: words.duplicate, shortcut: 'Ctrl+D', run: duplicateSelection },
-      { id: 'delete', label: words.deleteShape, shortcut: 'Del', destructive: true, run: deleteSelection },
+      { id: 'delete', label: words.deleteShape, shortcut: deleteKeyHint(words.deleteKey), destructive: true, run: deleteSelection },
       { id: 'bringForward', label: words.bringForward, separator: true, disabled: !one || primary === shapes.length - 1, run: bringForward },
       { id: 'sendBackward', label: words.sendBackward, disabled: !one || primary === own, run: sendBackward },
       { id: 'bringToFront', label: words.bringToFront, disabled: !one || primary === shapes.length - 1, run: () => toEdge('front') },

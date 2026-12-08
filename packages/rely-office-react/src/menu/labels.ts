@@ -14,9 +14,14 @@ export interface ContextMenuLabels {
   paste: string;
   /** Paste without formatting. */
   pastePlainText: string;
-  /** Why Paste is off: nothing was copied here and the browser does not let the page read the clipboard. */
-  pasteUnavailable: string;
+  /**
+   * Why Paste is off: nothing was copied here and the browser does not let the page read the
+   * clipboard. `keys` is the paste shortcut as the platform writes it (`Ctrl+V`, or `⌘V` on a Mac).
+   */
+  pasteUnavailable: (keys: string) => string;
   delete: string;
+  /** The name of the key that deletes, shown as a menu entry's shortcut; a Mac shows `⌫` instead. */
+  deleteKey: string;
   duplicate: string;
   selectAll: string;
   undo: string;
@@ -30,8 +35,9 @@ export const ENGLISH_CONTEXT_MENU_LABELS: ContextMenuLabels = {
   copy: 'Copy',
   paste: 'Paste',
   pastePlainText: 'Paste as plain text',
-  pasteUnavailable: 'Use Ctrl+V to paste: this browser does not let the page read the clipboard',
+  pasteUnavailable: (keys) => `Use ${keys} to paste: this browser does not let the page read the clipboard`,
   delete: 'Delete',
+  deleteKey: 'Del',
   duplicate: 'Duplicate',
   selectAll: 'Select all',
   undo: 'Undo',
@@ -45,8 +51,9 @@ export const ITALIAN_CONTEXT_MENU_LABELS: ContextMenuLabels = {
   copy: 'Copia',
   paste: 'Incolla',
   pastePlainText: 'Incolla come testo normale',
-  pasteUnavailable: 'Usa Ctrl+V per incollare: questo browser non permette alla pagina di leggere gli appunti',
+  pasteUnavailable: (keys) => `Usa ${keys} per incollare: questo browser non permette alla pagina di leggere gli appunti`,
   delete: 'Elimina',
+  deleteKey: 'Canc',
   duplicate: 'Duplica',
   selectAll: 'Seleziona tutto',
   undo: 'Annulla',

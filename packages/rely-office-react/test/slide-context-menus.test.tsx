@@ -88,6 +88,8 @@ describe('the slide thumbnail menu', () => {
     fireEvent.keyDown(thumbnail(1), { key: 'F10', shiftKey: true });
     const menu = screen.getByRole('menu', { name: 'Azioni sulla diapositiva' });
     expect(document.activeElement).toBe(entry(menu, 'Nuova diapositiva'));
+    // The delete key is named as an Italian keyboard prints it.
+    expect(entry(menu, 'Elimina diapositiva').querySelector('kbd')?.textContent).toBe('Canc');
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(document.activeElement).toBe(thumbnail(1));
     // The arrows still move through the slides.

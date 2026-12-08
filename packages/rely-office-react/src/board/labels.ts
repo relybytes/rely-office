@@ -185,7 +185,7 @@ export interface WhiteboardEditorLabels {
   paste: string;
   pasteHere: string;
   /** Why Paste is off: nothing copied on this board and the browser does not let the page read the clipboard. */
-  pasteUnavailable: string;
+  pasteUnavailable: (keys: string) => string;
   addNoteHere: string;
   /** The submenu of the empty canvas that inserts a shape, a text or a frame where it opened. */
   insertHere: string;
