@@ -1,6 +1,8 @@
 // Copyright 2026 RelyBytes S.r.l. <https://relybytes.com>
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
+import { ENGLISH_CONTEXT_MENU_LABELS, ITALIAN_CONTEXT_MENU_LABELS } from '../menu/labels.js';
+
 /** The words of the spreadsheet grid; a host passes its own language. */
 export interface SheetGridLabels {
   toolbar: string;
@@ -252,6 +254,47 @@ export interface SheetGridLabels {
   /** The markers on the headers next to hidden rows or columns, which show them again. */
   showHiddenRows: string;
   showHiddenColumns: string;
+  /** The clipboard entries of the menus. */
+  cut: string;
+  copy: string;
+  paste: string;
+  pasteValuesOnly: string;
+  pasteFormatsOnly: string;
+  /** Why Paste is off: nothing copied here and no clipboard the page may read. */
+  pasteUnavailable: string;
+  /** Why Paste formats only is off: formats come only from cells copied in this workbook. */
+  pasteFormatsUnavailable: string;
+  selectAll: string;
+  /** More entries of the cell menu. */
+  clearContents: string;
+  clearFormatting: string;
+  sortRangeAscending: string;
+  sortRangeDescending: string;
+  createFilter: string;
+  removeFilter: string;
+  insertComment: string;
+  defineNamedRange: string;
+  /** The menu of a sheet tab and its entries. */
+  sheetMenu: string;
+  renameSheetEntry: string;
+  insertSheet: string;
+  duplicateSheet: string;
+  deleteSheet: string;
+  moveSheetLeft: string;
+  moveSheetRight: string;
+  hideSheet: string;
+  /** The submenu of the hidden sheets, each shown again by its name. */
+  unhideSheet: string;
+  tabColour: string;
+  noTabColour: string;
+  /** The colours a tab can take, by `#RRGGBB`. */
+  tabColours: Record<string, string>;
+  /** The name of a copy of a sheet; `number` is 2 for the first copy, then 3, ... */
+  copyOfSheet: (name: string, number: number) => string;
+  /** The menu of a chart on the grid. */
+  chartMenu: string;
+  editChart: string;
+  deleteChart: string;
 }
 
 export const ENGLISH_SHEET_GRID_LABELS: SheetGridLabels = {
@@ -492,6 +535,47 @@ export const ENGLISH_SHEET_GRID_LABELS: SheetGridLabels = {
   fitToData: 'Fit to data',
   showHiddenRows: 'Show hidden rows',
   showHiddenColumns: 'Show hidden columns',
+  cut: ENGLISH_CONTEXT_MENU_LABELS.cut,
+  copy: ENGLISH_CONTEXT_MENU_LABELS.copy,
+  paste: ENGLISH_CONTEXT_MENU_LABELS.paste,
+  pasteValuesOnly: 'Paste values only',
+  pasteFormatsOnly: 'Paste formats only',
+  pasteUnavailable: ENGLISH_CONTEXT_MENU_LABELS.pasteUnavailable,
+  pasteFormatsUnavailable: 'Copy cells of this workbook first',
+  selectAll: ENGLISH_CONTEXT_MENU_LABELS.selectAll,
+  clearContents: 'Clear contents',
+  clearFormatting: 'Clear formatting',
+  sortRangeAscending: 'Sort range A to Z',
+  sortRangeDescending: 'Sort range Z to A',
+  createFilter: 'Create a filter',
+  removeFilter: 'Remove the filter',
+  insertComment: 'Insert comment',
+  defineNamedRange: 'Define named range',
+  sheetMenu: 'Sheet actions',
+  renameSheetEntry: ENGLISH_CONTEXT_MENU_LABELS.rename,
+  insertSheet: 'Insert sheet',
+  duplicateSheet: ENGLISH_CONTEXT_MENU_LABELS.duplicate,
+  deleteSheet: ENGLISH_CONTEXT_MENU_LABELS.delete,
+  moveSheetLeft: 'Move left',
+  moveSheetRight: 'Move right',
+  hideSheet: 'Hide sheet',
+  unhideSheet: 'Unhide sheet',
+  tabColour: 'Tab colour',
+  noTabColour: 'No colour',
+  tabColours: {
+    '#D93025': 'Red',
+    '#F29900': 'Orange',
+    '#F9CB00': 'Yellow',
+    '#1E8E3E': 'Green',
+    '#12B5CB': 'Cyan',
+    '#1A73E8': 'Blue',
+    '#9334E6': 'Purple',
+    '#80868B': 'Grey',
+  },
+  copyOfSheet: (name, number) => `Copy of ${name}${number > 2 ? ` (${number - 1})` : ''}`,
+  chartMenu: 'Chart actions',
+  editChart: 'Edit chart',
+  deleteChart: 'Delete chart',
 };
 
 export const ITALIAN_SHEET_GRID_LABELS: SheetGridLabels = {
@@ -732,4 +816,45 @@ export const ITALIAN_SHEET_GRID_LABELS: SheetGridLabels = {
   fitToData: 'Adatta ai dati',
   showHiddenRows: 'Mostra righe nascoste',
   showHiddenColumns: 'Mostra colonne nascoste',
+  cut: ITALIAN_CONTEXT_MENU_LABELS.cut,
+  copy: ITALIAN_CONTEXT_MENU_LABELS.copy,
+  paste: ITALIAN_CONTEXT_MENU_LABELS.paste,
+  pasteValuesOnly: 'Incolla solo i valori',
+  pasteFormatsOnly: 'Incolla solo il formato',
+  pasteUnavailable: ITALIAN_CONTEXT_MENU_LABELS.pasteUnavailable,
+  pasteFormatsUnavailable: 'Copia prima delle celle di questa cartella',
+  selectAll: ITALIAN_CONTEXT_MENU_LABELS.selectAll,
+  clearContents: 'Cancella i contenuti',
+  clearFormatting: 'Cancella la formattazione',
+  sortRangeAscending: "Ordina l'intervallo dalla A alla Z",
+  sortRangeDescending: "Ordina l'intervallo dalla Z alla A",
+  createFilter: 'Crea un filtro',
+  removeFilter: 'Rimuovi il filtro',
+  insertComment: 'Inserisci un commento',
+  defineNamedRange: 'Definisci un intervallo denominato',
+  sheetMenu: 'Azioni sul foglio',
+  renameSheetEntry: ITALIAN_CONTEXT_MENU_LABELS.rename,
+  insertSheet: 'Inserisci un foglio',
+  duplicateSheet: ITALIAN_CONTEXT_MENU_LABELS.duplicate,
+  deleteSheet: ITALIAN_CONTEXT_MENU_LABELS.delete,
+  moveSheetLeft: 'Sposta a sinistra',
+  moveSheetRight: 'Sposta a destra',
+  hideSheet: 'Nascondi il foglio',
+  unhideSheet: 'Mostra il foglio',
+  tabColour: 'Colore della scheda',
+  noTabColour: 'Nessun colore',
+  tabColours: {
+    '#D93025': 'Rosso',
+    '#F29900': 'Arancione',
+    '#F9CB00': 'Giallo',
+    '#1E8E3E': 'Verde',
+    '#12B5CB': 'Ciano',
+    '#1A73E8': 'Blu',
+    '#9334E6': 'Viola',
+    '#80868B': 'Grigio',
+  },
+  copyOfSheet: (name, number) => `Copia di ${name}${number > 2 ? ` (${number - 1})` : ''}`,
+  chartMenu: 'Azioni sul grafico',
+  editChart: 'Modifica il grafico',
+  deleteChart: 'Elimina il grafico',
 };

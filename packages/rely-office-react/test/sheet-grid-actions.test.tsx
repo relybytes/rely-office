@@ -40,7 +40,9 @@ describe('SheetGrid row and column actions', () => {
     const menu = screen.getByRole('menu', { name: 'Azioni sulle righe' });
     const items = within(menu).getAllByRole('menuitem');
     expect(document.activeElement).toBe(items[0]);
-    expect(items[0]!.textContent).toBe('Inserisci 1 riga sopra');
+    // Cut, Copy and Paste first, then the rows' own actions.
+    expect(items.slice(0, 3).map((item) => item.getAttribute('data-action'))).toEqual(['cut', 'copy', 'paste']);
+    expect(within(menu).getByRole('menuitem', { name: 'Inserisci 1 riga sopra' })).toBeTruthy();
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Inserisci 1 riga sotto' }));
 
     expect(screen.queryByRole('menu')).toBeNull();
