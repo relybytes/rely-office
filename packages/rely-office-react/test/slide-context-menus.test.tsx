@@ -94,6 +94,47 @@ describe('the slide thumbnail menu', () => {
     fireEvent.keyDown(thumbnail(1), { key: 'ArrowDown' });
     expect(thumbnail(2).getAttribute('aria-current')).toBe('true');
   });
+
+  test('keeps the focus on the slide a keyboard action moved, added or left current', () => {
+    vi.useFakeTimers();
+    try {
+      const { thumbnail, current } = mount({ labels: ITALIAN_SLIDE_EDITOR_LABELS });
+      const fromKeyboard = (number: number, name: string) => {
+        thumbnail(number).focus();
+        fireEvent.keyDown(thumbnail(number), { key: 'F10', shiftKey: true });
+        fireEvent.click(entry(screen.getByRole('menu'), name));
+        act(() => void vi.runAllTimers());
+      };
+      // The second slide moves up: the focus and the current slide go with it.
+      fromKeyboard(2, 'Sposta su');
+      expect(current().slides.map((slide) => slide.shapes?.length)).toEqual([1, 3]);
+      expect(document.activeElement).toBe(thumbnail(1));
+      expect(thumbnail(1).getAttribute('aria-current')).toBe('true');
+      // A second move from where the focus is moves the same slide back down.
+      fireEvent.keyDown(document.activeElement!, { key: 'F10', shiftKey: true });
+      fireEvent.click(entry(screen.getByRole('menu'), 'Sposta giù'));
+      act(() => void vi.runAllTimers());
+      expect(current().slides.map((slide) => slide.shapes?.length)).toEqual([3, 1]);
+      expect(document.activeElement).toBe(thumbnail(2));
+
+      fromKeyboard(2, 'Duplica diapositiva');
+      expect(current().slides).toHaveLength(3);
+      expect(document.activeElement).toBe(thumbnail(3));
+      expect(thumbnail(3).getAttribute('aria-current')).toBe('true');
+
+      // Deleting the last slide leaves the focus on the one before, not on the page.
+      fromKeyboard(3, 'Elimina diapositiva');
+      expect(current().slides).toHaveLength(2);
+      expect(document.activeElement).toBe(thumbnail(2));
+
+      fromKeyboard(1, 'Nuova diapositiva');
+      expect(current().slides).toHaveLength(3);
+      expect(document.activeElement).toBe(thumbnail(2));
+      expect(thumbnail(2).getAttribute('aria-current')).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the shape menu', () => {
