@@ -16,6 +16,7 @@ import type {
   FilterChoice,
   SheetChart,
 } from '../model.js';
+import { Icon, type IconName } from '../icons.js';
 import { cellName } from './geometry.js';
 import type { SheetGridLabels } from './labels.js';
 import {
@@ -95,7 +96,7 @@ export function ConditionalFormatPanel({
       <header>
         <h2>{words.conditionalFormats}</h2>
         <button type="button" className="rely-tool" aria-label={words.close} title={words.close} onClick={onClose}>
-          {'×'}
+          <Icon name="close" />
         </button>
       </header>
       {formats.length === 0 ? <p className="rely-sheet-panel-empty">{words.noRules}</p> : null}
@@ -219,7 +220,7 @@ export function ValidationPanel({
       <header>
         <h2>{words.validation}</h2>
         <button type="button" className="rely-tool" aria-label={words.close} title={words.close} onClick={onClose}>
-          {'×'}
+          <Icon name="close" />
         </button>
       </header>
       {validations.length === 0 ? <p className="rely-sheet-panel-empty">{words.noRules}</p> : null}
@@ -379,7 +380,7 @@ export function CommentPanel({
       <header>
         <h2>{words.comments}</h2>
         <button type="button" className="rely-tool" aria-label={words.close} title={words.close} onClick={onClose}>
-          {'×'}
+          <Icon name="close" />
         </button>
       </header>
       {comments.length === 0 ? <p className="rely-sheet-panel-empty">{words.noComments}</p> : null}
@@ -414,7 +415,7 @@ export function CommentPanel({
                       title={words.removeReply}
                       onClick={() => onRemoveReply(comment.row, comment.column, index)}
                     >
-                      {'×'}
+                      <Icon name="close" />
                     </button>
                   </li>
                 ))}
@@ -526,7 +527,7 @@ export function ChartPanel({
       <header>
         <h2>{words.charts}</h2>
         <button type="button" className="rely-tool" aria-label={words.close} title={words.close} onClick={onClose}>
-          {'×'}
+          <Icon name="close" />
         </button>
       </header>
       {charts.length === 0 ? <p className="rely-sheet-panel-empty">{words.noCharts}</p> : null}
@@ -662,7 +663,7 @@ export function NamesPanel({
       <header>
         <h2>{words.definedNames}</h2>
         <button type="button" className="rely-tool" aria-label={words.close} title={words.close} onClick={onClose}>
-          {'×'}
+          <Icon name="close" />
         </button>
       </header>
       {names.length === 0 ? <p className="rely-sheet-panel-empty">{words.noNames}</p> : null}
@@ -843,14 +844,14 @@ const LINES: [keyof SheetGridLabels, Border][] = [
   ['lineDouble', { style: 'double', widthEighths: 4 }],
 ];
 
-const PLACEMENTS: [BorderPlacement, keyof SheetGridLabels, string][] = [
-  ['all', 'borderAll', '▦'],
-  ['outline', 'borderOutline', '□'],
-  ['inside', 'borderInside', '┼'],
-  ['top', 'borderTop', '▔'],
-  ['bottom', 'borderBottom', '▁'],
-  ['left', 'borderLeft', '▏'],
-  ['right', 'borderRight', '▕'],
+const PLACEMENTS: [BorderPlacement, keyof SheetGridLabels & IconName][] = [
+  ['all', 'borderAll'],
+  ['outline', 'borderOutline'],
+  ['inside', 'borderInside'],
+  ['top', 'borderTop'],
+  ['bottom', 'borderBottom'],
+  ['left', 'borderLeft'],
+  ['right', 'borderRight'],
 ];
 
 /** The borders menu: where the border goes, its line and its colour. */
@@ -876,7 +877,7 @@ export function BorderMenu({
       }}
     >
       <div className="rely-sheet-border-grid">
-        {PLACEMENTS.map(([placement, key, glyph]) => (
+        {PLACEMENTS.map(([placement, key]) => (
           <button
             key={placement}
             type="button"
@@ -885,7 +886,7 @@ export function BorderMenu({
             title={words[key] as string}
             onClick={() => onApply(placement, border())}
           >
-            {glyph}
+            <Icon name={key} />
           </button>
         ))}
         <button
@@ -895,7 +896,7 @@ export function BorderMenu({
           title={words.borderNone}
           onClick={() => onApply('all', null)}
         >
-          {'⊘'}
+          <Icon name="borderNone" />
         </button>
       </div>
       <label>

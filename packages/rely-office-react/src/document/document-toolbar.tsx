@@ -9,6 +9,7 @@ import { formatPainterState } from './format-painter.js';
 import { FONT_FAMILIES, FONT_SIZES, LINE_SPACINGS } from './formatting.js';
 import type { DocumentEditorLabels } from './labels.js';
 import { searchKey } from './search.js';
+import { Icon, type IconName } from '../icons.js';
 import { fontStack, fontSubstitute, isFontAvailable, pickerFamilies, stackFamily } from './fonts.js';
 
 type Panel = 'link' | 'equation' | 'find' | null;
@@ -146,11 +147,11 @@ function ImageLayout({
   );
 }
 
-const ALIGNMENTS: [Alignment, keyof DocumentEditorLabels, string][] = [
-  ['left', 'alignLeft', '≡'],
-  ['center', 'alignCenter', '≣'],
-  ['right', 'alignRight', '≢'],
-  ['justify', 'alignJustify', '☰'],
+const ALIGNMENTS: [Alignment, keyof DocumentEditorLabels, IconName][] = [
+  ['left', 'alignLeft', 'alignLeft'],
+  ['center', 'alignCenter', 'alignCenter'],
+  ['right', 'alignRight', 'alignRight'],
+  ['justify', 'alignJustify', 'alignJustify'],
 ];
 
 /** The toolbar of the document editor, over the commands of `createRelyDocumentExtensions`. */
@@ -279,10 +280,10 @@ export function DocumentToolbar({
       <div className="rely-toolbar" role="toolbar" aria-label={labels.toolbar}>
         <div className="rely-tool-group">
           <ToolButton label={labels.undo} disabled={!state.canUndo} onClick={() => chain().undo().run()}>
-            {'↶'}
+            <Icon name="undo" />
           </ToolButton>
           <ToolButton label={labels.redo} disabled={!state.canRedo} onClick={() => chain().redo().run()}>
-            {'↷'}
+            <Icon name="redo" />
           </ToolButton>
         </div>
         <div className="rely-tool-group">
@@ -359,40 +360,31 @@ export function DocumentToolbar({
         </div>
         <div className="rely-tool-group">
           <ToolButton label={labels.formatPainter} active={state.painter !== 'off'} onClick={paintFormat}>
-            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-              <rect x="4" y="3" width="14" height="6" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
-              <path
-                d="M18 6h2v5h-8v3M10 14h4v7h-4z"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <Icon name="formatPainter" />
           </ToolButton>
           <ToolButton label={labels.bold} active={state.bold} onClick={() => chain().toggleBold().run()}>
-            <b>B</b>
+            <Icon name="bold" />
           </ToolButton>
           <ToolButton label={labels.italic} active={state.italic} onClick={() => chain().toggleItalic().run()}>
-            <i>I</i>
+            <Icon name="italic" />
           </ToolButton>
           <ToolButton label={labels.underline} active={state.underline} onClick={() => chain().toggleUnderline().run()}>
-            <u>U</u>
+            <Icon name="underline" />
           </ToolButton>
           <ToolButton label={labels.strike} active={state.strike} onClick={() => chain().toggleStrike().run()}>
-            <s>S</s>
+            <Icon name="strikethrough" />
           </ToolButton>
           <ToolButton label={labels.superscript} active={state.superscript} onClick={() => chain().toggleSuperscript().run()}>
-            {'x²'}
+            <Icon name="superscript" />
           </ToolButton>
           <ToolButton label={labels.subscript} active={state.subscript} onClick={() => chain().toggleSubscript().run()}>
-            {'x₂'}
+            <Icon name="subscript" />
           </ToolButton>
           <ToolButton label={labels.code} active={state.code} onClick={() => chain().toggleCode().run()}>
-            {'</>'}
+            <Icon name="code" />
           </ToolButton>
           <label className="rely-tool rely-tool-colour" title={labels.textColour}>
-            <span aria-hidden="true">A</span>
+            <Icon name="textColour" />
             <input
               type="color"
               aria-label={labels.textColour}
@@ -401,56 +393,56 @@ export function DocumentToolbar({
             />
           </label>
           <ToolButton label={labels.highlight} onClick={() => chain().setHighlight('#ffff00').run()}>
-            <mark>ab</mark>
+            <Icon name="highlight" />
           </ToolButton>
           <ToolButton label={labels.clearHighlight} onClick={() => chain().unsetHighlight().run()}>
-            ab
+            <Icon name="clearHighlight" />
           </ToolButton>
         </div>
         <div className="rely-tool-group">
-          {ALIGNMENTS.map(([align, key, glyph]) => (
+          {ALIGNMENTS.map(([align, key, icon]) => (
             <ToolButton
               key={align}
               label={labels[key] as string}
               active={state.align === align}
               onClick={() => chain().setAlignment(state.align === align ? null : align).run()}
             >
-              {glyph}
+              <Icon name={icon} />
             </ToolButton>
           ))}
         </div>
         <div className="rely-tool-group">
           <ToolButton label={labels.bulletList} active={state.bulletList} onClick={() => chain().toggleBulletList().run()}>
-            {'•'}
+            <Icon name="bulletList" />
           </ToolButton>
           <ToolButton label={labels.orderedList} active={state.orderedList} onClick={() => chain().toggleOrderedList().run()}>
-            1.
+            <Icon name="numberedList" />
           </ToolButton>
           <ToolButton label={labels.outdent} disabled={!state.canLift} onClick={() => chain().liftListItem('listItem').run()}>
-            {'⇤'}
+            <Icon name="outdent" />
           </ToolButton>
           <ToolButton label={labels.indent} disabled={!state.canSink} onClick={() => chain().sinkListItem('listItem').run()}>
-            {'⇥'}
+            <Icon name="indent" />
           </ToolButton>
           <ToolButton label={labels.quote} active={state.blockquote} onClick={() => chain().toggleBlockquote().run()}>
-            {'“'}
+            <Icon name="quote" />
           </ToolButton>
           <ToolButton label={labels.codeBlock} active={state.codeBlock} onClick={() => chain().toggleCodeBlock().run()}>
-            {'{ }'}
+            <Icon name="codeBlock" />
           </ToolButton>
           <ToolButton label={labels.rule} onClick={() => chain().setHorizontalRule().run()}>
-            {'―'}
+            <Icon name="horizontalRule" />
           </ToolButton>
           <ToolButton label={labels.pageBreak} onClick={() => chain().insertPageBreak().run()}>
-            {'⤓'}
+            <Icon name="pageBreak" />
           </ToolButton>
         </div>
         <div className="rely-tool-group">
           <ToolButton label={labels.link} active={state.link || panel === 'link'} onClick={() => openPanel('link')}>
-            {'↗'}
+            <Icon name="link" />
           </ToolButton>
           <ToolButton label={labels.image} onClick={() => fileInput.current?.click()}>
-            {'▣'}
+            <Icon name="image" />
           </ToolButton>
           <input
             ref={fileInput}
@@ -465,13 +457,13 @@ export function DocumentToolbar({
             }}
           />
           <ToolButton label={labels.equation} active={panel === 'equation'} onClick={() => openPanel('equation')}>
-            {'∑'}
+            <Icon name="equation" />
           </ToolButton>
           <ToolButton
             label={labels.insertTable}
             onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
           >
-            {'⊞'}
+            <Icon name="table" />
           </ToolButton>
         </div>
         {state.image && state.imageAttributes ? (
@@ -488,62 +480,62 @@ export function DocumentToolbar({
         {state.table ? (
           <div className="rely-tool-group">
             <ToolButton label={labels.addRow} onClick={() => chain().addRowAfter().run()}>
-              {'+━'}
+              <Icon name="insertRow" />
             </ToolButton>
             <ToolButton label={labels.addColumn} onClick={() => chain().addColumnAfter().run()}>
-              {'+┃'}
+              <Icon name="insertColumn" />
             </ToolButton>
             <ToolButton label={labels.deleteRow} onClick={() => chain().deleteRow().run()}>
-              {'−━'}
+              <Icon name="deleteRow" />
             </ToolButton>
             <ToolButton label={labels.deleteColumn} onClick={() => chain().deleteColumn().run()}>
-              {'−┃'}
+              <Icon name="deleteColumn" />
             </ToolButton>
             <ToolButton label={labels.mergeCells} onClick={() => chain().mergeCells().run()}>
-              {'⬚'}
+              <Icon name="mergeCells" />
             </ToolButton>
             <ToolButton label={labels.splitCell} onClick={() => chain().splitCell().run()}>
-              {'⊟'}
+              <Icon name="splitCell" />
             </ToolButton>
             <ToolButton label={labels.deleteTable} onClick={() => chain().deleteTable().run()}>
-              {'✖'}
+              <Icon name="trash" />
             </ToolButton>
           </div>
         ) : null}
         <div className="rely-tool-group">
           <ToolButton label={labels.addComment} disabled={!state.hasSelection} onClick={onComment}>
-            {'\u270e'}
+            <Icon name="addComment" />
           </ToolButton>
           <ToolButton label={labels.insertFootnote} onClick={onFootnote}>
-            {'x\u00b9'}
+            <Icon name="footnote" />
           </ToolButton>
         </div>
         <div className="rely-tool-group">
           <ToolButton label={labels.trackChanges} active={trackChanges} onClick={() => onTrackChanges(!trackChanges)}>
-            {'✎±'}
+            <Icon name="trackChanges" />
           </ToolButton>
           <ToolButton label={labels.acceptChange} onClick={() => chain().acceptChangesInSelection().run()}>
-            {'✓'}
+            <Icon name="check" />
           </ToolButton>
           <ToolButton label={labels.rejectChange} onClick={() => chain().rejectChangesInSelection().run()}>
-            {'✗'}
+            <Icon name="close" />
           </ToolButton>
           <ToolButton label={labels.acceptChanges} onClick={() => chain().acceptAllChanges().run()}>
-            {'✓✓'}
+            <Icon name="checkAll" />
           </ToolButton>
           <ToolButton label={labels.rejectChanges} onClick={() => chain().rejectAllChanges().run()}>
-            {'✗✗'}
+            <Icon name="closeAll" />
           </ToolButton>
           <ToolButton label={labels.clearFormatting} onClick={() => chain().unsetAllMarks().clearNodes().run()}>
-            {'T̸'}
+            <Icon name="clearFormatting" />
           </ToolButton>
         </div>
         <div className="rely-tool-group">
           <ToolButton label={labels.find} active={panel === 'find'} onClick={() => openPanel('find')}>
-            {'⌕'}
+            <Icon name="find" />
           </ToolButton>
           <ToolButton label={labels.pageView} active={pageView} onClick={() => onPageView(!pageView)}>
-            {'▯'}
+            <Icon name="page" />
           </ToolButton>
         </div>
       </div>
@@ -579,11 +571,11 @@ export function DocumentToolbar({
           <span className="rely-find-count" aria-live="polite">
             {labels.findCount((state.search?.current ?? -1) + 1, matches)}
           </span>
-          <button type="button" aria-label={labels.findPrevious} title={labels.findPrevious} onClick={() => editor.commands.findPrevious()}>
-            {'↑'}
+          <button type="button" className="rely-tool" aria-label={labels.findPrevious} title={labels.findPrevious} onClick={() => editor.commands.findPrevious()}>
+            <Icon name="chevronUp" />
           </button>
-          <button type="submit" aria-label={labels.findNext} title={labels.findNext}>
-            {'↓'}
+          <button type="submit" className="rely-tool" aria-label={labels.findNext} title={labels.findNext}>
+            <Icon name="chevronDown" />
           </button>
           <label className="rely-find-case">
             <input type="checkbox" checked={matchCase} onChange={(event) => search(findText, event.target.checked)} />

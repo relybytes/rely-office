@@ -12,6 +12,7 @@ import type {
   PivotTableDefinition,
   SheetPivotTable,
 } from '../model.js';
+import { Icon } from '../icons.js';
 import { cellName } from './geometry.js';
 import type { SheetGridLabels } from './labels.js';
 
@@ -200,7 +201,7 @@ export function PivotPanel({
       <header>
         <h2>{words.pivotTables}</h2>
         <button type="button" className="rely-tool" aria-label={words.close} title={words.close} onClick={onClose}>
-          {'×'}
+          <Icon name="close" />
         </button>
       </header>
       {tables.length === 0 ? <p className="rely-sheet-panel-empty">{words.noPivotTables}</p> : null}

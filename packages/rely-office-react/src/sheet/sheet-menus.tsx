@@ -3,6 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { ContextMenu, type ContextMenuItem } from '../menu/context-menu.js';
+import { Icon } from '../icons.js';
 import type { SheetGridLabels } from './labels.js';
 
 /** One entry of a context menu; `separator` draws a line before it. */
@@ -299,7 +300,7 @@ export function ValidationListMenu({
           onClick={() => onChoose(choice.value)}
         >
           <span className="rely-sheet-validation-check" aria-hidden="true">
-            {index === checked ? '\u2713' : ''}
+            {index === checked ? <Icon name="check" /> : null}
           </span>
           {choice.label}
         </div>

@@ -16,6 +16,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
 } from 'react';
+import { Icon } from '../icons.js';
 import { shortcutHint } from '../keyboard.js';
 
 /** One entry of a context menu. */
@@ -290,7 +291,7 @@ function MenuPanel({
             >
               {toggle ? (
                 <span className="rely-context-menu-check" aria-hidden="true">
-                  {item.checked ? '✓' : ''}
+                  {item.checked ? <Icon name="check" /> : null}
                 </span>
               ) : null}
               <span className="rely-context-menu-label">
@@ -309,7 +310,7 @@ function MenuPanel({
               ) : null}
               {item.submenu ? (
                 <span className="rely-context-menu-arrow" aria-hidden="true">
-                  {'›'}
+                  <Icon name="chevronRight" />
                 </span>
               ) : null}
             </button>

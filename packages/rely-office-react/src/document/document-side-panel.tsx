@@ -3,6 +3,7 @@
 
 import { useState, type CSSProperties, type ReactElement } from 'react';
 import type { Block, Comment, HeadersFooters, MediaItem } from '../model.js';
+import { Icon } from '../icons.js';
 import { BlocksEditor } from './blocks-editor.js';
 import type { DocumentAside } from './editor-document.js';
 import type { DocumentEditorLabels } from './labels.js';
@@ -317,7 +318,7 @@ export function DocumentSidePanel({
           ))}
         </div>
         <button type="button" className="rely-side-close" aria-label={labels.closePanel} title={labels.closePanel} onClick={onClose}>
-          {'×'}
+          <Icon name="close" />
         </button>
       </div>
       <div className="rely-side-body" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`}>
