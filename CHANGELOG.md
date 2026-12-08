@@ -52,6 +52,44 @@ below 1.0, a minor version may change the API.
 - New labels: `sides`, `connectionDot(side)`, `connectorModifiers`, `shapeMenu`, `lockTool`,
   `toolLockedHint(tool)`, `dropHint`, `quickInsert`, `quickInsertPlaceholder`, `quickInsertEmpty`,
   `noteOf(color)`, `imageFromComputer`, `emoji`, `emojiNames`; new entries in `shortcutList`.
+- Whiteboard: moved and resized objects snap to the edges and centres of the objects in view,
+  within 6 pixels, with accent guide lines; Alt turns snapping off, and a grid button ("Aggancia
+  alla griglia") adds the 24 unit grid. Shift keeps the proportions on a resize (an image always
+  keeps them) and turns in steps of 15 degrees.
+- Whiteboard: Alt and a drag moves a copy, connectors between the copies kept; several selected
+  objects get a box with eight handles that resizes them together; align (left, centre, right,
+  top, middle, bottom, also Ctrl+Shift+Arrow) and distribute (horizontally, vertically); Ctrl+] and
+  Ctrl+[ bring forward and send backward, with Shift to the front and the back. Each is one undo
+  step and one change for the peers, with the connectors routed again.
+- Whiteboard: a context menu on a right click, a 500 ms long press, Shift+F10 or the Menu key: cut,
+  copy, paste, duplicate, the drawing order, connect, edit the text, the alternative text, delete
+  on an object; paste here, add a note here, select all, fit on the canvas. Keyboard operable,
+  each entry with its shortcut.
+- Whiteboard: the properties float above the selection (below it near the top edge), 48 pixels
+  clear of it, hidden during drags, reached with Alt+F10; mixed shapes and connectors share the
+  outline colour, strokes get a width from 1 to 32.
+- Whiteboard: bundled SVG icons replace the Unicode symbols of the toolbars; a one-line hint names
+  what the active tool does, and can be hidden; an empty board shows a welcome with its first
+  actions (never when viewing).
+- Whiteboard: a polite live region announces the selection, its place in the Tab order and its
+  connections; Alt+Arrow on a connector selects the object at its start or end; a focus ring on
+  the selection while the canvas has the keyboard; the shortcuts dialog has preferences for the
+  single-key shortcuts, connectors in the Tab order and the hints, kept per viewer in
+  `localStorage`.
+- `SharedBoard.reorder(ids, step)` also takes `forward` and `backward`.
+- The handle gains `element()` (the element to put in full screen, `toolbarEnd` included),
+  `align(alignment)`, `distribute(distribution)` and `reorder(step)`.
+- New exports: `BoardIcon`, `alignOffsets`, `distributeOffsets`, `steppedOrder`, `BOARD_ALIGNMENTS`,
+  `snapMove`, `snapAngle`, and the types `BoardAlignment`, `BoardDistribution`, `BoardOrderStep`,
+  `BoardIconName`, `BoardToolName`, `SnapLines`, `SnapResult`.
+- New labels: `snapToGrid`, `align`, `alignments`, `distributions`, `bringForward`,
+  `sendBackward`, `contextMenu`, `cut`, `copy`, `paste`, `pasteHere`, `addNoteHere`, `selectAll`,
+  `editText`, `editAltText`, `selectionToolbar`, `toolHints`, `hideHints`, `welcomeTitle`,
+  `addNote`, `announceObject(kind, text, position, total)`, `connectedTo(names)`,
+  `announceMany(count)`, `connectorBetween(from, to)`, `freeEnd`, `preferences`,
+  `singleKeyShortcutsOption`, `connectorsInTabOrder`, `toolHintsOption`, `keys`; new entries in
+  `shortcutList`; `emptyHint` reads "Doppio clic per una nota · Ctrl+/ per inserire · ? per le
+  scorciatoie".
 
 ### Fixed
 
@@ -69,6 +107,8 @@ below 1.0, a minor version may change the API.
 - Whiteboard: Ctrl and the wheel, or a pinch, no longer zoom the page; Space no longer sticks after
   the window loses focus; the zoom menu shows the current zoom as its label. Unreachable code for
   the N key and the image tool is gone.
+- Whiteboard: Enter or Space on a button of a toolbar works the button instead of editing the
+  selected object's text; copy, cut and paste in a field of the properties are the field's own.
 
 ## 0.17.1
 

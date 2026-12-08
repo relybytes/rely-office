@@ -248,7 +248,14 @@ it, and Ctrl+/ opens a quick insert palette with notes, shapes, emoji stickers a
 `insertItems`. Files and text dropped on the canvas are inserted where they land, and the handle's
 `insertImage`, `insertObjects`, `viewportCenter` and `pointer` let a host insert as well. An object
 whose centre is dropped in a frame belongs to it, a frame drawn around objects takes them in, and
-a frame moves its members; inside a frame a press is empty space. Text is laid out
+a frame moves its members; inside a frame a press is empty space. Moved and resized objects snap
+to the others in view with guides (Alt turns it off, a grid button adds the grid), Shift keeps
+proportions and turns in steps of 15 degrees, Alt and a drag moves a copy, several selected
+objects resize together and align or distribute from the floating toolbar of the selection
+(Ctrl+Shift+Arrow aligns, Ctrl+] and Ctrl+[ step the drawing order), and a right click, a long
+press, Shift+F10 or the Menu key opens a context menu. The icons are bundled SVG, a hint names
+what the active tool does, an empty board offers its first actions, and a live region announces
+the selection. Text is laid out
 by the core's shared geometry, so it breaks where the PDF breaks it. The view pans with the hand,
 the wheel or Space and a drag, and zooms from 1% to 400% with Ctrl and the wheel (never the page),
 a pinch or the menu; Shift+2 and `zoomToSelection()` zoom to the selection. Every action has a key (`?` lists them), Tab follows the reading order and "Elenco contenuti"
@@ -264,6 +271,8 @@ detail.
 A board holds at most 1,000 objects: past it the editor adds nothing and shows `objectLimit`.
 `toolbarEnd` puts the host's own controls at the end of the toolbar (a full-screen button,
 export, save a version); give them the class `rely-tool` to take the toolbar's size and states.
+For full screen, put `handle.element()` in full screen: the toolbar with those controls, the menus
+and the dialogs are inside it, and a host panel portalled into it stays visible.
 The editor draws emoji with the browser's own fonts; the exports of the backend package draw
 them with Noto Emoji, which this package does not ship.
 

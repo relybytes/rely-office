@@ -12,6 +12,10 @@ geometry are in the format document.
 | `board-model.ts` | what needs no browser: palette, hit tests (`hits`, `objectAt`, `connectTargetAt`, `onFrameEdge`), extents, reading order, copies, `reversed`, quick create (`placeConnectedClone`, `neighbourInDirection`), `newEmoji`, the palette search (`searchScore`) |
 | `board-view.tsx` | one object drawn as SVG, as the renderer draws it |
 | `board-insert.tsx` | the shape menu and the quick insert palette (`QuickInsertPalette`, `rankEntries`) |
+| `board-snap.ts` | snapping: the lines in view (`snapLinesOf`), a moved box (`snapMove`), a resized edge (`snapEdge`), the angle (`snapAngle`) |
+| `board-arrange.ts` | arranging several objects: `shiftedPatch`, `alignOffsets`, `distributeOffsets`, `scaledPatch`, `steppedOrder` |
+| `board-menu.tsx` | the context menu (`BoardContextMenu`) |
+| `board-icons.tsx` | the bundled SVG icons (`BoardIcon`) |
 | `whiteboard-editor.tsx` | the editor: tools, pointer and keys, properties, overlay layer, connection dots, drops, the handle |
 | `labels.ts` | the Italian and English words; every new string has both |
 
@@ -160,7 +164,8 @@ its picture.
   the view when the pointer is off the board.
 - `singleKeyShortcuts={false}` turns off every shortcut of one character (tools, Q, L, ?, + and -)
   for people whose assistive technology types characters; Ctrl, Alt and Shift shortcuts stay.
-  AltGr is never taken for Ctrl.
+  AltGr is never taken for Ctrl. The prop is the starting choice: the viewer can change it in the
+  shortcuts dialog (below), and that choice wins on that device.
 
 ## Frames
 
@@ -179,7 +184,8 @@ Props:
 | --- | --- |
 | `insertItems` | entries added to the palette: `{ id, label, keywords?, icon?, run({ at, handle }) }` |
 | `onExternalDrop(event, at)` | sees every drop on the canvas first, with the board point; true claims it |
-| `singleKeyShortcuts` | false turns the one-character shortcuts off (true by default) |
+| `singleKeyShortcuts` | false turns the one-character shortcuts off (true by default); the viewer's own choice in the shortcuts dialog wins |
+| `toolbarEnd` | the host's buttons at the end of the toolbar; they live in the editor's element, so they come along into full screen |
 
 Handle methods, beside `board`, `media`, `selection`, `selectedFrame`, `fitView`,
 `zoomToSelection` and `shared`:
@@ -191,6 +197,10 @@ Handle methods, beside `board`, `media`, `selection`, `selectedFrame`, `fitView`
 | `viewportCenter()` | the board point in the middle of the view |
 | `pointer()` | the board point under the pointer, or null |
 | `openQuickInsert()` | opens the palette |
+| `element()` | the editor's outermost element: the element to put in full screen, with the toolbar (and `toolbarEnd`), menus and dialogs inside it; a host portals its own panels into it while in full screen |
+| `align(alignment)` | lines the selection up: `left`, `center`, `right`, `top`, `middle`, `bottom`; one step |
+| `distribute(distribution)` | spreads three or more selected objects evenly: `horizontal`, `vertical`; one step |
+| `reorder(step)` | moves the selection through the drawing order: `forward`, `backward`, `front`, `back`; one step |
 
 Without `at`, an insertion goes next to the selection or in the middle of the view. A host entry
 that inserts an image from the host's own storage:
@@ -243,12 +253,113 @@ dragged with the tool keeps the dragged height as its minimum and grows with its
 - Space held for panning is released when the window loses focus or the page is hidden.
 - N chooses the note tool (it adds no note); the image button and I open the file picker.
 
+## Snapping and guides
+
+A moved selection lines up with the edges and centres of the other objects within 6 screen pixels,
+each axis on its own, and accent guide lines (`#D6246E`, apart from the selection's blue) cross
+the view where it lined up. A resize snaps the moving edges of an unturned object the same way.
+Only objects whose box meets the view are snapped to (`snapLinesOf`, gathered once at the first
+movement of a drag, never per move), so a board of 1,000 objects stays quick. Connectors and
+freehand strokes are never snapped to. Alt held during the drag turns snapping off.
+
+The grid button next to the background menu ("Aggancia alla griglia") also snaps a moved box's
+corner, and a resized edge, to the 24 unit grid when no object is nearer. It is the viewer's
+choice, kept on the device (below), not part of the board.
+
+- **Shift** on a resize keeps the proportions: a corner follows the side pulled further, a side
+  handle scales the other side about the middle. An image always keeps them.
+- **Shift** on the rotation handle turns in steps of 15 degrees (`snapAngle`).
+
+## Arranging several objects
+
+- **Alt and a drag** on an object moves copies (`copiesOf`: connectors between the copies stay on
+  the copies) and leaves the originals; the copies become the selection. Copies and move are one
+  undo step and one object limit check. Alt pressed only after the press stops the snapping.
+- **Several selected objects** get a dashed box with eight handles: a drag scales each object's
+  place and size within the box (`scaledPatch`; a turned object keeps its angle, a stroke's points
+  and a free connector end scale too), connectors on them are routed again, members follow their
+  frame. Shift keeps the box's proportions. No rotation of a group.
+- **Align and distribute.** With two or more objects other than connectors selected, the floating
+  toolbar has align left, centre, right, top, middle, bottom, and, with three or more, distribute
+  horizontally and vertically (the outer two stay, the gaps between neighbours become equal).
+  Ctrl+Shift+Arrow aligns by that edge. Connectors follow their ends; a frame's members move with
+  it; objects settle into the frame they land in.
+- **Drawing order.** Ctrl+] and Ctrl+[ (by key position) bring forward and send backward by one
+  place past the next object that does not move; with Shift, to the front and to the back.
+  `SharedBoard.reorder(ids, step)` takes `front`, `back`, `forward` and `backward`; the stepped
+  order is `steppedOrder`. Z-order is the array order, so no format change.
+
+Each of these is one `SharedBoard` transaction between two `stopCapturing` calls: one undo step,
+and one change for the peers, with the connectors already routed.
+
+## Context menu
+
+A right click, a finger resting 500 ms without moving (it replaces the drag it began), Shift+F10
+or the Menu key opens the context menu. On an object it acts on the selection (the object joins it
+first): cut, copy, paste, duplicate, bring forward, send backward, bring to front, send to back,
+connect (two objects), edit the text (one note, shape, text, frame or connector), the alternative
+text (one image: the focus goes to its field in the floating toolbar), delete. On the canvas: paste
+here, add a note here, select all, fit to view. A reader gets copy, select all and fit. Each entry
+shows its shortcut and does exactly what the shortcut does.
+
+The menu is a `menu` of `menuitem` buttons: the first takes the focus, the arrows, Home and End
+move, Enter runs, Esc and Tab close it and give the focus back to the canvas, as does a press
+elsewhere. The right click that drops a connector being drawn opens nothing. Copy from the menu
+keeps the board objects for the menu's Paste (in this page, across boards) and puts their text on
+the system clipboard when the browser allows; with nothing copied the menu's Paste reads the system
+clipboard's text.
+
+## Floating toolbar
+
+The properties of the selection float above it, centred, 48 pixels clear of its top edge: beyond
+the connection dots (19 pixels out) by more than 24 pixels, and beyond the rotation handle. Near
+the top edge of the view it goes below the selection, clamped to the view. It hides while
+anything is dragged. It holds what the selection shares: for shapes and connectors together the
+outline colour, for strokes their colour and a width from 1 to 32, then align and distribute for
+two objects or more, and always connect (two objects), the drawing order, duplicate and delete.
+
+Alt+F10 moves the focus into it (Tab is the canvas's walk through the objects); inside it Enter,
+Space, Tab and the arrows work its controls, and Esc goes back to the canvas with the selection
+kept.
+
+## Icons, hints and the welcome
+
+- The toolbar and the floating toolbar draw bundled SVG line icons (`BoardIcon`, 24 unit grid,
+  the text colour), the same on every system, instead of Unicode symbols and emoji.
+- A one-line hint under the toolbar names what the active tool does (`toolHints`, in Italian and
+  English), the connector hint with the route and Ctrl and Alt, and, while a tool is locked, the
+  lock. The × button hides the tool hints for good on that device; the shortcuts dialog brings them
+  back. The hints while drawing a connector and for a locked tool always show.
+- An empty board shows "La lavagna è vuota", the line "Doppio clic per una nota · Ctrl+/ per
+  inserire · ? per le scorciatoie" and three buttons: add a note in the middle of the view, quick
+  insert, shortcuts. It goes with the first object and never shows when viewing or on a phone.
+  Presses outside its buttons reach the canvas.
+
+## Accessibility
+
+- A polite live region announces the selection: the kind and text of one object, its place in the
+  Tab order ("2 di 5") and what it is connected to ("collegato a: a, c"); for a connector, from
+  what to what; for several, how many.
+- Tab and Shift+Tab walk the objects in reading order, connectors included (they come by the start
+  of their route). The shortcuts dialog can leave the connectors out. Alt+Left or Alt+Up on a
+  connector selects the object at its start, Alt+Right or Alt+Down the one at its end.
+- A dashed focus ring around the selection shows while the canvas has the keyboard focus
+  (`:focus-visible`).
+- Creating and connecting work from the keyboard: Ctrl+/ inserts a first note, Ctrl+Arrow adds the
+  next one connected, Enter edits a text or a connector's label.
+- The shortcuts dialog has preferences: single-key shortcuts, connectors in the Tab order, the
+  tool hints.
+
+**Viewer preferences** (hints hidden, grid snapping, single-key shortcuts, connectors in the Tab
+order) are kept in `localStorage` under `rely-board-preferences`, read and written in `try`, so a
+private window or blocked storage only forgets them. They never reach the board or the room.
+
 ## Trying it locally
 
 ```sh
 cd packages/rely-office-react
 node scripts/sync-model.mjs
-npx vitest run test/whiteboard-editor.test.tsx test/whiteboard-connectors.test.tsx test/whiteboard-insert.test.tsx
+npx vitest run test/whiteboard-editor.test.tsx test/whiteboard-connectors.test.tsx test/whiteboard-insert.test.tsx test/whiteboard-polish.test.tsx
 npx tsc -p tsconfig.json --noEmit
 ```
 
