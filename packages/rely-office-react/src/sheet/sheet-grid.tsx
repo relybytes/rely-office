@@ -853,6 +853,16 @@ const SheetGridView = forwardRef(function SheetGridView(
     (tab ?? viewport.current)?.focus();
   }, []);
 
+  // The tabs are keyed by place: once a tab action adds, removes, moves or hides one, the tab the
+  // menu gave the focus back to may show another sheet or be gone, so the focus goes to the tab of
+  // the sheet now active.
+  const focusActiveTab = useRef(false);
+  useEffect(() => {
+    if (!focusActiveTab.current) return;
+    focusActiveTab.current = false;
+    tabsRef.current?.querySelector<HTMLElement>(`[data-sheet="${workbook.index}"]`)?.focus();
+  });
+
   /** Where a menu opened from the keyboard goes: by the selection's top-left cell. */
   const menuNearSelection = (): MenuPosition => {
     const box = viewport.current?.getBoundingClientRect();
@@ -1086,18 +1096,29 @@ const SheetGridView = forwardRef(function SheetGridView(
     const after = shownIndexes.filter((index) => index > tab);
     const hidden = sheets.flatMap((each, index) => (each.hidden ? [{ name: each.name, index }] : []));
     const colour = summary.tabColor?.toUpperCase();
+    const changedTabs = (active: number) => {
+      setActiveSheet(active);
+      focusActiveTab.current = true;
+    };
     const move = (to: number) => {
-      if (mutate(() => sheet.moveSheet(tab, to))) setActiveSheet(to);
+      if (mutate(() => sheet.moveSheet(tab, to))) changedTabs(to);
     };
     return [
       { key: 'rename', label: words.renameSheetEntry, onSelect: () => setRenaming({ index: tab, name: summary.name }) },
-      { key: 'insert', label: words.insertSheet, onSelect: addSheet },
+      {
+        key: 'insert',
+        label: words.insertSheet,
+        onSelect: () => {
+          focusActiveTab.current = true;
+          addSheet();
+        },
+      },
       {
         key: 'duplicate',
         label: words.duplicateSheet,
         onSelect: () => {
           let made = -1;
-          if (mutate(() => (made = sheet.duplicateSheet(tab, copyName(summary.name))))) setActiveSheet(made);
+          if (mutate(() => (made = sheet.duplicateSheet(tab, copyName(summary.name))))) changedTabs(made);
         },
       },
       {
@@ -1106,7 +1127,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         destructive: true,
         disabled: sheets.length < 2,
         onSelect: () => {
-          if (mutate(() => sheet.removeSheet(tab))) setActiveSheet(Math.max(0, tab - 1));
+          if (mutate(() => sheet.removeSheet(tab))) changedTabs(Math.max(0, tab - 1));
         },
       },
       {
@@ -1123,7 +1144,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         label: words.hideSheet,
         disabled: shownIndexes.length < 2,
         onSelect: () => {
-          if (mutate(() => sheet.setSheetHidden(tab, true))) setActiveSheet(shownSheet(sheet.sheets(), tab));
+          if (mutate(() => sheet.setSheetHidden(tab, true))) changedTabs(shownSheet(sheet.sheets(), tab));
         },
       },
       {
@@ -1135,7 +1156,7 @@ const SheetGridView = forwardRef(function SheetGridView(
           id: `unhide-${index}`,
           label: name,
           run: () => {
-            if (mutate(() => sheet.setSheetHidden(index, false))) setActiveSheet(index);
+            if (mutate(() => sheet.setSheetHidden(index, false))) changedTabs(index);
           },
         })),
       },

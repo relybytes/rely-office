@@ -287,6 +287,41 @@ describe('the sheet tab menu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  test('keeps the focus on the tab of the sheet a keyboard action leaves active', () => {
+    sheet.addSheet('Dati');
+    sheet.addSheet('Note');
+    const { tab } = mount();
+    const fromKeyboard = (name: string, action: string) => {
+      tab(name).focus();
+      fireEvent.keyDown(tab(name), { key: 'F10', shiftKey: true });
+      fireEvent.click(entry(screen.getByRole('menu', { name: 'Sheet actions' }), action));
+    };
+    const focused = () => (document.activeElement as HTMLElement).textContent;
+    const names = () => sheet.sheets().map((each) => each.name);
+
+    // The moved sheet keeps the focus, so a second move moves it again.
+    fromKeyboard('Note', 'Move left');
+    expect(names()).toEqual(['Foglio1', 'Note', 'Dati']);
+    expect(focused()).toBe('Note');
+    expect(tab('Note').getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(document.activeElement!, { key: 'F10', shiftKey: true });
+    fireEvent.click(entry(screen.getByRole('menu'), 'Move left'));
+    expect(names()).toEqual(['Note', 'Foglio1', 'Dati']);
+    expect(focused()).toBe('Note');
+
+    fromKeyboard('Foglio1', 'Duplicate');
+    expect(focused()).toBe('Copy of Foglio1');
+
+    // A hidden or deleted tab hands the focus to the sheet now active, not to the page.
+    fromKeyboard('Copy of Foglio1', 'Hide sheet');
+    expect(document.activeElement).toBe(tab(focused()!));
+    expect(document.activeElement?.getAttribute('aria-selected')).toBe('true');
+    fromKeyboard('Dati', 'Delete');
+    expect(names()).not.toContain('Dati');
+    expect(document.activeElement?.getAttribute('role')).toBe('tab');
+    expect(document.activeElement?.getAttribute('aria-selected')).toBe('true');
+  });
+
   test('names a copy so that no sheet has its name, within 31 characters', () => {
     sheet.renameSheet(0, 'A sheet with a very long name!');
     sheet.addSheet('Copy of A sheet with a very lo');
