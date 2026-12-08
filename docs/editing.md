@@ -866,15 +866,26 @@ A cell whose validation is a list (`kind: 'list'`, its items from `validation(sh
 column).items`) offers its choices as Excel and Google Sheets do:
 
 - In an editable grid the active cell shows a small arrow (`rely-sheet-validation-arrow`, named
-  "Show choices", "Mostra le scelte" in Italian) at its right edge, drawn in the pane the cell is
-  in, frozen panes included. A list whose rule sets `dropdown: false` shows no arrow; a read-only
-  grid shows none, as its values cannot change.
+  "Show choices", "Mostra le scelte" in Italian) just outside its right edge, as Excel draws it,
+  so it covers neither the cell's text, its editor nor an autofilter button. It is drawn in the
+  pane the cell is in, frozen panes included; on the last column of a frozen pane (or of the
+  sheet), where there is no room outside, it goes inside the cell, left of a filter button, and
+  hides while the cell is typed into. Its hit area is at least 24 by 24 pixels. A right click on
+  it opens the cell's menu, as on the rest of the cell. A list whose rule sets `dropdown: false`
+  shows no arrow; a read-only grid shows none, as its values cannot change.
 - A click on the arrow, or Alt+Down on the active cell, opens a list (`role="listbox"`) of every
   item, whatever the cell holds, under the cell (above it when there is no room below) and kept
-  inside the window, at most 260 pixels high and scrolled beyond. The current value is checked
-  (`aria-selected`) and focused. The arrow keys, Page Up and Down, Home, End and typing the start
-  of an item move through it; Enter, Space or a click chooses; Escape or Tab closes it and gives the
-  focus back to the grid; a press outside it, a scroll or moving to another cell closes it.
+  inside the window, at most 260 pixels high and scrolled beyond (`overscroll-behavior: contain`,
+  so the wheel at its end does not scroll the page). The current value is checked
+  (`aria-selected`), compared without case as the engine accepts the items, and focused. The
+  arrow keys, Page Up and Down, Home, End and typing the start of an item move through it (a space
+  typed within the typeahead pause is part of the search, as in "Non p"); the pointer moves the
+  focus too, so one row only is marked (a tint and an accent bar) and Enter chooses it; Enter,
+  Space or a click chooses; Escape or Tab closes it and gives the focus back to the grid. A press
+  outside it closes it and leaves the focus where the press put it. A scroll of the grid, of the
+  page or of a box around it, a resize of the window, or moving to another cell closes it too
+  (the list is `position: fixed` where its cell was), and the focus goes back to the grid when it
+  was in the list.
 - Choosing writes the item through the same path as typing (`setInput` and the validation check),
   so it is one step of the history, one shared operation and the invalid marks follow. When the
   rule allows blanks (`allowBlank` not `false`) and the cell has a value, a first "(Empty)"

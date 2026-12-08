@@ -233,7 +233,8 @@ export function ValidationListMenu({
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState({ x: anchor.left, y: anchor.bottom });
   const typed = useRef({ text: '', at: 0 });
-  const checked = choices.findIndex((choice) => choice.value === current);
+  // The engine accepts the items whatever their case, so 'assente' checks 'Assente'.
+  const checked = choices.findIndex((choice) => choice.value.toLowerCase() === current.toLowerCase());
 
   // Kept inside the window: with no room under the cell it opens above it.
   useLayoutEffect(() => {
@@ -251,7 +252,7 @@ export function ValidationListMenu({
   useEffect(() => {
     const options = menu.current?.querySelectorAll<HTMLElement>('[role="option"]');
     const first = options?.[start ?? Math.max(0, checked)];
-    first?.focus();
+    first?.focus({ preventScroll: true });
     first?.scrollIntoView?.({ block: 'nearest' });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it opens, the focus is the reader's afterwards
   }, []);
@@ -264,11 +265,23 @@ export function ValidationListMenu({
       if (target?.closest?.('.rely-sheet-validation-arrow')) return;
       onClose(false);
     };
+    // The menu is fixed where its cell was when it opened: a scroll of the page or of a box
+    // around the grid, or a resize of the window, would leave it floating away, so they close it.
+    // The focus goes back to the grid when it was in the menu, which is about to go.
+    const moved = (event: Event) => {
+      const target = event.target as Node | null;
+      if (menu.current && target instanceof Node && menu.current.contains(target)) return;
+      onClose(menu.current?.contains(document.activeElement) ?? false);
+    };
     window.addEventListener('pointerdown', outside);
     window.addEventListener('mousedown', outside);
+    window.addEventListener('scroll', moved, true);
+    window.addEventListener('resize', moved);
     return () => {
       window.removeEventListener('pointerdown', outside);
       window.removeEventListener('mousedown', outside);
+      window.removeEventListener('scroll', moved, true);
+      window.removeEventListener('resize', moved);
     };
   }, [onClose]);
 
@@ -277,16 +290,19 @@ export function ValidationListMenu({
     const at = options.indexOf(document.activeElement as HTMLElement);
     const focus = (index: number) => {
       const option = options[Math.max(0, Math.min(index, options.length - 1))];
-      option?.focus();
+      option?.focus({ preventScroll: true });
       option?.scrollIntoView?.({ block: 'nearest' });
     };
+    // A space typed soon after letters is part of the item searched for ('Non p'), not a choice.
+    const searching =
+      event.key === ' ' && typed.current.text !== '' && Date.now() - typed.current.at <= TYPEAHEAD_PAUSE_MS;
     if (event.key === 'ArrowDown') focus(at + 1);
     else if (event.key === 'ArrowUp') focus(at < 0 ? options.length - 1 : at - 1);
     else if (event.key === 'Home') focus(0);
     else if (event.key === 'End') focus(options.length - 1);
     else if (event.key === 'PageDown') focus(at + 8);
     else if (event.key === 'PageUp') focus(at - 8);
-    else if ((event.key === 'Enter' || event.key === ' ') && at >= 0) onChoose(choices[at].value);
+    else if ((event.key === 'Enter' || (event.key === ' ' && !searching)) && at >= 0) onChoose(choices[at].value);
     else if (event.key === 'Escape' || event.key === 'Tab') onClose(true);
     else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       // Typeahead: the letters typed in a short while name the item to go to.
@@ -326,6 +342,10 @@ export function ValidationListMenu({
             .filter(Boolean)
             .join(' ')}
           onMouseDown={(event) => event.preventDefault()}
+          onMouseMove={(event) => {
+            // The row under the pointer takes the focus, so it is the one marked and chosen by Enter.
+            if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
+          }}
           onClick={() => onChoose(choice.value)}
         >
           <span className="rely-sheet-validation-check" aria-hidden="true">
