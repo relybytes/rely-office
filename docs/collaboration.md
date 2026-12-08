@@ -238,7 +238,14 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
   sheets that named it and became `#REF!`, `guarded` like the restores of a deletion. Those carry
   the sheet's place (`restoredSheet`), so the others' changes, made without the sheet, are moved
   past it first; another client's removal of a sheet before it moves the place left, and a sheet
-  another client put back at or before it moves it right. Redoing removes the sheet again. A sheet
+  another client put back at or before it moves it right. Another client's move is first lifted
+  into the workbook that holds the sheet put back, so the move and the sheet's place agree on the
+  order of the tabs. The rows or columns an undo puts back (`follows`) move with their sheet past
+  a sheet another client put back. The sheets another client renamed or removed since the
+  snapshot was taken travel with the `restoreSheet` (`sheetRenames`: `[from, to]`, or
+  `[name, null]` for a removal), and once the sheet is back its formulas are renamed or broken to
+  `#REF!` the same way on every client. When the removed sheet was the only one shown, the removal
+  showed the first sheet; the undo hides it again. Redoing removes the sheet again. A sheet
   past the snapshot's 16 MB cannot be kept, and removing it clears this client's undo and redo; an
   undo of a removal is given up, with the undo and redo, when another sheet took the name since.
 - The sheet tab operations are mutators too, with these arguments:
@@ -251,7 +258,9 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
   (`movedSheetIndex`, exported from `@relybytes/rely-office-react/collab` with `shiftIndex`), a
   place between sheets moves as the sheet's removal and insertion move it, and another move of
   the same sheet starts from where this one left it. A removal before a move drops a move of the
-  removed sheet and moves the others' places left. Hiding and colouring a tab
+  removed sheet and moves the others' places left; a sheet moved right to just after the removed
+  sheet lands where that sheet was, so a move to the end stays inside the workbook. Hiding and
+  colouring a tab
   move no index. Their undo: the copy's removal (`removeSheet` of the index the copy got), the move
   back (`moveSheet(to, from)`), and the hidden state and tab colour the sheet had.
 - `whenIdle()` resolves once every waiting edit has its turn, so a save writes what the room has

@@ -67,6 +67,17 @@ below 1.0, a minor version may change the API.
   sheet again and again no longer grows the grid each time.
 - Spreadsheet: closing the autofilter menu gives the keyboard back to the grid.
 - Spreadsheet: a sheet name typed into its tab is kept when the field loses the focus.
+- Spreadsheet, shared: undoing a sheet removal after another client moved a sheet puts the
+  formulas back on the sheets that held them instead of overwriting the restored sheet.
+- Spreadsheet, shared: moving a sheet to the end while another client removes the last sheet is
+  no longer lost, and undoing such a move no longer throws `there is no sheet N`.
+- Spreadsheet, shared: rows or columns an undo puts back are no longer lost when another client
+  removed and restored a sheet before them.
+- Spreadsheet, shared: undoing a sheet removal after another client renamed or removed a sheet
+  its formulas read restores those formulas with the new name (or `#REF!`), as for every other
+  formula. `restoreSheet` operations may carry `sheetRenames`.
+- Spreadsheet, shared: undoing the removal of the only sheet shown hides again the sheet the
+  removal had to show.
 
 ## 0.19.0
 

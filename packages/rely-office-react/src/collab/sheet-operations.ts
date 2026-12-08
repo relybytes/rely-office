@@ -105,6 +105,13 @@ export interface SheetOperation {
    * already count: the others' changes, made without that sheet, are moved past it first.
    */
   restoredSheet?: number;
+  /**
+   * For a `restoreSheet`: the sheets the others renamed (`[from, to]`) or removed (`[name, null]`)
+   * after its snapshot was taken, in order. Its snapshot is opaque, so the formulas of the sheet
+   * put back are renamed (or broken to `#REF!`) after it is restored, as the workbook did to every
+   * other formula.
+   */
+  sheetRenames?: [string, string | null][];
 }
 
 /** Rows or columns an undo inserts again, as the operations after it in the same undo see them. */
@@ -503,6 +510,7 @@ function pivotPastShift(definition: PivotTableDefinition, sheet: number, shift: 
 function pastRemovedSheet(operation: SheetOperation, removed: number, name: string | undefined): SheetOperation | null {
   const moved = indexesPastRemovedSheet(operation, removed);
   if (!moved || name === undefined) return moved;
+  if (moved.method === 'restoreSheet') return { ...moved, sheetRenames: [...(moved.sheetRenames ?? []), [name, null]] };
   return mapFormulas(moved, (formula) => removeFormulaSheet(formula, name));
 }
 
@@ -511,11 +519,14 @@ function indexesPastRemovedSheet(operation: SheetOperation, removed: number): Sh
   const args = [...operation.args];
   switch (operation.method) {
     case 'moveSheet': {
-      const from = move(args[0] as number);
+      const original = args[0] as number;
+      const from = move(original);
       if (from === null) return null;
       const to = args[1] as number;
       args[0] = from;
-      args[1] = to > removed ? to - 1 : to;
+      // A sheet moved right lands after the sheet at `to`: when that one is removed, it lands one
+      // place earlier, so a move to the end stays inside the workbook.
+      args[1] = (original < to ? to >= removed : to > removed) ? to - 1 : to;
       return { ...operation, args };
     }
     case 'addSheet':
@@ -576,6 +587,9 @@ function indexesPastRemovedSheet(operation: SheetOperation, removed: number): Sh
 function pastRenamedSheet(operation: SheetOperation, rename: SheetOperation): SheetOperation {
   const to = rename.args[1] as string;
   const from = rename.sheetName;
+  if (operation.method === 'restoreSheet') {
+    return from === undefined ? operation : { ...operation, sheetRenames: [...(operation.sheetRenames ?? []), [from, to]] };
+  }
   const renamed = from === undefined ? operation : mapFormulas(operation, (formula) => renameFormulaSheet(formula, from, to));
   const carriesName =
     renamed.sheetName !== undefined && SHEET_NAMED_MUTATORS.has(renamed.method) && renamed.args[0] === rename.args[0];
@@ -829,7 +843,9 @@ function pastAroundSheet(operation: SheetOperation, earlier: SheetOperation, at:
       ? (earlier.args[0] as number) > at
         ? { ...earlier, args: [(earlier.args[0] as number) + 1, ...earlier.args.slice(1)] }
         : earlier
-      : (indexesPastInsertedSheet(earlier, at) ?? earlier);
+      : earlier.method === 'moveSheet'
+        ? liftedMove(earlier, at)
+        : (indexesPastInsertedSheet(earlier, at) ?? earlier);
   const { restoredSheet: _at, ...plain } = operation;
   const passed = plain.follows ? pastAroundBand(plain, lifted, plain.follows) : movedPast(plain, lifted);
   const moved = passed?.guarded && !plain.follows ? pastGuarded(passed, lifted) : passed;
@@ -840,6 +856,19 @@ function pastAroundSheet(operation: SheetOperation, earlier: SheetOperation, at:
   if (earlier.method === 'duplicateSheet' && (earlier.args[0] as number) < at) place += 1;
   if (earlier.method === 'moveSheet') place = placePastMovedSheet(place, earlier.args[0] as number, earlier.args[1] as number);
   return { ...moved, restoredSheet: place };
+}
+
+/**
+ * A move made without the sheet put back at `at`, as it falls once that sheet is back: the moved
+ * sheet ends where it ended, next to the same sheets, and the sheet put back where
+ * `placePastMovedSheet` places it, so both transforms agree on the order of the tabs.
+ */
+function liftedMove(move: SheetOperation, at: number): SheetOperation {
+  const from = move.args[0] as number;
+  const to = move.args[1] as number;
+  if (from === to) return move;
+  const place = placePastMovedSheet(at, from, to);
+  return { ...move, args: [from >= at ? from + 1 : from, to >= place ? to + 1 : to, ...move.args.slice(2)] };
 }
 
 /**
@@ -905,8 +934,9 @@ export function movedSheetIndex(index: number, from: number, to: number): number
  * move is the sheet taken out, then put in at `to`.
  */
 function placePastMovedSheet(place: number, from: number, to: number): number {
+  if (from === to) return place;
   const taken = place > from ? place - 1 : place;
-  return taken >= to && from !== to ? taken + 1 : taken;
+  return taken >= to ? taken + 1 : taken;
 }
 
 /**
@@ -988,6 +1018,8 @@ function pastAroundBand(operation: SheetOperation, earlier: SheetOperation, band
     follows = band.sheet === removed ? undefined : band.sheet > removed ? { ...band, sheet: band.sheet - 1 } : band;
   }
   if (earlier.method === 'duplicateSheet' && band.sheet > (earlier.args[0] as number)) follows = { ...band, sheet: band.sheet + 1 };
+  // A sheet put back at or before the band's sheet moves it right, as indexesPastInsertedSheet does.
+  if (earlier.method === 'restoreSheet' && band.sheet >= (earlier.args[0] as number)) follows = { ...band, sheet: band.sheet + 1 };
   if (earlier.method === 'moveSheet') {
     follows = { ...band, sheet: movedSheetIndex(band.sheet, earlier.args[0] as number, earlier.args[1] as number) };
   }
