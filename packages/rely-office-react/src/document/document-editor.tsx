@@ -35,8 +35,10 @@ import { ENGLISH_DOCUMENT_EDITOR_LABELS, type DocumentEditorLabels } from './lab
 import { mediaDataUrl, sniffImageType } from './media.js';
 import { PASTED_IMAGE_TYPES, type AdoptedImage, type PastedImage } from './pasted-images.js';
 import { DEFAULT_PAGINATION, type PaginationOptions } from './pagination.js';
+import { TRACK_SKIP } from './track-changes.js';
 import { contentReferences, type ContentReferences } from './references.js';
 import { fontStack, loadDocumentFonts, usedFamilies } from './fonts.js';
+import { isCommand, keepBrowserKeys } from '../keyboard.js';
 
 /** Twentieths of a point as CSS pixels. */
 const TWIPS_PER_PIXEL = 15;
@@ -180,6 +182,21 @@ export interface DocumentEditorProps {
   /** False hides the "Powered by RelyBytes S.r.l." line, which needs RelyBytes S.r.l.'s written permission. */
   poweredBy?: boolean;
   className?: string;
+  /**
+   * Called on Ctrl+S (Cmd+S on a Mac) anywhere in the editor, for the host to save. The browser's
+   * "Save page as" never opens from the editor, with or without this callback.
+   */
+  onSaveShortcut?: () => void;
+}
+
+/** The image files of a paste or a drop that comes without HTML: a screenshot, a file copied in the system's file manager. */
+export function imageFilesOf(data: DataTransfer | null): File[] {
+  if (!data) return [];
+  const files = [...(data.files ?? [])].filter((file) => PASTED_IMAGE_TYPES.includes(file.type));
+  if (files.length === 0) return [];
+  // An image copied from a page or an office application comes with its HTML, which says where it goes.
+  const html = [...(data.types ?? [])].includes('text/html') ? data.getData('text/html') : '';
+  return html.trim().length > 0 ? [] : files;
 }
 
 /** The bytes of a chosen file; FileReader where `Blob.arrayBuffer` is missing (Safari before 14). */
@@ -217,6 +234,7 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
     collaboration,
     poweredBy = true,
     className,
+    onSaveShortcut,
   }: DocumentEditorProps,
   ref: Ref<DocumentEditorHandle>,
 ): ReactElement {
@@ -270,12 +288,32 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
     [],
   );
 
+  // Image files pasted or dropped: inserted as the document's own images, each in one undo step.
+  const insertFilesRef = useRef<(files: File[], at?: number) => void>(() => undefined);
   const editor = useEditor({
     extensions: allExtensions,
     content: collaboration ? undefined : document.content,
     editable,
     immediatelyRender: false,
-    editorProps: { attributes: { class: 'rely-document-content' } },
+    editorProps: {
+      attributes: { class: 'rely-document-content' },
+      handlePaste: (view, event) => {
+        if (!view.editable) return false;
+        const files = imageFilesOf(event.clipboardData);
+        if (files.length === 0) return false;
+        event.preventDefault();
+        insertFilesRef.current(files);
+        return true;
+      },
+      handleDrop: (view, event, _slice, moved) => {
+        if (moved || !view.editable) return false;
+        const files = imageFilesOf(event.dataTransfer);
+        if (files.length === 0) return false;
+        event.preventDefault();
+        insertFilesRef.current(files, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos);
+        return true;
+      },
+    },
     onUpdate: ({ editor: updated }) => {
       const now = current(updated);
       setReferences(contentReferences(now.content));
@@ -396,7 +434,8 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
       editor
         .chain()
         .command(({ tr }) => {
-          tr.setMeta('addToHistory', false);
+          // The seed is the document as it came, never a change to undo or to track.
+          tr.setMeta('addToHistory', false).setMeta(TRACK_SKIP, true);
           return true;
         })
         .setContent(source.content)
@@ -441,23 +480,25 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   }, [editor, setAside, shared, openPanel]);
 
   const insertImage = useCallback(
-    async (file: File) => {
+    async (file: File, at?: number) => {
       if (!editor) return;
       const bytes = await onImageFile(file);
-      if (bytes === null) return;
+      if (bytes === null || editor.isDestroyed) return;
       const next = media.current.reduce((highest, item) => Math.max(highest, item.index + 1), 0);
       const index = shared ? shared.allocate('media', next) : next;
       const item: MediaItem = { index, contentType: sniffImageType(bytes), bytes };
       media.current = [...media.current, item];
       shared?.addMedia(item);
-      editor
-        .chain()
-        .focus()
-        .insertContent({ type: 'image', attrs: { src: imageSource(item), alt: file.name, media: index } })
-        .run();
+      const image = { type: 'image', attrs: { src: imageSource(item), alt: file.name, media: index } };
+      const chain = editor.chain().focus();
+      if (at !== undefined) chain.insertContentAt(Math.min(at, editor.state.doc.content.size), image).run();
+      else chain.insertContent(image).run();
     },
     [editor, onImageFile, imageSource, shared],
   );
+  insertFilesRef.current = (files, at) => {
+    void files.reduce<Promise<void>>((previous, file) => previous.then(() => insertImage(file, at)), Promise.resolve()).catch(() => undefined);
+  };
 
   // An image is this document's own when it names one of its media items and shows with that
   // item's source; one pasted from a page or another document with a `data-media` is not.
@@ -555,10 +596,12 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
       style={pageStyle}
       onKeyDown={(event) => {
         const key = event.key.toLowerCase();
-        if ((event.ctrlKey || event.metaKey) && (key === 'f' || key === 'h') && editable && toolbar) {
+        if (isCommand(event) && (key === 'f' || key === 'h') && editable && toolbar) {
           event.preventDefault();
           setFindRequest((count) => count + 1);
+          return;
         }
+        keepBrowserKeys(event, onSaveShortcut);
       }}
     >
       {toolbar && editable && editor ? (

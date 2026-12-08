@@ -95,6 +95,54 @@ describe('a document edited together', () => {
     expect(second.current!.editor!.getText()).toBe('Verbale condiviso e approvato');
   });
 
+  it('with track changes on, neither an undo nor the others changes become new tracked changes', async () => {
+    const [left, right] = linked();
+    const first = createRef<DocumentEditorHandle>();
+    const second = createRef<DocumentEditorHandle>();
+    render(
+      <>
+        <DocumentEditor
+          ref={first}
+          document={documentTreeToEditor(tree()).document}
+          trackChanges
+          author={{ name: 'Ada' }}
+          collaboration={{ doc: left, extensions: documentCollaborationExtensions(fakeSession(left), { name: 'Ada', color: '#2563eb' }), slot: 0, seed: true }}
+        />
+        <DocumentEditor
+          ref={second}
+          document={documentTreeToEditor({ ...tree(), blocks: [] }).document}
+          trackChanges
+          author={{ name: 'Bea' }}
+          collaboration={{ doc: right, extensions: documentCollaborationExtensions(fakeSession(right), { name: 'Bea', color: '#15803d' }), slot: 1, seed: false }}
+        />
+      </>,
+    );
+    await waitFor(() => expect(second.current?.editor?.getText()).toBe('Verbale condiviso'));
+    const authors = (handle: DocumentEditorHandle, mark: 'insertion' | 'deletion') => {
+      const found: string[] = [];
+      handle.editor!.state.doc.descendants((node) => {
+        const tracked = node.marks.find((each) => each.type.name === mark);
+        if (node.isText && tracked) found.push(`${tracked.attrs.author as string}:${node.text}`);
+      });
+      return found;
+    };
+    act(() => {
+      second.current!.editor!.chain().focus('end').insertContent(' ok').run();
+    });
+    await waitFor(() => expect(first.current!.editor!.getText()).toBe('Verbale condiviso ok'));
+    // Bea's text is hers on both sides; Ada's editor records nothing of its own for it.
+    expect(authors(first.current!, 'insertion')).toEqual(['Bea: ok']);
+    expect(authors(second.current!, 'insertion')).toEqual(['Bea: ok']);
+    act(() => {
+      second.current!.editor!.commands.undo();
+    });
+    await waitFor(() => expect(first.current!.editor!.getText()).toBe('Verbale condiviso'));
+    // The undo takes the text away: it is not kept as a tracked deletion.
+    expect(authors(second.current!, 'deletion')).toEqual([]);
+    expect(authors(first.current!, 'deletion')).toEqual([]);
+    expect(second.current!.editor!.getText()).toBe('Verbale condiviso');
+  });
+
   it('carries a painted format to the others and takes it back in one undo', async () => {
     const [left, right] = linked();
     const bold = { ...tree(), blocks: [{ type: 'paragraph' as const, align: 'center' as const, content: [{ type: 'text' as const, text: 'Titolo', marks: [{ type: 'bold' as const }] }] }, ...tree().blocks] };
