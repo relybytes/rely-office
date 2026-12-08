@@ -83,6 +83,21 @@ export {
 export { bytesDataUrl, mapBlockImages, mapBlockInlines, mediaDataUrl, sniffImageType } from './document/media.js';
 export { blocksToEditorContent, documentTreeToEditor } from './document/tree-to-editor.js';
 
+export { ContextMenu, type ContextMenuItem, type ContextMenuProps } from './menu/context-menu.js';
+export {
+  LONG_PRESS_MS,
+  LONG_PRESS_SLOP,
+  isContextMenuKey,
+  isForeignField,
+  useContextMenu,
+  type ContextMenuSource,
+  type ContextMenuState,
+  type UseContextMenu,
+  type UseContextMenuOptions,
+} from './menu/use-context-menu.js';
+export { canReadClipboard, pasteMenuItem, readClipboard, type ClipboardContent } from './menu/clipboard.js';
+export { ENGLISH_CONTEXT_MENU_LABELS, ITALIAN_CONTEXT_MENU_LABELS, type ContextMenuLabels } from './menu/labels.js';
+
 export {
   GridAxis,
   cellName,
