@@ -3,6 +3,18 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## Unreleased
+
+### Fixed
+
+- React: with a context menu open, Ctrl+S, Ctrl+D and Ctrl+R no longer reach the browser (Save
+  page as, bookmark, reload losing unsaved work); Ctrl+S calls the host's `onSaveShortcut`, in
+  every editor.
+- React: a right click right after closing a menu opened from the keyboard or by a long press
+  opens the menu again instead of nothing.
+- React: on a Mac, shortcut hints written with a localised Shift (`Ctrl+Maiusc+]`, `Maiusc+1`)
+  take the Mac symbols, and the whiteboard's Delete entry shows `⌫` as the other editors do.
+
 ## 0.19.0
 
 ### Added

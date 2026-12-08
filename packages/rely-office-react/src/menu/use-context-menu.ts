@@ -136,6 +136,8 @@ export function useContextMenu(options: UseContextMenuOptions): UseContextMenu {
   }, []);
 
   const close = useCallback((refocus = true) => {
+    // A right click after this is the user's own, never the echo of the menu just closed.
+    openedAt.current = 0;
     setMenu(null);
     if (!refocus) return;
     const target = returnFocus.current?.isConnected ? returnFocus.current : latest.current.ref.current;
@@ -171,7 +173,11 @@ export function useContextMenu(options: UseContextMenuOptions): UseContextMenu {
   };
 
   const onPointerDown = (event: ReactPointerEvent) => {
-    if (event.pointerType !== 'touch') return;
+    if (event.pointerType !== 'touch') {
+      // A mouse or pen press starts a real right click; the echo of a key or a long press has none.
+      openedAt.current = 0;
+      return;
+    }
     touches.current.add(event.pointerId);
     cancelPress();
     // Two fingers pinch or scroll: no menu.

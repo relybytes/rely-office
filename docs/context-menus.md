@@ -53,7 +53,9 @@ Behaviour:
   taking the focus. ArrowLeft or Escape closes the submenu and gives the focus back to its entry;
   Tab closes everything.
 - Keys inside the menu never reach the editor behind it (propagation stopped), and a right click
-  on the menu opens no browser menu.
+  on the menu opens no browser menu. Two browser keys are kept from the browser there too:
+  Ctrl/Cmd+D and Ctrl/Cmd+R are prevented in the menu, and Ctrl/Cmd+S is prevented and goes on to
+  the editor's root, which calls the host's `onSaveShortcut`.
 - The menu is `position: fixed` at (`x`, `y`) of the window and kept 4 pixels inside it: near the
   right or bottom edge it opens the other way, and a submenu with no room on the right opens on the
   left. It is not clipped by a scrolling editor. An ancestor with a `transform`, a `filter` or
@@ -98,7 +100,8 @@ target }` with `source` one of `mouse`, `touch`, `keyboard`.
   text area, a select or an editable element that is not the surface itself is left to that field
   (`isForeignField`), unless `ownField(element)` accepts it as the surface's own text.
 - The `contextmenu` event a browser sends after the Menu key or its own long press, within one
-  second of a menu opened by them, opens nothing more.
+  second of a menu opened by them, opens nothing more. Closing the menu or pressing a mouse or pen
+  button ends that second at once: a real right click starts with a press, the echo has none.
 - `onOpen(state)` runs before opening; returning `false` keeps the menu closed and, for a right
   click, leaves the browser's menu. `disabled` turns everything off.
 - `close(refocus = true)` gives the focus back to the element that had it inside the surface when
@@ -149,8 +152,10 @@ bring to front, ...) stay in that editor's `labels.ts`, in both languages, as th
 Menus write their shortcuts once, as Windows does, and `ContextMenu` draws them through
 `shortcutHint` (`keyboard.ts`): unchanged on Windows and Linux, and on a Mac, Apple devices told by
 `isApplePlatform()`, with the modifiers as symbols in the order macOS menus use (`⌥`, `⇧`, then
-`⌘` for Ctrl or Cmd): `Ctrl+Shift+V` reads `⇧⌘V`, as Google Docs and Sheets show them there. A
-shortcut with a modifier it does not know is left as written.
+`⌘` for Ctrl or Cmd): `Ctrl+Shift+V` reads `⇧⌘V`, as Google Docs and Sheets show them there.
+Shift is also read in the word a localised menu writes it with (`Maiusc`, `Umschalt`, `Maj`,
+`Mayús`), so the whiteboard's `Ctrl+Maiusc+]` reads `⇧⌘]`. A shortcut with a modifier it does not
+know is left as written.
 
 The delete entries (clear contents, delete a chart, a slide, a shape, an image) name the key that
 deletes with the label `deleteKey`, as the keyboard prints it: `Canc` in Italian, `Del` in English,

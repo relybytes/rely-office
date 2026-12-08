@@ -60,7 +60,7 @@ import { Icon } from '../icons.js';
 import { BoardImageError, imageUrl, prepareBoardImage } from './board-images.js';
 import { BoardContextMenu, type BoardMenuItem } from './board-menu.js';
 import { pasteMenuItem } from '../menu/clipboard.js';
-import { isCommand, keepBrowserKeys, typesCharacter } from '../keyboard.js';
+import { deleteKeyHint, isCommand, keepBrowserKeys, typesCharacter } from '../keyboard.js';
 import { GRID_STEP, SNAP_THRESHOLD, snapAngle, snapEdge, snapLinesOf, snapMove, type SnapLines } from './board-snap.js';
 import { GeometryIcon, QuickInsertPalette, SHAPE_DRAG_TYPE, ShapeMenu, type InsertEntry } from './board-insert.js';
 import {
@@ -2519,7 +2519,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (only && (holdsText(only) || only.type === 'frame' || only.type === 'connector')) extras.push({ id: 'edit', label: labels.editText, shortcut: keys.enter, run: () => setEditing(only.id) });
     if (only?.type === 'image') extras.push({ id: 'altText', label: labels.editAltText, run: () => setAltFocus((value) => value + 1) });
     if (extras[0]) extras[0].separator = true;
-    items.push(...extras, { id: 'delete', label: labels.delete, shortcut: keys.delete, separator: true, run: deleteSelection });
+    items.push(...extras, { id: 'delete', label: labels.delete, shortcut: deleteKeyHint(keys.delete), separator: true, run: deleteSelection });
     return items;
   };
 
