@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -165,11 +166,20 @@ export const TextEditor = forwardRef(function TextEditor(
   const undone = useRef<TextEdit[]>([]);
   const redone = useRef<TextEdit[]>([]);
   const sharedText = collaboration?.text;
-  const undoManager = useMemo(
-    () => (sharedText ? new Y.UndoManager(sharedText, { trackedOrigins: new Set([origin]), captureTimeout: TEXT_UNDO_GROUP_MS }) : null),
-    [sharedText, origin],
-  );
-  useEffect(() => () => undoManager?.destroy(), [undoManager]);
+  // Made and destroyed by the same effect, so a remount (React StrictMode) gets a live one.
+  const [undoManager, setUndoManager] = useState<Y.UndoManager | null>(null);
+  useEffect(() => {
+    if (!sharedText) {
+      setUndoManager(null);
+      return;
+    }
+    const manager = new Y.UndoManager(sharedText, { trackedOrigins: new Set([origin]), captureTimeout: TEXT_UNDO_GROUP_MS });
+    setUndoManager(manager);
+    return () => manager.destroy();
+  }, [sharedText, origin]);
+  // The selection a remote edit shifted, put back once React has drawn the new text: setting the
+  // value of a text area moves its caret to the end.
+  const remoteSelection = useRef<{ start: number; end: number } | null>(null);
   // Escape lets the next Tab leave the editor instead of writing a tab, so the keyboard is never trapped.
   const tabLeaves = useRef(false);
 
@@ -186,17 +196,24 @@ export const TextEditor = forwardRef(function TextEditor(
     const observe = (event: Y.YTextEvent) => {
       if (event.transaction.origin === origin) return;
       const element = area.current;
-      const start = element ? shiftOffset(element.selectionStart, event.delta as Delta) : 0;
-      const end = element ? shiftOffset(element.selectionEnd, event.delta as Delta) : 0;
-      const next = shared.toString();
-      show(next);
       if (element && globalThis.document?.activeElement === element) {
-        queueMicrotask(() => element.setSelectionRange(start, end));
+        // Edits that arrive before a render shift the selection already waiting to be put back.
+        const base = remoteSelection.current ?? { start: element.selectionStart, end: element.selectionEnd };
+        remoteSelection.current = { start: shiftOffset(base.start, event.delta as Delta), end: shiftOffset(base.end, event.delta as Delta) };
       }
+      show(shared.toString());
     };
     shared.observe(observe);
     return () => shared.unobserve(observe);
   }, [collaboration, origin, show]);
+
+  useLayoutEffect(() => {
+    const selection = remoteSelection.current;
+    const element = area.current;
+    if (!selection || !element) return;
+    remoteSelection.current = null;
+    element.setSelectionRange(selection.start, selection.end);
+  }, [text]);
 
   const write = (next: string) => {
     const before = textRef.current;

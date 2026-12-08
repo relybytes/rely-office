@@ -29,6 +29,8 @@ below 1.0, a minor version may change the API.
   as the context menu says, instead of painting the format once more.
 - Documents: toolbar commands (Undo, Redo, Insert table, ...) no longer carry `aria-pressed`, so
   screen readers no longer announce them as toggle buttons.
+- Text: in a shared text, another client's edit no longer moves the local caret to the end of the
+  text, and Ctrl+Z and Ctrl+Y work under React StrictMode (Next.js in development).
 
 ## 0.19.0
 
