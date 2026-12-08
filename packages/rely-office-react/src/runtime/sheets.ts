@@ -321,6 +321,16 @@ class BrowserSheetDocument implements SheetDocument {
     call(() => this.document.copyRange(sheet, top, left, bottom, right, targetSheet, row, column));
   }
 
+  moveRange(
+    sheet: number,
+    { top, left, bottom, right }: CellWindow,
+    targetSheet: number,
+    row: number,
+    column: number,
+  ): void {
+    call(() => this.document.moveRange(sheet, top, left, bottom, right, targetSheet, row, column));
+  }
+
   insertRows(sheet: number, at: number, count = 1): void {
     call(() => this.document.insertRows(sheet, at, count));
   }

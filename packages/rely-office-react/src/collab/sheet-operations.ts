@@ -39,6 +39,7 @@ export const SHEET_MUTATORS = [
   'unmergeCells',
   'setRowHeight',
   'copyRange',
+  'moveRange',
   'insertRows',
   'deleteRows',
   'insertColumns',
@@ -364,7 +365,8 @@ function positionsPastShift(operation: SheetOperation, shift: Shift): SheetOpera
       if (!source || !target) return null;
       return { ...operation, args: [sheet, source, target] };
     }
-    case 'copyRange': {
+    case 'copyRange':
+    case 'moveRange': {
       let next = [...args];
       if (same(sheet)) {
         const moved = window(args[1]);
@@ -535,6 +537,7 @@ function indexesPastRemovedSheet(operation: SheetOperation, removed: number): Sh
       return { ...operation, args };
     }
     case 'copyRange':
+    case 'moveRange':
     case 'copyStyles': {
       const source = move(args[0] as number);
       const target = move(args[2] as number);
@@ -725,6 +728,15 @@ function cellsWritten(operation: SheetOperation): { sheet: number; holds: (row: 
         holds: inside({ top: row, left: column, bottom: row + source.bottom - source.top, right: column + source.right - source.left }),
       };
     }
+    case 'moveRange': {
+      // The target fills and, on the same sheet, the source empties.
+      const source = args[1] as CellWindow;
+      const row = args[3] as number;
+      const column = args[4] as number;
+      const target = inside({ top: row, left: column, bottom: row + source.bottom - source.top, right: column + source.right - source.left });
+      const emptied = args[0] === args[2] ? inside(source) : () => false;
+      return { sheet: args[2] as number, holds: (r, c) => target(r, c) || emptied(r, c) };
+    }
     case 'restoreRegion': {
       const area = (args[1] as SheetRegion).area;
       return {
@@ -846,6 +858,7 @@ function indexesPastInsertedSheet(operation: SheetOperation, inserted: number): 
       break;
     }
     case 'copyRange':
+    case 'moveRange':
     case 'copyStyles':
       args[0] = move(args[0] as number);
       args[2] = move(args[2] as number);

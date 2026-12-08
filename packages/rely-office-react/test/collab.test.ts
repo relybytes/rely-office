@@ -707,6 +707,37 @@ describe('a shared workbook', () => {
     expect(a.sheet.sheets()[0]!.columnWidths).toEqual([]);
   });
 
+  it('moves a cut range for everyone and undoes the move as one step', async () => {
+    const network = new CollabNetwork<SheetOperation>(sheetRoom(), { transform: transformSheetOperation });
+    const a = await client(network);
+    const b = await client(network, bea);
+    a.grid.setInputs(0, [
+      [0, 0, '1'],
+      [1, 0, '=A1*2'],
+    ]);
+    await network.flush();
+    a.grid.moveRange(0, { top: 0, left: 0, bottom: 1, right: 0 }, 0, 4, 2);
+    // A change made at the same time lands past the move, where it was typed.
+    b.grid.insertRows(0, 0, 1);
+    await network.flush();
+    expect(contents(a.sheet)).toEqual(contents(b.sheet));
+    expect(contents(a.sheet)).toEqual([
+      [5, 2, '1'],
+      [6, 2, '=A2*2'],
+    ]);
+    expect(a.grid.undo()).toBe(true);
+    await network.flush();
+    expect(contents(a.sheet)).toEqual(contents(b.sheet));
+    expect(contents(a.sheet)).toEqual([
+      [1, 0, '1'],
+      [2, 0, '=A2*2'],
+    ]);
+    expect(transformSheetOperation(
+      { method: 'moveRange', args: [0, { top: 0, left: 0, bottom: 1, right: 0 }, 0, 4, 2], locale: 'it' },
+      { method: 'deleteRows', args: [0, 0, 2], locale: 'it' },
+    )).toBeNull();
+  });
+
   it('undoes only its own edits', async () => {
     const network = new CollabNetwork<SheetOperation>(sheetRoom(), { transform: transformSheetOperation });
     const a = await client(network);

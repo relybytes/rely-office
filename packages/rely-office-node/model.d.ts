@@ -1283,6 +1283,12 @@ export interface SheetDocument {
   setRowHeight(sheet: number, row: number, height: number | null): void;
   /** Copy a window so its top-left lands on (row, column); relative references move with it. */
   copyRange(sheet: number, window: CellWindow, targetSheet: number, row: number, column: number): void;
+  /**
+   * Move a window so its top-left lands on (row, column), as a cut and paste does: the formulas keep
+   * the cells they name, the cells keep their look, and the source cells the target does not cover
+   * are left empty. One step of the undo history.
+   */
+  moveRange(sheet: number, window: CellWindow, targetSheet: number, row: number, column: number): void;
   insertRows(sheet: number, at: number, count?: number): void;
   deleteRows(sheet: number, at: number, count?: number): void;
   insertColumns(sheet: number, at: number, count?: number): void;

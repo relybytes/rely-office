@@ -484,6 +484,14 @@ export class SheetCollaboration {
           right: column + source.right - source.left,
         });
       }
+      case 'moveRange': {
+        // Both ends as they were: the target the move fills and the source it empties.
+        const source = args[1] as CellWindow;
+        const row = args[3] as number;
+        const column = args[4] as number;
+        const target = { top: row, left: column, bottom: row + source.bottom - source.top, right: column + source.right - source.left };
+        return [...restore(args[2] as number, target), ...restore(sheet, source)];
+      }
       case 'insertRows':
         return [{ method: 'deleteRows', args: [sheet, args[1], args[2] ?? 1], locale }];
       case 'insertColumns':
