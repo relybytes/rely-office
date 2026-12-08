@@ -60,6 +60,74 @@ export function restoreFormatting(tr: Transaction, node: ProseMirrorNode, from: 
   tr.removeMark(from, to, change.type);
 }
 
+/**
+ * Clear formatting over the selection: removes only the formatting marks, so tracked insertions
+ * and deletions, comment ranges and links stay as they are. For a command chain's `command`.
+ */
+export function removeFormattingMarks({ tr }: { tr: Transaction }): boolean {
+  const schema = tr.doc.type.schema;
+  const types = [...FORMATTING_MARKS].map((name) => schema.marks[name]).filter((type) => type !== undefined);
+  for (const range of tr.selection.ranges) {
+    const from = range.$from.pos;
+    const to = range.$to.pos;
+    if (from === to) continue;
+    for (const type of types) tr.removeMark(from, to, type);
+  }
+  const stored = tr.storedMarks ?? (tr.selection.empty ? tr.selection.$from.marks() : null);
+  if (stored) tr.setStoredMarks(stored.filter((mark) => !FORMATTING_MARKS.has(mark.type.name)));
+  return true;
+}
+
+/** Whether a block holds nothing: no text and no inline node, in it or in any block it holds. */
+function blank(node: ProseMirrorNode): boolean {
+  if (node.isTextblock) return node.content.size === 0;
+  if (node.isLeaf) return false;
+  let empty = true;
+  node.forEach((child) => {
+    if (!blank(child)) empty = false;
+  });
+  return empty;
+}
+
+/**
+ * Delete the tracked text `removals` names (ranges of `tr.doc`), then the blocks that deleting it
+ * left empty: a table whose cells are all empty (a table deleted while changes were tracked), a
+ * row whose cells are all empty (a deleted row), and a paragraph that held only deleted text
+ * (text deleted across paragraphs). A block that was empty before is never removed, and a
+ * container keeps at least one paragraph.
+ */
+export function deleteTrackedRanges(tr: Transaction, removals: [number, number][]): void {
+  const sorted = [...removals].sort((a, b) => b[0] - a[0]);
+  const start = tr.steps.length;
+  for (const [from, to] of sorted) tr.delete(from, to);
+  const mapping = tr.mapping.slice(start);
+  const points = sorted.map(([from]) => mapping.map(from, -1)).sort((a, b) => b - a);
+  let floor = Infinity;
+  for (const point of points) {
+    if (point >= floor || point > tr.doc.content.size) continue;
+    const $point = tr.doc.resolve(point);
+    let range: [number, number] | null = null;
+    let only = false;
+    for (let depth = 1; depth <= $point.depth && range === null; depth += 1) {
+      const node = $point.node(depth);
+      const role = node.type.spec.tableRole as string | undefined;
+      const parent = $point.node(depth - 1);
+      const whole: [number, number] = [$point.before(depth), $point.after(depth)];
+      if (role === 'table' && blank(node)) {
+        range = whole;
+        only = parent.childCount === 1;
+      } else if (role === 'row' && blank(node) && parent.childCount > 1) range = whole;
+      else if (node.isTextblock && blank(node) && parent.childCount > 1) range = whole;
+    }
+    if (range === null) continue;
+    // A table that was all the document held leaves an empty paragraph in its place.
+    const filler = only ? tr.doc.type.schema.nodes.paragraph?.create() : undefined;
+    if (filler) tr.replaceWith(range[0], range[1], filler);
+    else if (!only) tr.delete(range[0], range[1]);
+    floor = range[0];
+  }
+}
+
 /** The marks that are formatting, which a tracked formatting change records. */
 export const FORMATTING_MARKS: ReadonlySet<string> = new Set([
   'bold',
@@ -252,7 +320,7 @@ export const RelyTrackRecording = Extension.create<TrackRecordingOptions, TrackR
         });
         if (!found) return false;
         if (dispatch) {
-          for (const [removeFrom, removeTo] of removals.reverse()) tr.delete(removeFrom, removeTo);
+          deleteTrackedRanges(tr, removals);
           tr.setMeta(TRACK_SKIP, true);
           dispatch(tr);
         }

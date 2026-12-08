@@ -11,6 +11,7 @@ import { deleteKeyHint } from '../keyboard.js';
 import type { ContextMenuItem } from '../menu/context-menu.js';
 import { pasteMenuItem, readClipboard, writeClipboardText } from '../menu/clipboard.js';
 import type { DocumentEditorLabels } from './labels.js';
+import { removeFormattingMarks } from './track-changes.js';
 
 /** What the menu needs of the editor around it. */
 export interface DocumentMenuContext {
@@ -121,7 +122,7 @@ export function documentMenuItems(context: DocumentMenuContext): ContextMenuItem
     { ...paste, id: 'pastePlainText', label: labels.pastePlainText, shortcut: 'Ctrl+Shift+V', run: () => void pasteClipboard(editor, true) },
     selectAll,
     { id: 'formatPainter', label: labels.formatPainter, separator: true, run: () => chain().copyFormat('once').run() },
-    { id: 'clearFormatting', label: labels.clearFormatting, run: () => chain().unsetAllMarks().clearNodes().run() },
+    { id: 'clearFormatting', label: labels.clearFormatting, run: () => chain().command(removeFormattingMarks).clearNodes().run() },
   ];
 
   const link = editor.isActive('link');

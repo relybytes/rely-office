@@ -16,7 +16,7 @@ import { RelyPagination } from './pagination.js';
 import { RelyPastedImages, type PastedImagesOptions } from './pasted-images.js';
 import { RelySearch } from './search.js';
 import { RelyTableLooks, RelyTableView } from './table-looks.js';
-import { RelyTrackRecording, TRACK_SKIP, restoreFormatting } from './track-changes.js';
+import { RelyTrackRecording, TRACK_SKIP, deleteTrackedRanges, restoreFormatting } from './track-changes.js';
 import { fontStack, stackFamily } from './fonts.js';
 import { isApplePlatform } from '../keyboard.js';
 
@@ -429,7 +429,7 @@ export const RelyTrackedChanges = Extension.create({
         if (dispatch) {
           tr.removeMark(0, state.doc.content.size, keepType);
           if (formatChange) tr.removeMark(0, state.doc.content.size, formatChange);
-          for (const [from, to] of removals.reverse()) tr.delete(from, to);
+          deleteTrackedRanges(tr, removals);
           tr.setMeta(TRACK_SKIP, true);
           dispatch(tr);
         }

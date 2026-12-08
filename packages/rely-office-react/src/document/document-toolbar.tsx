@@ -9,6 +9,7 @@ import { formatPainterState } from './format-painter.js';
 import { FONT_FAMILIES, FONT_SIZES, LINE_SPACINGS } from './formatting.js';
 import type { DocumentEditorLabels } from './labels.js';
 import { searchKey } from './search.js';
+import { removeFormattingMarks } from './track-changes.js';
 import { Icon, type IconName } from '../icons.js';
 import { fontStack, fontSubstitute, isFontAvailable, pickerFamilies, stackFamily } from './fonts.js';
 
@@ -41,12 +42,13 @@ function familyLabel(family: string, labels: DocumentEditorLabels): string {
 
 function ToolButton({
   label,
-  active = false,
+  active,
   disabled = false,
   onClick,
   children,
 }: Readonly<{
   label: string;
+  /** Pressed or not, for a toggle; left out for a plain command, which carries no aria-pressed. */
   active?: boolean;
   disabled?: boolean;
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -192,13 +194,20 @@ export function DocumentToolbar({
   const [replaceText, setReplaceText] = useState('');
   const [matchCase, setMatchCase] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const findInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (findRequest > 0) setPanel('find');
+    if (findRequest <= 0) return;
+    setPanel('find');
+    // An open find box takes the focus back; a new one takes it with autoFocus.
+    findInput.current?.focus();
+    findInput.current?.select();
   }, [findRequest]);
 
   useEffect(() => {
     if (linkRequest <= 0) return;
+    // Leaving the find box clears its highlights, as openPanel does.
+    if (panel === 'find') editor.commands.setSearch('');
     setPanel('link');
     setLinkAddress((editor.getAttributes('link').href as string | undefined) ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens the field
@@ -526,7 +535,7 @@ export function DocumentToolbar({
           <ToolButton label={labels.rejectChanges} onClick={() => chain().rejectAllChanges().run()}>
             <Icon name="closeAll" />
           </ToolButton>
-          <ToolButton label={labels.clearFormatting} onClick={() => chain().unsetAllMarks().clearNodes().run()}>
+          <ToolButton label={labels.clearFormatting} onClick={() => chain().command(removeFormattingMarks).clearNodes().run()}>
             <Icon name="clearFormatting" />
           </ToolButton>
         </div>
@@ -564,6 +573,7 @@ export function DocumentToolbar({
             type="search"
             aria-label={labels.findText}
             placeholder={labels.findText}
+            ref={findInput}
             value={findText}
             onChange={(event) => search(event.target.value, matchCase)}
             autoFocus

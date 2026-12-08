@@ -645,6 +645,12 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
           setFindRequest((count) => count + 1);
           return;
         }
+        // Insert link, as the context menu's hint says (the browser would focus its address bar).
+        if (isCommand(event) && key === 'k' && !event.shiftKey && !event.altKey && editable && toolbar) {
+          event.preventDefault();
+          setLinkRequest((count) => count + 1);
+          return;
+        }
         keepBrowserKeys(event, onSaveShortcut);
       }}
     >
