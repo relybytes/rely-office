@@ -3,27 +3,7 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
-## 0.18.1
-
-### Fixed
-
-- Spreadsheet: a cell with a list validation opens its choices again. The active cell of an
-  editable grid shows an arrow by its right edge (in frozen panes too); a click on it, or Alt+Down,
-  opens every item of the list whatever the cell holds, the current one checked, moved through
-  with the arrow keys, Home, End and typing, chosen with Enter or a click (one undo step, through
-  the same path as typing), closed with Escape. A rule allowing blanks adds an "(Empty)" choice.
-  The cell editor no longer uses a browser `datalist`, which filtered the items by the text in
-  the cell and so offered nothing else on a filled cell. A read-only grid shows no arrow.
-- Spreadsheet list choices: the arrow sits just outside the cell's right edge, so it no longer
-  covers right-aligned values, the cell editor or an autofilter button, and has a 24 pixel hit
-  area; a right click on it opens the cell's menu. The current value is checked whatever its
-  case. A scroll of the grid or the page, or a resize, closes the list and gives the focus back to
-  the grid; the wheel at the end of the list no longer scrolls the page. The pointer moves the
-  focus, so one row only is marked, with a stronger indicator; a space typed while searching is
-  part of the search.
-- New labels: `validationChoices`, `validationClear`.
-
-## 0.18.0
+## Unreleased
 
 ### Added
 
@@ -81,6 +61,93 @@ below 1.0, a minor version may change the API.
   label: `insertHere`.
 - React: `writeClipboardText` and the text actions of a menu, `cutText`, `copyText`, `pasteText`,
   `selectAllText` and `chosenText`, for a text area, an input or an editable element.
+- React: `onSaveShortcut` on `DocumentEditor`, `SheetGrid`, `SlideEditor`, `TextEditor` and
+  `WhiteboardEditor`, called on Ctrl+S (Cmd+S) anywhere in the editor so the host saves. The
+  browser's "Save page as" never opens from an editor, and Ctrl+D (bookmark) and Ctrl+R (reload)
+  never reach the browser either. The keys of every editor are listed in
+  `docs/keyboard-shortcuts.md`.
+- Spreadsheet engine: `SheetDocument.moveRange(sheet, window, targetSheet, row, column)` moves a
+  range as a cut and paste does, as one undo step, in Node, in the browser and in a shared
+  workbook. The cells go with their looks, comments, and the merges, conditional formats and
+  validations that lie all inside the range; the source is left empty. Every formula keeps
+  reading the cells it read: a moved formula names the source sheet for the cells that stayed
+  when it lands on another sheet, and the references of the workbook to the moved cells follow
+  them. In a shared workbook it is a new mutator: a room that checks the operations it accepts
+  must allow `moveRange(number, CellWindow, number, number, number)`
+  (sheet, source window, target sheet, row, column).
+- Spreadsheet: Ctrl+A chooses the used range, then the whole sheet; Ctrl+Arrow jumps to the edge
+  of the data; Home, Ctrl+Home, Ctrl+End, Page Up and Page Down move; a copied or cut range is
+  framed by a dashed line until Escape or its paste.
+- Documents: an image file pasted or dropped without HTML (a screenshot, a file from the file
+  manager) goes in as an image of the document; Shift+Enter in the find box goes to the previous
+  match; Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z undo and redo on a Mac as Cmd does.
+- Presentations: the slide list answers the arrows, Home, End, Delete, Ctrl+D, Enter and Escape;
+  Page Up and Page Down change slide from the canvas.
+- Whiteboard: F2 edits the text of the selected object, as Enter does; the shortcuts dialog lists
+  F2 and Ctrl+S.
+- Text files: Escape and then Tab leave the editor, so the keyboard is never trapped in it.
+
+### Changed
+
+- Spreadsheet and whiteboard context menus: disabled entries are announced and skipped by the
+  keys (`aria-disabled`), typed letters jump to an entry, Space runs one, and the whiteboard's menu
+  is placed in the window (`position: fixed`) instead of inside the canvas. Its Paste and Paste
+  here are disabled, with the new label `pasteUnavailable`, when the board has no copy of its own
+  and the browser cannot read the clipboard. The menu items' class names are now
+  `rely-context-menu-*`; the menus keep `rely-sheet-context-menu` and `rely-board-menu` as extra
+  classes.
+
+### Fixed
+
+- Spreadsheet: a cut and a paste inside the workbook move the cells instead of pasting blanks: the
+  cut takes nothing away until its paste. Escape takes the copy frame away, calls off a cut and
+  shrinks the selection.
+- Spreadsheet: AltGr characters (`@`, `#`, `€` on an Italian keyboard) start a cell edit, and
+  Ctrl+Alt is no longer read as Ctrl.
+- Spreadsheet: Ctrl+C and Ctrl+X in the cell editor copy and cut the text chosen there instead of
+  the cell; Ctrl+C and Ctrl+X still copy when the browser sends no copy event (Safari).
+- Spreadsheet: Ctrl+D on one row and Ctrl+R on one column fill from the cell above or to the left
+  instead of opening the bookmark dialog or reloading the page.
+- Documents: an image pasted from a page is one undo step with its paste, however long its fetch
+  takes.
+- Documents: with track changes and collaboration on, another client's change, a shared undo or
+  redo and the seed of the shared document are no longer recorded as new tracked changes.
+- Presentations: the toolbar's Copy and Cut write the system clipboard too, so Ctrl+V after them
+  pastes the shapes instead of an older text.
+- Presentations: during the slide show the editing keys and the clipboard no longer change the
+  presentation; Escape leaves the text or table cell being written; a shape inserted from the
+  toolbar takes the keys at once; a focused select keeps its own keys; a read-only presentation
+  keeps Ctrl+A from choosing the whole page.
+- Text files: Ctrl+Z and Ctrl+Y undo and redo the typing and the tabs reliably, alone (a history of
+  the editor's own) and in a shared text (a Yjs undo manager over this client's edits).
+- Whiteboard: AltGr characters typed on a selected note, shape or text write into it; Ctrl+C and
+  Ctrl+X copy when the browser sends no copy event, and the paste of that copy's text pastes the
+  objects.
+
+## 0.18.1
+
+### Fixed
+
+- Spreadsheet: a cell with a list validation opens its choices again. The active cell of an
+  editable grid shows an arrow by its right edge (in frozen panes too); a click on it, or Alt+Down,
+  opens every item of the list whatever the cell holds, the current one checked, moved through
+  with the arrow keys, Home, End and typing, chosen with Enter or a click (one undo step, through
+  the same path as typing), closed with Escape. A rule allowing blanks adds an "(Empty)" choice.
+  The cell editor no longer uses a browser `datalist`, which filtered the items by the text in
+  the cell and so offered nothing else on a filled cell. A read-only grid shows no arrow.
+- Spreadsheet list choices: the arrow sits just outside the cell's right edge, so it no longer
+  covers right-aligned values, the cell editor or an autofilter button, and has a 24 pixel hit
+  area; a right click on it opens the cell's menu. The current value is checked whatever its
+  case. A scroll of the grid or the page, or a resize, closes the list and gives the focus back to
+  the grid; the wheel at the end of the list no longer scrolls the page. The pointer moves the
+  focus, so one row only is marked, with a stronger indicator; a space typed while searching is
+  part of the search.
+- New labels: `validationChoices`, `validationClear`.
+
+## 0.18.0
+
+### Added
+
 - Whiteboard: the connector tool draws by two clicks as well as by a drag, and stays on after each
   connector until Esc or V; Esc or a right click drops a connector being drawn; C pressed again
   changes the route of the next connectors (elbow, straight, curved), named in a hint under the
@@ -164,41 +231,9 @@ below 1.0, a minor version may change the API.
   `singleKeyShortcutsOption`, `connectorsInTabOrder`, `toolHintsOption`, `keys`; new entries in
   `shortcutList`; `emptyHint` reads "Doppio clic per una nota · Ctrl+/ per inserire · ? per le
   scorciatoie".
-- React: `onSaveShortcut` on `DocumentEditor`, `SheetGrid`, `SlideEditor`, `TextEditor` and
-  `WhiteboardEditor`, called on Ctrl+S (Cmd+S) anywhere in the editor so the host saves. The
-  browser's "Save page as" never opens from an editor, and Ctrl+D (bookmark) and Ctrl+R (reload)
-  never reach the browser either. The keys of every editor are listed in
-  `docs/keyboard-shortcuts.md`.
-- Spreadsheet engine: `SheetDocument.moveRange(sheet, window, targetSheet, row, column)` moves a
-  range as a cut and paste does, as one undo step, in Node, in the browser and in a shared
-  workbook. The cells go with their looks, comments, and the merges, conditional formats and
-  validations that lie all inside the range; the source is left empty. Every formula keeps
-  reading the cells it read: a moved formula names the source sheet for the cells that stayed
-  when it lands on another sheet, and the references of the workbook to the moved cells follow
-  them. In a shared workbook it is a new mutator: a room that checks the operations it accepts
-  must allow `moveRange(number, CellWindow, number, number, number)`
-  (sheet, source window, target sheet, row, column).
-- Spreadsheet: Ctrl+A chooses the used range, then the whole sheet; Ctrl+Arrow jumps to the edge
-  of the data; Home, Ctrl+Home, Ctrl+End, Page Up and Page Down move; a copied or cut range is
-  framed by a dashed line until Escape or its paste.
-- Documents: an image file pasted or dropped without HTML (a screenshot, a file from the file
-  manager) goes in as an image of the document; Shift+Enter in the find box goes to the previous
-  match; Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z undo and redo on a Mac as Cmd does.
-- Presentations: the slide list answers the arrows, Home, End, Delete, Ctrl+D, Enter and Escape;
-  Page Up and Page Down change slide from the canvas.
-- Whiteboard: F2 edits the text of the selected object, as Enter does; the shortcuts dialog lists
-  F2 and Ctrl+S.
-- Text files: Escape and then Tab leave the editor, so the keyboard is never trapped in it.
 
 ### Changed
 
-- Spreadsheet and whiteboard context menus: disabled entries are announced and skipped by the
-  keys (`aria-disabled`), typed letters jump to an entry, Space runs one, and the whiteboard's menu
-  is placed in the window (`position: fixed`) instead of inside the canvas. Its Paste and Paste
-  here are disabled, with the new label `pasteUnavailable`, when the board has no copy of its own
-  and the browser cannot read the clipboard. The menu items' class names are now
-  `rely-context-menu-*`; the menus keep `rely-sheet-context-menu` and `rely-board-menu` as extra
-  classes.
 - Elbow connectors go around the two objects they join instead of through them, and a connector
   to an object's centre leaves from the side facing the other end, switching at 45 degrees. A
   route keeps at most five segments, enters its target from outside along the side's normal, and
@@ -253,30 +288,6 @@ below 1.0, a minor version may change the API.
 - Whiteboard: Esc closes the shortcuts dialog from its options, Tab stays inside it, and closing it
   gives the keyboard back to the canvas; the shape menu gives it back to its caret, and the
   palette leaves it where the person moved it.
-- Spreadsheet: a cut and a paste inside the workbook move the cells instead of pasting blanks: the
-  cut takes nothing away until its paste. Escape takes the copy frame away, calls off a cut and
-  shrinks the selection.
-- Spreadsheet: AltGr characters (`@`, `#`, `€` on an Italian keyboard) start a cell edit, and
-  Ctrl+Alt is no longer read as Ctrl.
-- Spreadsheet: Ctrl+C and Ctrl+X in the cell editor copy and cut the text chosen there instead of
-  the cell; Ctrl+C and Ctrl+X still copy when the browser sends no copy event (Safari).
-- Spreadsheet: Ctrl+D on one row and Ctrl+R on one column fill from the cell above or to the left
-  instead of opening the bookmark dialog or reloading the page.
-- Documents: an image pasted from a page is one undo step with its paste, however long its fetch
-  takes.
-- Documents: with track changes and collaboration on, another client's change, a shared undo or
-  redo and the seed of the shared document are no longer recorded as new tracked changes.
-- Presentations: the toolbar's Copy and Cut write the system clipboard too, so Ctrl+V after them
-  pastes the shapes instead of an older text.
-- Presentations: during the slide show the editing keys and the clipboard no longer change the
-  presentation; Escape leaves the text or table cell being written; a shape inserted from the
-  toolbar takes the keys at once; a focused select keeps its own keys; a read-only presentation
-  keeps Ctrl+A from choosing the whole page.
-- Text files: Ctrl+Z and Ctrl+Y undo and redo the typing and the tabs reliably, alone (a history of
-  the editor's own) and in a shared text (a Yjs undo manager over this client's edits).
-- Whiteboard: AltGr characters typed on a selected note, shape or text write into it; Ctrl+C and
-  Ctrl+X copy when the browser sends no copy event, and the paste of that copy's text pastes the
-  objects.
 
 ### Known gaps
 
