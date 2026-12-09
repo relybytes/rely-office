@@ -763,7 +763,7 @@ export interface RelyDocumentExtensionOptions {
   features?: DocumentFeatures;
   /**
    * Images the host keeps: an image with a `ref` and no `media` is drawn from what `resolve`
-   * gives, and a pasted image that names a `ref` is kept as it is (`pastedImages.keepRefs`).
+   * gives, and a pasted image that names a `ref` is kept by it, without its `src` (`pastedImages.keepRefs`).
    */
   externalImages?: ExternalImages;
 }
