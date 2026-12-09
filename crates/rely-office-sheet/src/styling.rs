@@ -254,7 +254,21 @@ impl Workbook {
         range: (CellRef, CellRef),
         patch: &StylePatch,
     ) -> Result<(), EditError> {
-        self.restyle(sheet, range, |style, _| patch.apply(style))
+        self.restyle(sheet, range, |style, _| patch.apply(style))?;
+        if patch.number_format.is_some() {
+            // A code chosen for cells replaces the model's format they had, a date or 0.00
+            // read from a file among them.
+            let area = rectangle(range)?;
+            let cells = &mut self.sheets[sheet].cells;
+            for row in area.first_row..=area.last_row {
+                let band =
+                    CellRef::new(row, area.first_column)..=CellRef::new(row, area.last_column);
+                for (_, content) in cells.range_mut(band) {
+                    content.format = NumberFormat::General;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Put a border on edges of a rectangle, or take it off with `None`.
@@ -462,6 +476,7 @@ impl Workbook {
             .sheets
             .get_mut(sheet)
             .ok_or(EditError::NoSuchSheet(sheet))?;
+        target.hidden_row_heights.remove(&row);
         match height.filter(|height| height.is_finite()) {
             Some(height) => {
                 target
@@ -492,8 +507,14 @@ impl Workbook {
         let height = height
             .filter(|height| height.is_finite())
             .map(|height| height.clamp(0.0, MAX_ROW_HEIGHT));
-        let sizes = &mut self.band_sizes(sheet, at, count, MAX_ROWS)?.row_heights;
-        set_sizes(sizes, at, count, height);
+        let target = self.band_sizes(sheet, at, count, MAX_ROWS)?;
+        set_sizes(
+            &mut target.row_heights,
+            &mut target.hidden_row_heights,
+            at,
+            count,
+            height,
+        );
         self.recalculate_for_hidden_rows();
         Ok(())
     }
@@ -514,10 +535,14 @@ impl Workbook {
         let width = width
             .filter(|width| width.is_finite())
             .map(|width| width.clamp(0.0, 255.0));
-        let sizes = &mut self
-            .band_sizes(sheet, at, count, MAX_COLUMNS)?
-            .column_widths;
-        set_sizes(sizes, at, count, width);
+        let target = self.band_sizes(sheet, at, count, MAX_COLUMNS)?;
+        set_sizes(
+            &mut target.column_widths,
+            &mut target.hidden_column_widths,
+            at,
+            count,
+            width,
+        );
         Ok(())
     }
 
@@ -534,8 +559,14 @@ impl Workbook {
         count: u32,
         hidden: bool,
     ) -> Result<(), EditError> {
-        let sizes = &mut self.band_sizes(sheet, at, count, MAX_ROWS)?.row_heights;
-        set_hidden(sizes, at, count, hidden);
+        let target = self.band_sizes(sheet, at, count, MAX_ROWS)?;
+        set_hidden(
+            &mut target.row_heights,
+            &mut target.hidden_row_heights,
+            at,
+            count,
+            hidden,
+        );
         self.recalculate_for_hidden_rows();
         Ok(())
     }
@@ -553,10 +584,14 @@ impl Workbook {
         count: u32,
         hidden: bool,
     ) -> Result<(), EditError> {
-        let sizes = &mut self
-            .band_sizes(sheet, at, count, MAX_COLUMNS)?
-            .column_widths;
-        set_hidden(sizes, at, count, hidden);
+        let target = self.band_sizes(sheet, at, count, MAX_COLUMNS)?;
+        set_hidden(
+            &mut target.column_widths,
+            &mut target.hidden_column_widths,
+            at,
+            count,
+            hidden,
+        );
         Ok(())
     }
 
@@ -655,14 +690,14 @@ impl Workbook {
         (format, code)
     }
 
-    /// Drop the number format code of a cell's style, so a format set on the cell shows.
-    pub(crate) fn drop_format_code(&mut self, sheet: usize, cell: CellRef) {
+    /// Set or drop the number format code of a cell's style.
+    pub(crate) fn set_format_code(&mut self, sheet: usize, cell: CellRef, code: Option<String>) {
         let style = self.style(sheet, cell);
-        if style.number_format.is_none() {
+        if style.number_format == code {
             return;
         }
         let changed = CellStyle {
-            number_format: None,
+            number_format: code,
             ..style.clone()
         };
         let id = self.intern_style(changed);
@@ -672,29 +707,60 @@ impl Workbook {
             self.sheets[sheet].styles.insert(cell, id);
         }
     }
+
+    /// Drop the number format code of a cell's style, so a format set on the cell shows.
+    pub(crate) fn drop_format_code(&mut self, sheet: usize, cell: CellRef) {
+        self.set_format_code(sheet, cell, None);
+    }
 }
 
-/// Give the sizes of a band of rows or columns one value, `None` removing them.
+/// Give the sizes of a band of rows or columns one value, `None` removing them; the sizes they
+/// had before they were hidden are forgotten.
 fn set_sizes(
     sizes: &mut std::collections::BTreeMap<u32, f64>,
+    remembered: &mut std::collections::BTreeMap<u32, f64>,
     at: u32,
     count: u32,
     size: Option<f64>,
 ) {
     let end = at.saturating_add(count);
+    remembered.retain(|index, _| !(at..end).contains(index));
     match size {
         Some(size) => sizes.extend((at..end).map(|index| (index, size))),
         None => sizes.retain(|index, _| !(at..end).contains(index)),
     }
 }
 
-/// Hide a band of rows or columns, size 0, or show the hidden ones among them again.
-fn set_hidden(sizes: &mut std::collections::BTreeMap<u32, f64>, at: u32, count: u32, hidden: bool) {
+/// Hide a band of rows or columns, size 0, remembering the size each had; or show the hidden
+/// ones among them again with the size they had, as Excel does.
+fn set_hidden(
+    sizes: &mut std::collections::BTreeMap<u32, f64>,
+    remembered: &mut std::collections::BTreeMap<u32, f64>,
+    at: u32,
+    count: u32,
+    hidden: bool,
+) {
     let end = at.saturating_add(count);
     if hidden {
-        sizes.extend((at..end).map(|index| (index, 0.0)));
+        for index in at..end {
+            if let Some(size) = sizes.insert(index, 0.0)
+                && size > 0.0
+            {
+                remembered.insert(index, size);
+            }
+        }
     } else {
-        sizes.retain(|index, size| !(at..end).contains(index) || *size != 0.0);
+        let shown: Vec<u32> = sizes
+            .range(at..end)
+            .filter(|(_, size)| **size == 0.0)
+            .map(|(index, _)| *index)
+            .collect();
+        for index in shown {
+            match remembered.remove(&index) {
+                Some(size) => sizes.insert(index, size),
+                None => sizes.remove(&index),
+            };
+        }
     }
 }
 

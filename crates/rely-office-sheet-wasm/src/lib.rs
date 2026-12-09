@@ -346,9 +346,10 @@ impl SheetDocument {
     ///
     /// `INVALID_LOCALE` for a locale other than `it` or `en`.
     pub fn create(locale: &str) -> Result<Self, Failure> {
+        let locale = parse_locale(locale)?;
         Ok(Self {
-            workbook: Workbook::new(),
-            locale: parse_locale(locale)?,
+            workbook: Workbook::new_in(locale),
+            locale,
             history: EditHistory::new(),
             history_enabled: true,
             checkpoint: None,

@@ -375,8 +375,12 @@ limit).
 ### Styles, merges and sizes
 
 A cell can carry a `CellStyle`: font (family, size, bold, italic, underline, strike, colour),
-fill, borders per side, horizontal and vertical alignment, wrapping, an indent (0 to 250 steps of
-10 points, `indent` in xlsx, `fo:margin-left` in ods) and a number format code. Styles are kept once in the workbook and cells point at them.
+fill, borders per side, horizontal and vertical alignment, wrapping, an indent (0 to 250 steps,
+`indent` in xlsx, `fo:margin-left` in ods at 7.5 points a step as LibreOffice converts Excel's)
+and a number format code. An ods writes Excel's hair, thin, medium and thick lines as 0.25, 0.74,
+1.75 and 2.5 points, a thin dashed line as `fine-dashed` and a double line with its
+`style:border-line-width`, as LibreOffice writes them, so LibreOffice keeps them; reading one, a
+width becomes the nearest of Excel's four. Styles are kept once in the workbook and cells point at them.
 
 - `set_style(sheet, range, patch)` merges a `StylePatch` into every cell of a range: only the
   fields the patch names change, so making a range bold keeps its fill.
@@ -388,9 +392,11 @@ fill, borders per side, horizontal and vertical alignment, wrapping, an indent (
   `set_row_heights` and `set_column_widths` size a band of rows or columns in one edit.
 - `set_rows_hidden` and `set_columns_hidden` hide a band (size 0, which an xlsx writes as
   `hidden="1"` and an ods as `table:visibility="collapse"`, both read back hidden) or show the
-  hidden ones among it again. A row or column shown again fits its content or takes the default
-  width: the model keeps no size behind a hidden one, so the size it had before is not restored.
-  The rows a filter hides are the filter's, and come back with it.
+  hidden ones among it again. The model remembers the size a hidden row or column had, moves it
+  with inserted and deleted rows and columns, and gives it back when the band is shown, as Excel
+  does; an xlsx keeps it as the `width` of a hidden `col` and the `ht` of a hidden `row`, and reads
+  it back. Setting a size forgets the remembered one. An ods does not keep it. The rows a filter
+  hides are the filter's, and come back with it.
 - `copy_styles(sheet, source, target_sheet, target)` is the format painter: each target cell
   takes the style and the number format of a source cell, never its content. A target larger than
   the source repeats it in both directions, as Google Sheets tiles a pasted format; a smaller one
@@ -426,9 +432,33 @@ they read, sheets renamed and removed included. A rule's formula must parse; a s
 
 - `=` starts a formula; a leading `'` keeps the rest as text;
 - a number in the locale's notation is a number: `1.234,5` in Italian, `1,234.5` in English, with
-  an optional sign, `%` or `€`;
+  an optional sign or parentheses (`(5)` is -5), `%`, `€` or `$`, and an exponent that may carry a
+  sign (`1,5E-12`). A group separator counts only before groups of three digits, so in Italian
+  `1.5`, `12.34` and `1.2.3` stay text instead of becoming 15, 1234 and 123;
+- a date in the locale's order (`27/10/2026` in Italian, `10/27/2026` in English, `-` works as
+  well as `/`), an ISO date (`2026-10-27`), either with a time after it, or a time alone (`14:30`,
+  `14:30:15`) is its serial number; a two-digit year is 2000 to 2029 for `00` to `29` and 1930 to
+  1999 otherwise, as Excel reads it, and an impossible date (`31/02/2026`) stays text;
 - `TRUE` and `FALSE`, or `VERO` and `FALSO`, are booleans;
 - an empty text clears the cell, keeping its format.
+
+A cell with no format of its own takes the one the typing asks for, as Excel does: `12%` the
+percent format, `€ 10` or `10 €` a currency code (`"€ "#,##0`, with `.00` when decimals were
+typed), a date the date format, a date and time the date and time format, a time `hh:mm` or
+`hh:mm:ss`. A cell that has a format keeps it. A format set on an empty cell, or left on a cell
+whose content is cleared (`set_input` with an empty text or `clear_range`), is kept in the cell's
+style as the code that means it and given back to the cell when something is typed there.
+
+A code set through `set_style` (the editor's number-format menu) replaces the model's format of
+the cells it covers, a date or a `0.00` read from a file among them; `set_format` in turn drops
+the code. The General format shows very large and very small numbers as Excel does, `1E+20` and
+`1,5E-12`; the date and time format carries the day when the time rounds up to midnight; an empty
+section of a code hides the values it is for (`;;;` hides them all). A formula that gives an empty
+cell (`=B1`, `=IFERROR(B1;1)`, `=INDEX(B1:B2;1)`, a range that spills) gives 0, as in Excel; an
+array a function builds keeps its blanks.
+
+The criteria of the conditional functions (`SUMIF`, `COUNTIF`, `SUMIFS`, the database functions)
+read a number in either notation: `">2.4"` and the Italian `">2,4"` are the same number.
 
 `set_inputs` types several cells in one recalculation and changes nothing when one is refused,
 as a paste should.
@@ -703,7 +733,7 @@ fields.
 A cell shows a value's function over the records that fall in it, and stays **empty** when none
 does, or when every value those records hold for the field is blank, whatever the function, as
 Excel draws it: a group whose amounts are all blank shows an empty cell, not 0. `GETPIVOTDATA`
-gives the same empty value for it.
+reads that empty cell as a formula reads any, as 0.
 
 `add_pivot_table`, `set_pivot_table` and `remove_pivot_table` make, change and remove a table,
 its cells written and cleared with it; `refresh_pivot_table` and `refresh_pivot_tables` compute
@@ -813,8 +843,8 @@ sheet's tab what a spreadsheet's tab menu offers:
 `state="hidden"` in `workbook.xml` (a `veryHidden` sheet reads as hidden) and `<tabColor
 rgb="FFRRGGBB"/>` in the worksheet's `sheetPr`; when the first sheet is hidden the workbook view
 opens on the first sheet shown (`activeTab`, `firstSheet`). An ods keeps them in the table's
-automatic style: `table:display="false"` and `tableooo:tab-color="#rrggbb"`, as LibreOffice
-writes them. Both are read back, the hidden state through calamine's sheet list, so a snapshot
+automatic style: `table:display="false"` and `tableooo:tab-color="#rrggbb"`; the colour is read
+from ODF 1.3's `table:tab-color`, which LibreOffice writes now, as well. Both are read back, the hidden state through calamine's sheet list, so a snapshot
 that undoes a removal brings them back too. Tests: `src/tabs/tests.rs`.
 
 ### Edits that move cells
@@ -885,7 +915,10 @@ and value, dates as dates, column widths and sheet names, and from an xlsx and a
 styles, merged cells, row heights, conditional formats and validations. An ods's formulas are
 read from OpenFormula and its ISO dates and durations become serial numbers. A CSV holds values,
 not formulas, so a
-leading `=` stays text; its numbers are read in the locale. `write_xlsx` saves each formula with
+leading `=` or `'` stays part of the text; its numbers, percentages, currencies and dates are read
+as typed (see [Typing](#typing)) and take the format they were written with, so a CSV saved, opened
+and saved again keeps its text. A new workbook, and the sheet of a CSV, is `Foglio1` in Italian
+and `Sheet1` in English (`Workbook::new_in(locale)`; `Workbook::new()` is Italian). `write_xlsx` saves each formula with
 its computed value cached, so a viewer that does not recalculate (this crate's own previews
 included) shows the results, and asks Excel to recalculate on opening; numbers, inline text,
 booleans, number formats, styles, merged cells, column widths and row heights are kept. The
@@ -898,7 +931,12 @@ opens and recalculates the files (checked by hand on the corpus); the round trip
 `xlsx/tests.rs`.
 
 `write_ods` saves the workbook as an ods: cells with their computed values, formulas in
-OpenFormula, styles with data styles built from the number formats, merges, column widths and row
+OpenFormula, styles with data styles built from the number formats (every section of a code,
+the last one the main style with a `style:map` to each other, as `#,##0;(#,##0)` or `0;-0;"-"`;
+`[$€-410]` as a `number:currency-symbol` with its language; scientific numbers, fractions,
+elapsed times such as `[h]:mm` with `number:truncate-on-overflow="false"`, and text between
+digits such as `000-0000` as `number:embedded-text`, all read back the same, from LibreOffice's
+files too), merges, column widths and row
 heights, conditional formats and validations as LibreOffice writes them, the defined names and the
 comments. Each picture is written as an image and each chart a spec describes as a chart object
 reading the same cells, both in a frame anchored to their cell; a chart no spec describes is

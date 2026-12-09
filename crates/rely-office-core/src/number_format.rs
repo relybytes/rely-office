@@ -163,7 +163,11 @@ pub fn format_number(value: f64, code: &str, locale: NumberLocale) -> FormattedN
         .collect();
     let (section, value, sign) = choose_section(&sections, value);
     let locale = section.locale.unwrap_or(locale);
-    let text = if section.is_general() {
+    // An empty section of a code with several hides the values it is for: `;;;` hides them
+    // all, `0;-0;` the zeros. Only a code with no section at all is General.
+    let text = if sections.len() > 1 && section.tokens.is_empty() && section.condition.is_none() {
+        String::new()
+    } else if section.is_general() {
         let shown = general_number(value.abs(), locale);
         format!(
             "{}{}",

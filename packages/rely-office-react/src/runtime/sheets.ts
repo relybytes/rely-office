@@ -618,8 +618,8 @@ class BrowserSheetDocument implements SheetDocument {
 }
 
 /**
- * A new workbook with one empty sheet, Foglio1, once the module is loaded; edits may grow it to
- * `maxEditableCells` cells with content.
+ * A new workbook with one empty sheet, Foglio1 in Italian and Sheet1 in English, once the module
+ * is loaded; edits may grow it to `maxEditableCells` cells with content.
  */
 export async function createSheet(options?: EditableSheetOptions): Promise<SheetDocument> {
   await initSheets();

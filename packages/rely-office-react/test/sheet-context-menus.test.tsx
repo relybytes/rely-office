@@ -196,7 +196,7 @@ describe('the cell menu', () => {
     expect(actions(screen.getByRole('menu', { name: 'Column actions' }))).toEqual(['copy', 'selectAll']);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     // No tab menu without editing.
-    fireEvent.contextMenu(tab('Foglio1'));
+    fireEvent.contextMenu(tab('Sheet1'));
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });
@@ -233,37 +233,37 @@ describe('the sheet tab menu', () => {
 
   test('duplicates, moves, hides, shows and colours sheets', () => {
     const { tab } = mount();
-    const menu = tabMenu(tab('Foglio1'));
+    const menu = tabMenu(tab('Sheet1'));
     expect(actions(menu)).toEqual(['rename', 'insert', 'duplicate', 'delete', 'left', 'right', 'hide', 'unhide', 'colour']);
     // One sheet: it cannot go, move or hide, and none is hidden.
     for (const name of ['Delete', 'Move left', 'Move right', 'Hide sheet', 'Unhide sheet']) {
       expect(entry(menu, name).getAttribute('aria-disabled')).toBe('true');
     }
     fireEvent.click(entry(menu, 'Duplicate'));
-    expect(sheet.sheets().map((each) => each.name)).toEqual(['Foglio1', 'Copy of Foglio1']);
+    expect(sheet.sheets().map((each) => each.name)).toEqual(['Sheet1', 'Copy of Sheet1']);
     expect(sheet.input(1, 2, 0)).toBe('=SUM(A1:A2)');
-    expect(tab('Copy of Foglio1').getAttribute('aria-selected')).toBe('true');
+    expect(tab('Copy of Sheet1').getAttribute('aria-selected')).toBe('true');
 
-    fireEvent.click(entry(tabMenu(tab('Copy of Foglio1')), 'Move left'));
-    expect(sheet.sheets().map((each) => each.name)).toEqual(['Copy of Foglio1', 'Foglio1']);
-    fireEvent.click(entry(tabMenu(tab('Copy of Foglio1')), 'Move right'));
-    expect(sheet.sheets().map((each) => each.name)).toEqual(['Foglio1', 'Copy of Foglio1']);
+    fireEvent.click(entry(tabMenu(tab('Copy of Sheet1')), 'Move left'));
+    expect(sheet.sheets().map((each) => each.name)).toEqual(['Copy of Sheet1', 'Sheet1']);
+    fireEvent.click(entry(tabMenu(tab('Copy of Sheet1')), 'Move right'));
+    expect(sheet.sheets().map((each) => each.name)).toEqual(['Sheet1', 'Copy of Sheet1']);
 
-    fireEvent.click(entry(tabMenu(tab('Foglio1')), 'Hide sheet'));
+    fireEvent.click(entry(tabMenu(tab('Sheet1')), 'Hide sheet'));
     expect(sheet.sheets()[0]!.hidden).toBe(true);
-    expect(screen.queryByRole('tab', { name: 'Foglio1' })).toBeNull();
-    const shown = tabMenu(tab('Copy of Foglio1'));
+    expect(screen.queryByRole('tab', { name: 'Sheet1' })).toBeNull();
+    const shown = tabMenu(tab('Copy of Sheet1'));
     expect(entry(shown, 'Hide sheet').getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(entry(shown, 'Unhide sheet'));
-    fireEvent.click(within(screen.getByRole('menu', { name: 'Unhide sheet' })).getByRole('menuitem', { name: 'Foglio1' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Unhide sheet' })).getByRole('menuitem', { name: 'Sheet1' }));
     expect(sheet.sheets()[0]!.hidden).toBe(false);
 
-    fireEvent.click(entry(tabMenu(tab('Foglio1')), 'Tab colour'));
+    fireEvent.click(entry(tabMenu(tab('Sheet1')), 'Tab colour'));
     const colours = screen.getByRole('menu', { name: 'Tab colour' });
     expect(within(colours).getByRole('menuitemcheckbox', { name: 'No colour' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.click(within(colours).getByRole('menuitemcheckbox', { name: 'Blue' }));
     expect(sheet.sheets()[0]!.tabColor).toBe('#1A73E8');
-    fireEvent.click(entry(tabMenu(tab('Foglio1')), 'Tab colour'));
+    fireEvent.click(entry(tabMenu(tab('Sheet1')), 'Tab colour'));
     expect(within(screen.getByRole('menu', { name: 'Tab colour' })).getByRole('menuitemcheckbox', { name: 'Blue' }).getAttribute('aria-checked')).toBe(
       'true',
     );
@@ -271,16 +271,16 @@ describe('the sheet tab menu', () => {
 
   test('renames, inserts and deletes, and opens from the keyboard', () => {
     const { tab } = mount({ labels: ITALIAN_SHEET_GRID_LABELS });
-    tab('Foglio1').focus();
-    fireEvent.keyDown(tab('Foglio1'), { key: 'F10', shiftKey: true });
+    tab('Sheet1').focus();
+    fireEvent.keyDown(tab('Sheet1'), { key: 'F10', shiftKey: true });
     const menu = screen.getByRole('menu', { name: 'Azioni sul foglio' });
     expect(document.activeElement).toBe(entry(menu, 'Rinomina'));
     fireEvent.keyDown(menu, { key: 'Escape' });
-    expect(document.activeElement).toBe(tab('Foglio1'));
+    expect(document.activeElement).toBe(tab('Sheet1'));
 
-    fireEvent.keyDown(tab('Foglio1'), { key: 'ContextMenu' });
+    fireEvent.keyDown(tab('Sheet1'), { key: 'ContextMenu' });
     fireEvent.click(entry(screen.getByRole('menu'), 'Inserisci un foglio'));
-    expect(sheet.sheets().map((each) => each.name)).toEqual(['Foglio1', 'Foglio2']);
+    expect(sheet.sheets().map((each) => each.name)).toEqual(['Sheet1', 'Foglio2']);
 
     fireEvent.contextMenu(tab('Foglio2'));
     fireEvent.click(entry(screen.getByRole('menu'), 'Rinomina'));
@@ -291,9 +291,9 @@ describe('the sheet tab menu', () => {
 
     fireEvent.contextMenu(tab('Riepilogo'));
     fireEvent.click(entry(screen.getByRole('menu'), 'Elimina'));
-    expect(sheet.sheets().map((each) => each.name)).toEqual(['Foglio1']);
+    expect(sheet.sheets().map((each) => each.name)).toEqual(['Sheet1']);
     // AltGr+F10 (Ctrl+Alt) is no menu key.
-    fireEvent.keyDown(tab('Foglio1'), { key: 'F10', shiftKey: true, ctrlKey: true, altKey: true });
+    fireEvent.keyDown(tab('Sheet1'), { key: 'F10', shiftKey: true, ctrlKey: true, altKey: true });
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
@@ -311,19 +311,19 @@ describe('the sheet tab menu', () => {
 
     // The moved sheet keeps the focus, so a second move moves it again.
     fromKeyboard('Note', 'Move left');
-    expect(names()).toEqual(['Foglio1', 'Note', 'Dati']);
+    expect(names()).toEqual(['Sheet1', 'Note', 'Dati']);
     expect(focused()).toBe('Note');
     expect(tab('Note').getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(document.activeElement!, { key: 'F10', shiftKey: true });
     fireEvent.click(entry(screen.getByRole('menu'), 'Move left'));
-    expect(names()).toEqual(['Note', 'Foglio1', 'Dati']);
+    expect(names()).toEqual(['Note', 'Sheet1', 'Dati']);
     expect(focused()).toBe('Note');
 
-    fromKeyboard('Foglio1', 'Duplicate');
-    expect(focused()).toBe('Copy of Foglio1');
+    fromKeyboard('Sheet1', 'Duplicate');
+    expect(focused()).toBe('Copy of Sheet1');
 
     // A hidden or deleted tab hands the focus to the sheet now active, not to the page.
-    fromKeyboard('Copy of Foglio1', 'Hide sheet');
+    fromKeyboard('Copy of Sheet1', 'Hide sheet');
     expect(document.activeElement).toBe(tab(focused()!));
     expect(document.activeElement?.getAttribute('aria-selected')).toBe('true');
     fromKeyboard('Dati', 'Delete');
