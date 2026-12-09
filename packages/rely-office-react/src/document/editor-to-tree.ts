@@ -8,6 +8,8 @@ import type {
   DocumentTree,
   HeadersFooters,
   ImageAnchor,
+  ListNumbering,
+  PictureLook,
   Inline,
   Mark,
   MediaItem,
@@ -245,6 +247,15 @@ function allocateListId(node: JSONContent, context: WalkContext): number {
   return allocated;
 }
 
+/** The numbering a list item came with, when it is well formed. */
+function listNumbering(value: unknown): ListNumbering | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { format, text, start, font } = value as Record<string, unknown>;
+  if (typeof format !== 'string' || typeof text !== 'string') return null;
+  if (typeof start !== 'number' || !Number.isInteger(start) || start < 0) return null;
+  return { format, text, start, ...(typeof font === 'string' ? { font } : {}) };
+}
+
 /**
  * Nested lists as the flat items of one list. An item's first paragraph is the item; the
  * paragraphs after it join it on a new line, since a list item of the tree holds one paragraph.
@@ -266,7 +277,16 @@ function flattenList(list: JSONContent, level: number, listId: number, out: Bloc
       content.push(...mapInlines(child.type === 'paragraph' || child.type === 'heading' ? child.content : [{ type: 'text', text: plainText(child) }]));
       started = true;
     }
-    out.push({ type: 'listItem', ordered, level, listId, content, ...(format === null ? {} : { format }) });
+    const numbering = listNumbering(item.attrs?.numbering);
+    out.push({
+      type: 'listItem',
+      ordered,
+      level,
+      listId,
+      content,
+      ...(numbering === null ? {} : { numbering }),
+      ...(format === null ? {} : { format }),
+    });
     for (const child of nested) flattenList(child, level + 1, listId, out);
   }
   return out;
@@ -314,6 +334,9 @@ function mapInlines(nodes: JSONContent[] | undefined): Inline[] {
         const width = size(attrs.width);
         const height = size(attrs.height);
         const anchor = floatingAnchor(attrs.anchor, width, height);
+        const picture = pictureLook(attrs.picture);
+        // A picture keeps only the tracked change it belongs to: it has no formatting.
+        const marks = mapMarks(node.marks).filter((mark) => mark.type === 'insertion' || mark.type === 'deletion');
         inlines.push({
           type: 'image',
           media: attrs.media,
@@ -321,6 +344,8 @@ function mapInlines(nodes: JSONContent[] | undefined): Inline[] {
           ...(width === undefined ? {} : { width }),
           ...(height === undefined ? {} : { height }),
           ...(anchor === null ? {} : { anchor }),
+          ...(picture === null ? {} : { picture }),
+          ...(marks.length > 0 ? { marks } : {}),
         });
         break;
       }
@@ -455,9 +480,35 @@ function floatingAnchor(value: unknown, width: number | undefined, height: numbe
   if (value === null || typeof value !== 'object') return null;
   const anchor = value as ImageAnchor;
   if (typeof anchor.wrap?.type !== 'string' || typeof anchor.horizontal?.base !== 'string') return null;
+  // The size in EMU the file gave stays while the size in pixels is still its own, so a
+  // picture that was not resized keeps its exact size.
+  const sized = (pixels: number | undefined, emu: number | undefined): number | undefined =>
+    pixels === undefined || (typeof emu === 'number' && Math.round(emu / EMU_PER_PIXEL) === pixels)
+      ? undefined
+      : pixels * EMU_PER_PIXEL;
+  const widthEmu = sized(width, anchor.widthEmu);
+  const heightEmu = sized(height, anchor.heightEmu);
   return {
     ...anchor,
-    ...(width === undefined ? {} : { widthEmu: width * EMU_PER_PIXEL }),
-    ...(height === undefined ? {} : { heightEmu: height * EMU_PER_PIXEL }),
+    ...(widthEmu === undefined ? {} : { widthEmu }),
+    ...(heightEmu === undefined ? {} : { heightEmu }),
   };
+}
+
+/** The crop, rotation and mirroring a picture came with, when well formed. */
+function pictureLook(value: unknown): PictureLook | null {
+  if (value === null || typeof value !== 'object') return null;
+  const look = value as Record<string, unknown>;
+  const integer = (item: unknown): item is number => typeof item === 'number' && Number.isInteger(item);
+  const crop = Array.isArray(look.crop) && look.crop.length === 4 && look.crop.every(integer) ? (look.crop as PictureLook['crop']) : undefined;
+  const extentEmu =
+    Array.isArray(look.extentEmu) && look.extentEmu.length === 2 && look.extentEmu.every(integer) ? (look.extentEmu as PictureLook['extentEmu']) : undefined;
+  const picture: PictureLook = {
+    ...(crop === undefined ? {} : { crop }),
+    ...(integer(look.rotation) && look.rotation !== 0 ? { rotation: look.rotation } : {}),
+    ...(look.flipHorizontal === true ? { flipHorizontal: true } : {}),
+    ...(look.flipVertical === true ? { flipVertical: true } : {}),
+    ...(extentEmu === undefined ? {} : { extentEmu }),
+  };
+  return Object.keys(picture).length > 0 ? picture : null;
 }

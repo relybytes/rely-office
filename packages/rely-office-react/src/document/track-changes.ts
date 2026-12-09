@@ -159,15 +159,16 @@ function currentFormatting(node: ProseMirrorNode): { type: string; attrs?: Recor
 
 /**
  * A deleted stretch as it goes back into the text, marked deleted: what was only a tracked
- * insertion goes for good, as Word drops an insertion its own author deletes. A picture, an
- * equation or a note reference goes for good too: the document tree records a tracked deletion
- * of text only, so one kept marked deleted would come back unmarked once the file is saved.
+ * insertion goes for good, as Word drops an insertion its own author deletes. A picture stays
+ * marked deleted as text does, until the change is accepted or rejected. An equation or a note
+ * reference goes for good: the document tree records a tracked deletion of text and pictures
+ * only, so one kept marked deleted would come back unmarked once the file is saved.
  */
 export function markDeleted(fragment: Fragment, deletion: Mark, schema: Schema): Fragment {
   const insertion = schema.marks.insertion;
   const nodes: ProseMirrorNode[] = [];
   fragment.forEach((node) => {
-    if (node.isText) {
+    if (node.isText || node.type.name === 'image') {
       if (insertion && insertion.isInSet(node.marks)) return;
       if (schema.marks.deletion?.isInSet(node.marks)) nodes.push(node);
       else nodes.push(node.mark(deletion.addToSet(node.marks)));
@@ -301,7 +302,7 @@ export const RelyTrackRecording = Extension.create<TrackRecordingOptions, TrackR
         const removals: [number, number][] = [];
         let found = false;
         state.doc.nodesBetween(start, end, (node, position) => {
-          if (!node.isText) return true;
+          if (!node.isText && node.type.name !== 'image') return true;
           const nodeFrom = position;
           const nodeTo = position + node.nodeSize;
           if (keepType.isInSet(node.marks)) {

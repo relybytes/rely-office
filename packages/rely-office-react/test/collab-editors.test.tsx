@@ -20,7 +20,7 @@ import {
   type SlideEditorHandle,
 } from '../src/index.js';
 import type { DocumentTree, Presentation } from '../src/model.js';
-import { createSheet } from '../src/runtime/index.js';
+import { createSheet, readDocumentTree } from '../src/runtime/index.js';
 import { loadWasm } from './wasm.js';
 
 beforeAll(loadWasm);
@@ -221,6 +221,43 @@ describe('a document edited together', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('a collaborator who joins while the seed arrives saves every picture it shows', async () => {
+    const PNG = Uint8Array.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+      0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0,
+      0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+      0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]);
+    const withPicture: DocumentTree = {
+      ...tree(),
+      blocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'Logo ' }, { type: 'image', media: 0, width: 5, height: 5 }] }],
+      media: [{ index: 0, contentType: 'image/png', bytes: PNG }],
+    };
+    const [left, right] = linked();
+    const first = createRef<DocumentEditorHandle>();
+    const second = createRef<DocumentEditorHandle>();
+    render(
+      <>
+        <DocumentEditor
+          ref={first}
+          document={documentTreeToEditor(withPicture).document}
+          collaboration={{ doc: left, extensions: documentCollaborationExtensions(fakeSession(left), { name: 'Ada', color: '#2563eb' }), slot: 0, seed: true }}
+        />
+        <DocumentEditor
+          ref={second}
+          document={documentTreeToEditor({ ...tree(), blocks: [] }).document}
+          collaboration={{ doc: right, extensions: documentCollaborationExtensions(fakeSession(right), { name: 'Bea', color: '#15803d' }), slot: 1, seed: false }}
+        />
+      </>,
+    );
+    await waitFor(() => expect(second.current?.editor?.getText()).toBe('Logo '));
+    await waitFor(() => expect(second.current!.getDocument().media).toHaveLength(1));
+    const saved = readDocumentTree(second.current!.saveDocx());
+    expect(saved.media.map((item) => item.bytes)).toEqual([PNG]);
+    expect(JSON.stringify(saved.blocks)).toContain('"image"');
   });
 });
 

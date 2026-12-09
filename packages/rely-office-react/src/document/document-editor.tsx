@@ -422,11 +422,17 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
 
   useEffect(() => {
     if (!shared) return;
-    return shared.observe(() => {
+    const read = () => {
       const next = shared.readAside(asideRef.current);
       asideRef.current = next;
       setAsideState(next);
       media.current = shared.readMedia();
+    };
+    // A seed that lands between the first render and this subscription fires
+    // no event here, so what the shared document holds now is read at once.
+    if (!shared.isEmpty()) read();
+    return shared.observe(() => {
+      read();
       if (editor) onChangeRef.current?.(current(editor));
     });
   }, [shared, editor, current]);

@@ -147,7 +147,7 @@ describe('a document that ends in a list or a table', () => {
 });
 
 describe('pictures while editing', () => {
-  test('a picture deleted while changes are tracked goes, and the saved file has no picture', async () => {
+  test('a picture deleted while changes are tracked stays marked deleted, and goes once accepted', async () => {
     const { editor, ref } = await mount(tree([para(text('a'), picture, text('b'))], true));
     click('Track changes');
     const at = inside(editor, 'a', 1);
@@ -155,14 +155,20 @@ describe('pictures while editing', () => {
       editor.commands.setTextSelection({ from: at, to: at + 1 });
       editor.commands.deleteSelection();
     });
-    expect(count(editor.state.doc, 'image')).toBe(0);
+    expect(count(editor.state.doc, 'image')).toBe(1);
+    const tracked = readDocumentTree(
+      writeDocx({ blocks: ref.current!.getTree().blocks, media: ref.current!.getTree().media.map((item) => item.bytes) }),
+      undefined,
+      { trackedChanges: 'accept' },
+    );
+    expect(JSON.stringify(tracked.blocks)).not.toContain('"image"');
     click('Accept all changes');
     expect(count(editor.state.doc, 'image')).toBe(0);
     const saved = readDocumentTree(writeDocx({ blocks: ref.current!.getTree().blocks, media: ref.current!.getTree().media.map((item) => item.bytes) }));
     expect(JSON.stringify(saved.blocks)).not.toContain('"image"');
   });
 
-  test('text deleted around a picture while tracked is marked deleted, and the picture goes', async () => {
+  test('text deleted around a picture while tracked is marked deleted, the picture with it', async () => {
     const { editor } = await mount(tree([para(text('prima'), picture, text('dopo'))], true));
     click('Track changes');
     const from = inside(editor, 'prima', 3);
@@ -177,7 +183,11 @@ describe('pictures while editing', () => {
       if (node.isText && node.marks.some((mark) => mark.type.name === 'deletion')) deleted += node.text;
     });
     expect(deleted).toBe('mado');
-    expect(count(editor.state.doc, 'image')).toBe(0);
+    let pictures = 0;
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'image' && node.marks.some((mark) => mark.type.name === 'deletion')) pictures += 1;
+    });
+    expect(pictures).toBe(1);
   });
 
   test('a docx with a picture, edited and saved, keeps the picture and its bytes', async () => {

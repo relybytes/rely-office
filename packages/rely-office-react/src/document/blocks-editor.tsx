@@ -6,6 +6,7 @@ import { useMemo, useRef, type ReactElement } from 'react';
 import type { Block, MediaItem } from '../model.js';
 import { editorContentToBlocks } from './editor-to-tree.js';
 import { createRelyDocumentExtensions } from './extensions.js';
+import { mediaDataUrl } from './media.js';
 import { blocksToEditorContent } from './tree-to-editor.js';
 
 /**
@@ -32,7 +33,23 @@ export function BlocksEditor({
 }>): ReactElement {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  const extensions = useMemo(() => createRelyDocumentExtensions(), []);
+  // An image naming one of these media items with that item's source is the document's own, so
+  // undoing its deletion puts it back instead of treating it as pasted from elsewhere.
+  const known = useRef({ media, imageSource });
+  known.current = { media, imageSource };
+  const extensions = useMemo(
+    () =>
+      createRelyDocumentExtensions({
+        pastedImages: {
+          isKnownMedia: (index, src) => {
+            const item = known.current.media.find((candidate) => candidate.index === index);
+            if (!item) return false;
+            return (known.current.imageSource ?? mediaDataUrl)(item) === src;
+          },
+        },
+      }),
+    [],
+  );
   const editor = useEditor({
     extensions,
     content: blocksToEditorContent(blocks, media, { imageSource }),
