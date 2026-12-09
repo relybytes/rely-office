@@ -236,9 +236,9 @@ function readImageFile(file: File): Promise<Uint8Array | null> {
 }
 
 /**
- * A rich-text editor over the document tree: every block, mark and inline of a docx, doc or odt
- * has a place in it, and what it does not show as text (notes, comments, page, headers,
- * sections, objects) is written back as it came in.
+ * A rich-text editor over the document tree: every block, mark and inline of a docx, doc, odt,
+ * Markdown file or HTML page has a place in it, and what it does not show as text (notes,
+ * comments, page, headers, sections, objects) is written back as it came in.
  */
 export const DocumentEditor = forwardRef(function DocumentEditor(
   {

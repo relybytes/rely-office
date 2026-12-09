@@ -52,6 +52,9 @@ below 1.0, a minor version may change the API.
 
 ### Fixed
 
+- Documentation: the doc comments of `readDocumentTree` in the browser runtime, of the
+  WebAssembly module's `document_tree` and of `DocumentEditor` say that a Markdown file or an HTML
+  page is read too when its file name is given, as it already was.
 - Documents: a change of a table's lines or cell margins redraws the table in place with TipTap
   3.35, whose table view otherwise builds a new table for any change of its attributes.
 
