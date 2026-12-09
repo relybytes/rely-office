@@ -188,6 +188,30 @@ describe('the looks of tables and paragraphs in the editor', () => {
     }
   });
 
+  it('draw the columns again when a column is added or resized', () => {
+    const element = document.createElement('div');
+    document.body.appendChild(element);
+    const { editor } = openEditor(BLOCKS, element);
+    try {
+      const columns = () => Array.from(element.querySelectorAll('table > colgroup > col')) as HTMLTableColElement[];
+      expect(columns()).toHaveLength(2);
+
+      editor.chain().setTextSelection(positionOf(editor, 'Parte')).addColumnAfter().run();
+      expect(columns()).toHaveLength(3);
+
+      // A resize writes the width on every cell of the column.
+      editor.commands.command(({ tr }) => {
+        for (const text of ['Parte', 'Fornitore']) tr.setNodeAttribute(positionOf(editor, text) - 2, 'colwidth', [300]);
+        return true;
+      });
+      expect(columns()).toHaveLength(3);
+      expect(columns()[0].style.width).toBe('300px');
+    } finally {
+      editor.destroy();
+      element.remove();
+    }
+  });
+
   it('come back from the editor HTML, as a copy and paste carries them', () => {
     const { editor } = openEditor();
     const html = editor.getHTML();
