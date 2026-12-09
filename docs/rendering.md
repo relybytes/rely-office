@@ -220,7 +220,12 @@ the CLI reads the folder `RELY_OFFICE_FONTS` names, by default `./fonts`.
 payment reminder, meeting minutes, a quote with a priced table, a three-page technical report, two
 semicolon-separated sheets, one of them wider than a page, and three Flat ODP decks: quarterly
 results with text beside shapes, an agenda with a shaded table, a sales process drawn with
-rounded rectangles, arrows and an ellipse. `scripts/corpus.mjs`:
+rounded rectangles, arrows and an ellipse. `budget-trimestrale.xml`, a quarterly budget in Excel
+2003 XML (styles inherited through `ss:Parent`, a merged title, R1C1 formulas, a name, a
+comment, frozen rows, a landscape page), is read by the tests and left out of the comparison:
+LibreOffice's import of the format does not follow Excel there (it ignores the `Default` style's
+font, a parent's number format and the page orientation, and adds its own header and footer), so
+its print is no reference. `scripts/corpus.mjs`:
 
 1. has LibreOffice write each HTML source as docx, each CSV as xlsx and each deck as pptx, so the
    documents carry LibreOffice's own styles rather than hand-made XML;
