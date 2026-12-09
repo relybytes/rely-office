@@ -37,6 +37,7 @@ import type {
   SortKey,
   StylePatch,
 } from '../model.js';
+import { pictureStyle } from '../document/image-view.js';
 import { acceptFunction, functionTokenAt, suggestFunctions, type FunctionToken } from './formula-hints.js';
 import {
   GridAxis,
@@ -2391,6 +2392,28 @@ const SheetGridView = forwardRef(function SheetGridView(
   };
 
   /** What every pane draws over its cells: the selection, the fill handle and the editor. */
+  // The pictures and charts drawn over the cells, those `shown` picks: the whole sheet in the
+  // scrolling canvas, the ones anchored in frozen rows or columns again in their pane, which
+  // covers the canvas there. A cropped, turned or mirrored picture is drawn as Excel draws it.
+  const renderPictures = (shown: (picture: SheetPicture) => boolean): ReactElement[] =>
+    pictures.flatMap((picture, position) => {
+      if (!shown(picture)) return [];
+      const top = rows.offset(picture.row) + picture.offsetYEmu / EMU_PER_PIXEL;
+      const left = columns.offset(picture.column) + picture.offsetXEmu / EMU_PER_PIXEL;
+      const width = picture.widthEmu / EMU_PER_PIXEL;
+      const height = picture.heightEmu / EMU_PER_PIXEL;
+      const source = pictureUrls[position] || undefined;
+      if (!picture.picture) {
+        return [<img key={position} className="rely-sheet-picture" alt={pictureName(picture)} src={source} style={{ top, left, width, height }} />];
+      }
+      const style = pictureStyle(picture.picture, width, height);
+      return [
+        <span key={position} className="rely-sheet-picture rely-sheet-picture-frame" style={{ top, left, ...style.frame }}>
+          <img alt={pictureName(picture)} src={source} style={{ display: 'block', maxWidth: 'none', ...style.image }} />
+        </span>,
+      ];
+    });
+
   const overlays = (pane: 'main' | 'top' | 'left' | 'corner'): ReactElement => {
     const paneOf = ({ row, column }: CellPosition) =>
       row < frozenRows ? (column < frozenColumns ? 'corner' : 'top') : column < frozenColumns ? 'left' : 'main';
@@ -3085,20 +3108,7 @@ const SheetGridView = forwardRef(function SheetGridView(
           >
             <div className="rely-sheet-canvas" style={canvasSize}>
               {renderCells(visible)}
-              {pictures.map((picture, position) => (
-                <img
-                  key={position}
-                  className="rely-sheet-picture"
-                  alt={pictureName(picture)}
-                  src={pictureUrls[position] || undefined}
-                  style={{
-                    top: rows.offset(picture.row) + picture.offsetYEmu / EMU_PER_PIXEL,
-                    left: columns.offset(picture.column) + picture.offsetXEmu / EMU_PER_PIXEL,
-                    width: picture.widthEmu / EMU_PER_PIXEL,
-                    height: picture.heightEmu / EMU_PER_PIXEL,
-                  }}
-                />
-              ))}
+              {renderPictures(() => true)}
               {editable
                 ? workbook.charts.map((chart) => {
                     const moving = chartDrag?.index === chart.index ? chartDrag : null;
@@ -3159,6 +3169,7 @@ const SheetGridView = forwardRef(function SheetGridView(
             >
               <div className="rely-sheet-canvas" style={{ ...canvasSize, transform: `translateX(${-scroll.left}px)` }}>
                 {renderCells({ top: 0, bottom: frozenRows - 1, left: visible.left, right: visible.right })}
+                {renderPictures((picture) => picture.row < frozenRows)}
                 {overlays('top')}
               </div>
             </div>
@@ -3170,6 +3181,7 @@ const SheetGridView = forwardRef(function SheetGridView(
             >
               <div className="rely-sheet-canvas" style={{ ...canvasSize, transform: `translateY(${-scroll.top}px)` }}>
                 {renderCells({ top: visible.top, bottom: visible.bottom, left: 0, right: frozenColumns - 1 })}
+                {renderPictures((picture) => picture.column < frozenColumns)}
                 {overlays('left')}
               </div>
             </div>
@@ -3181,6 +3193,7 @@ const SheetGridView = forwardRef(function SheetGridView(
             >
               <div className="rely-sheet-canvas" style={canvasSize}>
                 {renderCells({ top: 0, bottom: frozenRows - 1, left: 0, right: frozenColumns - 1 })}
+                {renderPictures((picture) => picture.row < frozenRows || picture.column < frozenColumns)}
                 {overlays('corner')}
               </div>
             </div>
