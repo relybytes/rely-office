@@ -784,7 +784,18 @@ describe('SheetGrid list validation', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
-  test('the arrow sits just outside the right edge of the cell, clear of its filter button', () => {
+  test('the arrow sits inside the right edge of the cell, never over the next column', () => {
+    presence();
+    const { cell } = mount();
+    fireEvent.mouseDown(cell('A5'));
+    const box = cell('A5');
+    const left = parseFloat(box.style.left);
+    const right = left + parseFloat(box.style.width);
+    expect(parseFloat(arrow()!.style.left)).toBeGreaterThanOrEqual(left);
+    expect(parseFloat(arrow()!.style.left) + 18).toBeLessThanOrEqual(right);
+  });
+
+  test('beside a filter button the arrow goes left of it, still inside the cell', () => {
     presence();
     sheet.setAutoFilter(0, { top: 4, left: 0, bottom: 6, right: 0 });
     const { cell } = mount();
@@ -792,7 +803,8 @@ describe('SheetGrid list validation', () => {
     const box = cell('A5');
     expect(box.querySelector('.rely-sheet-filter-button')).not.toBeNull();
     const right = parseFloat(box.style.left) + parseFloat(box.style.width);
-    expect(parseFloat(arrow()!.style.left)).toBeGreaterThanOrEqual(right);
+    // The filter button takes the last 19 pixels of the cell; the arrow is 18 wide.
+    expect(parseFloat(arrow()!.style.left) + 18).toBeLessThanOrEqual(right - 19);
   });
 
   test('on the last column of a frozen pane the arrow goes inside, left of a filter button', () => {

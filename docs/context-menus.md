@@ -33,6 +33,7 @@ An entry (`ContextMenuItem`) is:
 | `separator` | a line above the entry |
 | `destructive` | drawn in the danger colour |
 | `checked` | `true` or `false` makes it a `menuitemcheckbox` with a check mark |
+| `swatch` | a colour drawn as a small square before the label (the tab colour entries); `none` draws an empty one |
 | `submenu` | the entries of a submenu, one level deep |
 
 Behaviour:
@@ -62,7 +63,7 @@ Behaviour:
   `contain: paint` would become its containing block, so the editors keep none.
 
 The look is one CSS block in `src/styles.css`: `.rely-context-menu`, `.rely-context-menu-item`,
-`-separator`, `-shortcut`, `-hint`, `-check`, `-arrow`, `-destructive` and `.rely-context-submenu`.
+`-separator`, `-shortcut`, `-hint`, `-check`, `-swatch`, `-arrow`, `-destructive` and `.rely-context-submenu`.
 It uses the theme tokens (`--rely-surface`, `--rely-border`, `--rely-text`, `--rely-muted`,
 `--rely-accent`, `--rely-accent-soft`, `--rely-danger`, `--rely-radius`, `--rely-font`) with
 fallbacks, so a menu outside an editor is readable too. Entries are 40 pixels tall on a coarse

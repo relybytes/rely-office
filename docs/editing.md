@@ -1026,17 +1026,68 @@ saved (or shared) version and passes the new `SheetDocument`, and the grid draws
 workbook `SheetCollaboration` also calls its `onReload` (see
 [collaboration.md](collaboration.md)).
 
+### Typing, pointing and the clipboard in the grid
+
+`SheetGrid` follows Excel where a user's hands expect it:
+
+- **Enter mode and Edit mode.** A key typed on a cell opens its editor in Enter mode: the arrows
+  write the entry and move, as Enter does. F2, a double click or the formula bar open it in Edit
+  mode, where the arrows move the caret. Ctrl+Enter writes the entry into every chosen cell and
+  keeps the selection, a formula's relative references moving with each cell (`shiftFormula` in
+  `geometry.ts`).
+- **Pointing in a formula.** While a formula is typed and the caret stands where a reference can
+  go (after `=`, an operator, `(` or a separator), a click on a cell puts its reference in, a drag
+  a range, and a second click replaces the reference the first put in. In Enter mode the arrows
+  point the same way from the cell being typed, Shift growing the range. The cells pointed at are
+  framed (`rely-sheet-point`). After a value a click writes the edit and moves.
+- **A refused edit** (an invalid formula, a value a validation stops) stays open on its cell with
+  the reason shown over the top of the grid (`rely-sheet-message-floating`, so the grid does not
+  move); a click on another cell leaves it there, and Escape, in the editor or on the grid, drops
+  it. The formula bar shows an edit only for the cell it belongs to. The engine's reason for an
+  invalid formula (`invalid formula at character N: reason`) is shown through the labels
+  `invalidFormula(position, reason)` and `formulaErrors` (Italian: "Formula non valida al
+  carattere 3: la formula finisce troppo presto"); a reason missing from `formulaErrors` is shown
+  as the engine gives it.
+- **Moving in a range.** With a range chosen, Enter and Tab move the active cell inside it
+  (down the columns, along the rows, Shift backwards, wrapping round) and keep the range. An Enter
+  that ends a run of Tabs goes back to the column the run started from. The arrows and Enter step
+  out of a merged cell from its far side.
+- **The name box** takes a cell or a range (`B2:C4`); what names no cell changes nothing and the
+  box shows the selection again.
+- **Headers.** A drag across column or row headers chooses those passed over, Shift+click
+  reaches from the active cell's column or row, and the corner chooses the whole sheet. The edges
+  of the headers are grabbed over 8 pixels to resize. A frozen sheet draws each header once.
+- **Copy and paste.** A copy leaves out the rows a filter hides (pasted in the workbook, the rows
+  it took land one under another, one undo step per run of rows). A paste lands at the top-left
+  cell of the selection and the pasted cells are chosen after. The workbook's own copy repeats
+  over a larger selection that holds it a whole number of times (one cell over a range fills the
+  range), its looks by `copyStyles` and its cells by one `setInputs` (two undo steps); text from
+  elsewhere lands once. A clipboard with no plain text pastes the first table of its HTML, and one
+  with neither (a picture, files) changes nothing. A copy is still recognised after Windows turned
+  its line ends into CRLF. A cut pastes once: its text, still on the system clipboard, brings
+  nothing back after.
+- **Text running on.** A text too long for its cell, aligned left or not aligned, not wrapped and
+  out of any merge, runs on over the empty cells to its right, their gridlines hidden under it; a
+  filled neighbour stops it, and numbers never run on.
+- **The fill handle** is driven by pointer events captured by the handle: the target follows the
+  pointer at most once a frame, the release fills wherever it happens (over another pane or
+  outside the page), and a cancelled pointer, the window losing the focus or Escape drops the drag.
+  Row and column offsets come from running sums found by a binary search (`GridAxis`), so a
+  workbook that gives every row a height of its own still draws quickly while dragging.
+- **Tab colours.** The entries of the tab colour submenu show their colour (`swatch` on a
+  `ContextMenuItem`).
+
+Tested in `test/sheet-grid-excel.test.tsx`.
+
 ### List validation in the grid
 
 A cell whose validation is a list (`kind: 'list'`, its items from `validation(sheet, row,
 column).items`) offers its choices as Excel and Google Sheets do:
 
 - In an editable grid the active cell shows a small arrow (`rely-sheet-validation-arrow`, named
-  "Show choices", "Mostra le scelte" in Italian) just outside its right edge, as Excel draws it,
-  so it covers neither the cell's text, its editor nor an autofilter button. It is drawn in the
-  pane the cell is in, frozen panes included; on the last column of a frozen pane (or of the
-  sheet), where there is no room outside, it goes inside the cell, left of a filter button, and
-  hides while the cell is typed into. Its hit area is at least 24 by 24 pixels. A right click on
+  "Show choices", "Mostra le scelte" in Italian) inside the cell against its right edge, left of
+  an autofilter button, so it never covers the next column. It is drawn in the pane the cell is
+  in, frozen panes included, and hides while the cell is typed into. Its hit area is at least 24 by 24 pixels. A right click on
   it opens the cell's menu, as on the rest of the cell. A list whose rule sets `dropdown: false`
   shows no arrow; a read-only grid shows none, as its values cannot change. A read-only grid's
   autofilter menu neither sorts nor filters: every edit of a grid with `editable={false}` is

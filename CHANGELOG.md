@@ -156,6 +156,36 @@ below 1.0, a minor version may change the API.
   sheet again and again no longer grows the grid each time.
 - Spreadsheet: closing the autofilter menu gives the keyboard back to the grid.
 - Spreadsheet: a sheet name typed into its tab is kept when the field loses the focus.
+- Spreadsheet: a paste lands at the top-left cell of the selection whatever way it was dragged,
+  the pasted cells are chosen after, and a copied cell pasted on a range fills the whole range.
+  A clipboard without plain text (a picture, files) no longer empties the active cell; an HTML
+  table alone is pasted. A copy is still recognised after Windows turned its line ends into CRLF.
+- Spreadsheet: a copy leaves out the rows a filter hides, as Excel does.
+- Spreadsheet: a cut is pasted once; a second paste of its text brings nothing back.
+- Spreadsheet: after typing into a cell the arrows write it and move (Excel's Enter mode), and
+  while a formula is typed a click, a drag or an arrow puts the cells' reference in (point mode)
+  instead of writing a lone `=`. Ctrl+Enter writes the entry into every chosen cell.
+- Spreadsheet: Enter and Tab move the active cell inside a chosen range instead of losing it, an
+  Enter after a run of Tabs goes back to the column the run started from, and the arrows and
+  Enter leave a merged cell from its far side.
+- Spreadsheet: a refused formula keeps its edit on its cell, Escape drops it (also once its field
+  lost the focus), and the formula bar no longer shows its text on other cells. The reason is
+  given in the grid's language ("Formula non valida al carattere 3: la formula finisce troppo
+  presto") and floats over the grid instead of pushing it down.
+- Spreadsheet: the name box takes a range (`B2:C4`) and puts the selection back after a name it
+  cannot read.
+- Spreadsheet: a drag across column or row headers chooses them all, Shift+click on a header
+  reaches from the active cell, the corner chooses the whole sheet, and a frozen sheet draws each
+  header once.
+- Spreadsheet: the edges of the headers are grabbed over 8 pixels, so a drag resizes instead of
+  choosing a column or a row.
+- Spreadsheet: the list arrow of a cell is drawn inside its right edge instead of over the next
+  column, and the tab colour entries show their colour.
+- Spreadsheet: a long text runs on over the empty cells to its right, as in Excel.
+- Spreadsheet: a drag of the fill handle follows the pointer once a frame and ends wherever the
+  pointer is let go (over another pane or outside the page), and rows and columns are measured
+  without walking every size of their own, so a sheet whose rows all have a height of their own
+  no longer freezes the page during the drag or leaves the fill undone.
 - Spreadsheet, shared: undoing a sheet removal after another client moved a sheet puts the
   formulas back on the sheets that held them instead of overwriting the restored sheet.
 - Spreadsheet, shared: moving a sheet to the end while another client removes the last sheet is

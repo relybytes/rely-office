@@ -9,10 +9,13 @@ import {
   columnWidthPixels,
   coverMerges,
   fillTarget,
+  htmlTableRows,
   parseCellName,
+  parseRangeName,
   parseTabSeparated,
   rowHeightPixels,
   rowHeightPoints,
+  shiftFormula,
   toTabSeparated,
   windowBetween,
 } from './geometry.js';
@@ -121,5 +124,69 @@ describe('sizes back to file units', () => {
     expect(columnWidthCharacters(columnWidthPixels(10))).toBe(10);
     expect(rowHeightPoints(rowHeightPixels(15))).toBe(15);
     expect(columnWidthCharacters(2)).toBe(0);
+  });
+});
+
+describe('the name box', () => {
+  test('takes a cell or a range, its corners in any order and case', () => {
+    expect(parseRangeName('B2')).toEqual({ top: 1, left: 1, bottom: 1, right: 1 });
+    expect(parseRangeName('b2:c4')).toEqual({ top: 1, left: 1, bottom: 3, right: 2 });
+    expect(parseRangeName('C4:B2')).toEqual({ top: 1, left: 1, bottom: 3, right: 2 });
+  });
+
+  test.each(['', 'not a cell', 'A1:', 'A1:B2:C3', 'A0'])('%j names nothing', (name) => {
+    expect(parseRangeName(name)).toBeNull();
+  });
+});
+
+describe('a formula moved', () => {
+  test('moves its relative references and keeps the absolute ones', () => {
+    expect(shiftFormula('=A1+$B$1+$C1+D$1', 2, 1)).toBe('=B3+$B$1+$C3+E$1');
+    expect(shiftFormula('=SUM(a1:a3)*2', 1, 0)).toBe('=SUM(A2:A4)*2');
+  });
+
+  test('leaves function names, texts and quoted sheet names alone', () => {
+    expect(shiftFormula('=LOG10(A1)&"B2"', 1, 0)).toBe('=LOG10(A2)&"B2"');
+    expect(shiftFormula("='Q1 B2'!A1+Sheet2!B2", 1, 1)).toBe("='Q1 B2'!B2+Sheet2!C3");
+  });
+
+  test('a reference moved off the sheet is #REF!', () => {
+    expect(shiftFormula('=A1', -1, 0)).toBe('=#REF!');
+  });
+
+  test('a value that is no formula stays as it is', () => {
+    expect(shiftFormula('A1', 1, 1)).toBe('A1');
+  });
+});
+
+describe('an HTML clipboard', () => {
+  test('gives the cells of its first table', () => {
+    expect(htmlTableRows('<table><tr><th>a</th><td> 1 </td></tr><tr><td>b</td><td>2</td></tr></table>')).toEqual([
+      ['a', '1'],
+      ['b', '2'],
+    ]);
+  });
+
+  test('without a table gives nothing', () => {
+    expect(htmlTableRows('<p>text</p>')).toBeNull();
+    expect(htmlTableRows('')).toBeNull();
+  });
+});
+
+describe('a grid axis with many sizes of their own', () => {
+  test('finds offsets and indexes as a sum of the sizes does', () => {
+    const sizes: [number, number][] = [];
+    for (let index = 0; index < 5_000; index += 2) sizes.push([index, 21]);
+    const axis = new GridAxis(20, sizes);
+    let offset = 0;
+    for (let index = 0; index < 6_000; index += 1) {
+      expect(axis.offset(index)).toBe(offset);
+      expect(axis.indexAt(offset)).toBe(index);
+      offset += axis.size(index);
+    }
+  });
+
+  test('the last size given for an index is the one it takes', () => {
+    expect(new GridAxis(20, [[3, 30], [3, 40]]).size(3)).toBe(40);
   });
 });

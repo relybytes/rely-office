@@ -41,6 +41,8 @@ export interface ContextMenuItem {
   destructive?: boolean;
   /** A toggle: `true` or `false` makes it a `menuitemcheckbox` with a check mark. */
   checked?: boolean;
+  /** A colour drawn as a small square before the label, as a colour picker's entries show; `none` draws an empty one. */
+  swatch?: string;
   /** Entries of a submenu (one level), opened by the entry with a click, Enter, Space or ArrowRight. */
   submenu?: readonly ContextMenuItem[];
 }
@@ -307,6 +309,13 @@ function MenuPanel({
                 <span className="rely-context-menu-check" aria-hidden="true">
                   {item.checked ? <Icon name="check" /> : null}
                 </span>
+              ) : null}
+              {item.swatch !== undefined ? (
+                <span
+                  className={['rely-context-menu-swatch', item.swatch === 'none' ? 'rely-context-menu-swatch-none' : ''].filter(Boolean).join(' ')}
+                  style={item.swatch === 'none' ? undefined : { background: item.swatch }}
+                  aria-hidden="true"
+                />
               ) : null}
               <span className="rely-context-menu-label">
                 {item.label}
