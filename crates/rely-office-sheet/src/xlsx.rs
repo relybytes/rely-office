@@ -380,7 +380,16 @@ fn read_binary(bytes: &[u8], odf_formulas: bool) -> Result<Vec<Sheet>, OfficeErr
                     let value = cells.get(&position).map_or(Value::Empty, stored_cell_value);
                     stored.insert(position, ((**expression).clone(), value));
                 }
-                cells.insert(position, Cell { input, format });
+                // An xlsx keeps the format Excel inferred when the formula was entered: a
+                // General one stays General. An ods formula infers it, as LibreOffice does.
+                cells.insert(
+                    position,
+                    Cell {
+                        input,
+                        format,
+                        general_kept: !odf_formulas,
+                    },
+                );
             }
         }
         total += cells.len();
@@ -434,12 +443,7 @@ fn position(
 }
 
 fn cell_from_data(data: &Data) -> Option<Cell> {
-    let general = |input| {
-        Some(Cell {
-            input,
-            format: NumberFormat::General,
-        })
-    };
+    let general = |input| Some(Cell::new(input, NumberFormat::General));
     match data {
         Data::Empty => None,
         #[allow(clippy::cast_precision_loss)]
@@ -448,14 +452,14 @@ fn cell_from_data(data: &Data) -> Option<Cell> {
         Data::String(text) if text.is_empty() => None,
         // An ods keeps dates and durations as ISO text: a date is a serial, as in an xlsx.
         Data::DateTimeIso(text) => match iso_date_serial(text) {
-            Some(serial) => Some(Cell {
-                input: Input::Number(serial),
-                format: if serial.fract() == 0.0 {
+            Some(serial) => Some(Cell::new(
+                Input::Number(serial),
+                if serial.fract() == 0.0 {
                     NumberFormat::Date
                 } else {
                     NumberFormat::DateTime
                 },
-            }),
+            )),
             None => general(Input::Text(text.clone())),
         },
         Data::DurationIso(text) => general(
@@ -463,14 +467,14 @@ fn cell_from_data(data: &Data) -> Option<Cell> {
         ),
         Data::String(text) => general(Input::Text(text.clone())),
         Data::Bool(value) => general(Input::Bool(*value)),
-        Data::DateTime(moment) => Some(Cell {
-            input: Input::Number(moment.as_f64()),
-            format: if moment.as_f64().fract() == 0.0 {
+        Data::DateTime(moment) => Some(Cell::new(
+            Input::Number(moment.as_f64()),
+            if moment.as_f64().fract() == 0.0 {
                 NumberFormat::Date
             } else {
                 NumberFormat::DateTime
             },
-        }),
+        )),
         Data::Error(error) => {
             let code = error.to_string();
             let kind = ErrorKind::ALL
@@ -565,7 +569,7 @@ fn delimited_sheet(
                 }
                 None => NumberFormat::General,
             };
-            cells.insert(at, Cell { input, format });
+            cells.insert(at, Cell::new(input, format));
         }
     }
     Ok(Sheet {

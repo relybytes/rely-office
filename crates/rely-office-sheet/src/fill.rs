@@ -573,10 +573,10 @@ impl Workbook {
                 styles.insert(cell, content.styles.get(&origin).copied());
                 let from = cells[origin_index];
                 let filled = match series_input(&series, *step) {
-                    Some(input) => Some(Cell {
+                    Some(input) => Some(Cell::new(
                         input,
-                        format: cells[0].map_or(NumberFormat::General, |cell| cell.format),
-                    }),
+                        cells[0].map_or(NumberFormat::General, |cell| cell.format),
+                    )),
                     None => from.map(|repeated| {
                         let input = match &repeated.input {
                             Input::Formula(expression) => {
@@ -591,6 +591,7 @@ impl Workbook {
                         Cell {
                             input,
                             format: repeated.format,
+                            general_kept: repeated.general_kept,
                         }
                     }),
                 };

@@ -10,6 +10,10 @@
 //! Nothing of this is stored in the cell: the format is worked out from the operands each time
 //! the cell is shown or saved, so it follows a change of their formats. Saving writes it as the
 //! cell's number format, so Excel and `LibreOffice` show the same.
+//!
+//! A formula read from an xlsx with the General format infers nothing: Excel infers a format
+//! only when a formula is entered and saves it, so a General cell in the file is General on
+//! purpose. Entering a formula in that cell infers again.
 
 use std::collections::{HashMap, HashSet};
 
@@ -118,6 +122,7 @@ impl<'a> ShownFormats<'a> {
             return None;
         };
         (content.format == NumberFormat::General
+            && !content.general_kept
             && self.workbook.style(sheet, cell).number_format.is_none())
         .then_some(&**expression)
     }

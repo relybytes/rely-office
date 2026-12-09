@@ -310,7 +310,7 @@ impl Workbook {
         });
         for ((cell, input, format, _), id) in parsed.into_iter().zip(ids) {
             if let Some(input) = input {
-                target.cells.insert(cell, Cell { input, format });
+                target.cells.insert(cell, Cell::new(input, format));
             }
             if id != 0 {
                 target.styles.insert(cell, id);

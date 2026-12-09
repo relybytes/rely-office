@@ -95,6 +95,8 @@ const MINIMUM_ROWS = 100;
 const MINIMUM_COLUMNS = 26;
 /** The smallest a dragged row or column gets; a size of its own hides it only from the menu. */
 const MINIMUM_DRAGGED_SIZE = 6;
+/** How far, in pixels, the pointer goes from where it pressed the fill handle before it drags. */
+const FILL_DRAG_THRESHOLD = 3;
 /** The rows an automatic column width looks at. */
 const FIT_ROWS = 2_000;
 const EMU_PER_PIXEL = 9_525;
@@ -783,10 +785,15 @@ const SheetGridView = forwardRef(function SheetGridView(
     fillListeners.current?.();
     fillListeners.current = null;
   }, []);
-  const startFillListeners = useCallback(() => {
+  const startFillListeners = useCallback((startX: number, startY: number) => {
     stopFillListeners();
     let frame: number | null = null;
     let last: { x: number; y: number } | null = null;
+    // A press that moves no further than a few pixels is a click: half of the square and its
+    // margin lie over the next row and column, and a click there must not fill them, as in Excel.
+    let dragged = false;
+    const away = (event: PointerEvent) =>
+      Math.abs(event.clientX - startX) > FILL_DRAG_THRESHOLD || Math.abs(event.clientY - startY) > FILL_DRAG_THRESHOLD;
     const aim = () => {
       frame = null;
       if (last) aimFill(cellAtPointRef.current(last.x, last.y));
@@ -796,13 +803,18 @@ const SheetGridView = forwardRef(function SheetGridView(
     const unschedule = (id: number) =>
       typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame(id) : clearTimeout(id);
     const move = (event: PointerEvent) => {
+      if (!dragged && !away(event)) return;
+      dragged = true;
       last = { x: event.clientX, y: event.clientY };
       if (frame === null) frame = schedule(aim);
     };
     const up = (event: PointerEvent) => {
       stopFillListeners();
-      last = { x: event.clientX, y: event.clientY };
-      aim();
+      // A fast drag may reach the release with no move: the release point aims the fill.
+      if (dragged || away(event)) {
+        last = { x: event.clientX, y: event.clientY };
+        aim();
+      }
       endFillRef.current(true);
     };
     const drop = () => {
@@ -2525,7 +2537,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               event.currentTarget.setPointerCapture?.(event.pointerId);
               fillingRef.current = { source: selected, target: selected };
               setFilling(fillingRef.current);
-              startFillListeners();
+              startFillListeners(event.clientX, event.clientY);
             }}
             onMouseDown={(event) => {
               event.preventDefault();

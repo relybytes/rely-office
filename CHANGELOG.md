@@ -12,9 +12,12 @@ below 1.0, a minor version may change the API.
   difference of two dates a number, `TODAY()`, `DATE()` and `EDATE()` dates, `NOW()` a date and
   time, a percent or a currency times a number a percent or a currency. A format set on the cell
   wins, and xlsx and ods files are saved with the inferred format, so Excel and LibreOffice show
-  the same.
+  the same. A formula read from an xlsx with the General format stays General, as Excel shows it,
+  and is saved with it, until a formula is entered in the cell again.
 - Sheets: a drag of the fill handle released before any pointer move was seen fills to the cell
-  where it is released instead of filling nothing.
+  where it is released instead of filling nothing. A click on the handle with no drag (the
+  pointer moving no more than 3 pixels) fills nothing, also over the part of the handle that lies
+  on the next row or column.
 - Sheets: the fill handle takes the pointer over a margin around its 7 pixel square (15 pixels,
   21 on a touch screen), so a drag that starts just off the square fills instead of selecting a
   range.

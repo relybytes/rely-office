@@ -291,6 +291,7 @@ impl Workbook {
                     Cell {
                         input,
                         format: content.format,
+                        general_kept: content.general_kept,
                     },
                 ));
             }

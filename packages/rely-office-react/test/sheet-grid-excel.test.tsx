@@ -468,20 +468,37 @@ describe('the fill handle driven by a pointer', () => {
     expect(document.querySelector('.rely-sheet-fill-target')).toBeNull();
   });
 
-  test('a pointerdown on the margin around the square starts a fill, not a range selection', () => {
+  test('a click on the fill handle, with no drag, fills nothing, even over the next row or column', () => {
+    sheet.setInputs(0, [
+      [0, 3, '1'],
+      [1, 3, 'kept below'],
+      [0, 4, 'kept right'],
+    ]);
+    const { click, ref } = mount();
+    const handle = () => document.querySelector('.rely-sheet-fill-handle')!;
+    // Rows of 20 pixels and columns of 64: y 22 is on row 2 and x 258 on column E, where half of
+    // the square and its margin lie.
+    for (const [downX, downY, upX, upY] of [
+      [250, 22, 250, 22],
+      [250, 19, 250, 22],
+      [250, 15, 252, 17],
+      [258, 15, 258, 15],
+      [258, 22, 260, 24],
+    ]) {
+      click('D1');
+      fireEvent.pointerDown(handle(), { button: 0, pointerId: 1, clientX: downX, clientY: downY });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: upX, clientY: upY });
+      fireEvent.mouseUp(window);
+      expect(inputs(0, 3, 1, 4)).toEqual(['1', 'kept right', 'kept below', '']);
+      expect(document.querySelector('.rely-sheet-fill-target')).toBeNull();
+      expect(ref.current!.selection).toMatchObject({ top: 0, left: 3, bottom: 0, right: 3 });
+    }
+  });
+
+  test('the stylesheet gives the fill handle a hit area wider than its square', () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'styles.css'), 'utf8');
     expect(css).toMatch(/\.rely-sheet-fill-handle::before\s*\{[^}]*inset:\s*-4px/);
     expect(css).toMatch(/@media \(pointer: coarse\)\s*\{\s*\.rely-sheet-fill-handle::before\s*\{[^}]*inset:\s*-7px/);
-    sheet.setInputs(0, [[0, 3, '1']]);
-    const { click, ref } = mount();
-    click('D1');
-    const handle = document.querySelector('.rely-sheet-fill-handle')!;
-    // The margin is the handle's ::before, so the event reaches the handle itself, 3 pixels off.
-    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 253, clientY: 18 });
-    expect(document.querySelector('.rely-sheet-fill-target')).not.toBeNull();
-    fireEvent.pointerUp(window, { pointerId: 1, clientX: 250, clientY: 55 });
-    expect(inputs(0, 3, 3, 3)).toEqual(['1', '1', '1', '']);
-    expect(ref.current!.selection).toMatchObject({ top: 0, left: 3, bottom: 2, right: 3 });
   });
 
   test('a cancelled pointer fills nothing', () => {
