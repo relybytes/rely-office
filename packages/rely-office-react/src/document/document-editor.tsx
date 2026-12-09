@@ -1,7 +1,7 @@
 // Copyright 2026 RelyBytes S.r.l. <https://relybytes.com>
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
-import type { AnyExtension, Editor } from '@tiptap/core';
+import { getSchema, type AnyExtension, type Editor, type JSONContent } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import {
   forwardRef,
@@ -31,6 +31,7 @@ import { PoweredBy } from '../powered-by.js';
 import type { DocumentAside, EditorDocument } from './editor-document.js';
 import { editorToDocumentTree } from './editor-to-tree.js';
 import { TRAILING_PARAGRAPH, createRelyDocumentExtensions } from './extensions.js';
+import { fitContentToSchema, type DocumentFeatures } from './features.js';
 import { ENGLISH_DOCUMENT_EDITOR_LABELS, type DocumentEditorLabels } from './labels.js';
 import { mediaDataUrl, sniffImageType } from './media.js';
 import { PASTED_IMAGE_TYPES, type AdoptedImage, type PastedImage } from './pasted-images.js';
@@ -145,6 +146,14 @@ export interface DocumentCollaboration {
 export interface DocumentEditorProps {
   /** The document to open; the editor keeps its own state after that, so key it to open another. */
   document: EditorDocument;
+  /**
+   * What the editor offers: `full` (the default) is everything a docx holds; `markdown` only what
+   * Markdown and a Drive "Documento" body hold (see `DocumentFeatures`). In `markdown` the
+   * toolbar, the context menu and the shortcuts offer nothing else, the side panel and the page
+   * view are off, and the schema has no node or mark for the rest, so pasted content and a
+   * document opened from a docx lose it (its text stays). Read once, when the editor is made.
+   */
+  features?: DocumentFeatures;
   /** Called after every change with the document as it is now. */
   onChange?: (document: EditorDocument) => void;
   /** False shows the document without letting it change. */
@@ -223,6 +232,7 @@ function readImageFile(file: File): Promise<Uint8Array | null> {
 export const DocumentEditor = forwardRef(function DocumentEditor(
   {
     document,
+    features = 'full',
     onChange,
     editable = true,
     toolbar = true,
@@ -231,7 +241,7 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
     imageSource = mediaDataUrl,
     extensions,
     author,
-    sidePanel = true,
+    sidePanel: sidePanelWanted = true,
     pageView: initialPageView = false,
     trackChanges: initialTrackChanges = false,
     collaboration,
@@ -241,6 +251,9 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   }: DocumentEditorProps,
   ref: Ref<DocumentEditorHandle>,
 ): ReactElement {
+  const full = features === 'full';
+  // The Markdown profile has no comments, notes, headers or pages to show beside the text.
+  const sidePanel = sidePanelWanted && full;
   const words = useMemo(() => ({ ...ENGLISH_DOCUMENT_EDITOR_LABELS, ...labels }), [labels]);
   const sharedDoc = collaboration?.doc;
   const slot = collaboration?.slot ?? 0;
@@ -261,12 +274,19 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
         extensions: [...(extensions ?? []), ...(collaborationExtensions ?? [])],
         author: () => writerName.current,
         history: collaborationExtensions === undefined,
+        features,
         pastedImages: {
           adopt: (image) => adoptPastedRef.current(image),
           isKnownMedia: (index, src) => knownMediaRef.current(index, src),
         },
       }),
-    [extensions, collaborationExtensions],
+    [extensions, collaborationExtensions, features],
+  );
+  // Content made for the full editor (a docx, a host's JSON) loses what the profile has no type
+  // for, instead of TipTap replacing content it cannot read with an empty document.
+  const fitContent = useCallback(
+    (content: JSONContent): JSONContent => (full ? content : fitContentToSchema(content, getSchema(allExtensions))),
+    [full, allExtensions],
   );
   const [aside, setAsideState] = useState<DocumentAside>(() =>
     sharedFilled ? shared.readAside(document.aside) : document.aside,
@@ -274,8 +294,10 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   const asideRef = useRef(aside);
   const [references, setReferences] = useState<ContentReferences>(() => contentReferences(document.content));
   const [focusComment, setFocusComment] = useState<number | null>(null);
-  const [pageView, setPageView] = useState(initialPageView);
-  const [trackChanges, setTrackChanges] = useState(initialTrackChanges);
+  const [pageViewState, setPageView] = useState(initialPageView);
+  const [trackChangesState, setTrackChanges] = useState(initialTrackChanges);
+  const pageView = full && pageViewState;
+  const trackChanges = full && trackChangesState;
   const [findRequest, setFindRequest] = useState(0);
   const [pages, setPages] = useState(1);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -298,7 +320,7 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   const insertFilesRef = useRef<(files: File[], at?: number) => void>(() => undefined);
   const editor = useEditor({
     extensions: allExtensions,
-    content: collaboration ? undefined : document.content,
+    content: collaboration ? undefined : fitContent(document.content),
     editable,
     immediatelyRender: false,
     editorProps: {
@@ -387,7 +409,9 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
 
   useEffect(() => {
     if (!editor) return;
-    const storage = (editor.storage as unknown as Record<string, { options: PaginationOptions; pages: number }>).relyPagination;
+    const storage = (editor.storage as unknown as Record<string, { options: PaginationOptions; pages: number } | undefined>).relyPagination;
+    // The Markdown profile has no pages.
+    if (!storage) return;
     storage.options = {
       ...DEFAULT_PAGINATION,
       enabled: pageView,
@@ -407,8 +431,8 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   }, [editor, pageView, pageHeight, margins.top, margins.bottom, header, footer, showsPageNumber, words.pageNumber]);
 
   useEffect(() => {
-    editor?.commands.setTrackChanges(trackChanges);
-  }, [editor, trackChanges]);
+    if (editor && full) editor.commands.setTrackChanges(trackChanges);
+  }, [editor, trackChanges, full]);
 
   const setAside = useCallback(
     (next: DocumentAside) => {
@@ -455,7 +479,7 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
           tr.setMeta('addToHistory', false).setMeta(TRACK_SKIP, true);
           return true;
         })
-        .setContent(source.content)
+        .setContent(fitContent(source.content))
         .run();
       const seeded = shared.readAside(source.aside);
       asideRef.current = seeded;
@@ -463,6 +487,7 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
       media.current = shared.readMedia();
     }
     onSeededRef.current?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the seed is made once, with the editor's profile
   }, [editor, shared, seedRequested]);
 
   const addComment = useCallback(() => {
@@ -587,7 +612,8 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
       labels: words,
       editable,
       onLink: toolbar && editable ? () => setLinkRequest((count) => count + 1) : undefined,
-      onComment: editable ? addComment : undefined,
+      onComment: editable && full ? addComment : undefined,
+      features,
       onAltText: () => {
         const place = contextMenu.menu ?? { x: 0, y: 0 };
         setAltText({ x: place.x, y: place.y, alt: (editor.state.doc.nodeAt(imageAt)?.attrs.alt as string | undefined) ?? '', at: imageAt });
@@ -679,6 +705,7 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
           findRequest={findRequest}
           linkRequest={linkRequest}
           documentFamilies={documentFamilies}
+          features={features}
         />
       ) : null}
       <div

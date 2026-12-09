@@ -32,7 +32,16 @@ export {
   threadRoot,
   type ContentReferences,
 } from './document/references.js';
-export { createRelyDocumentExtensions, cleanAnchor, safeCssColor, safeCssFontFamily, safeCssFontSize, type RelyDocumentExtensionOptions } from './document/extensions.js';
+export {
+  RelyMarkdownImage,
+  createRelyDocumentExtensions,
+  cleanAnchor,
+  safeCssColor,
+  safeCssFontFamily,
+  safeCssFontSize,
+  type RelyDocumentExtensionOptions,
+} from './document/extensions.js';
+export { fitContentToSchema, type DocumentFeatures } from './document/features.js';
 export { FONT_FAMILIES, FONT_SIZES, LINE_SPACINGS, RelyParagraphFormat, cleanFormat } from './document/formatting.js';
 export {
   FORMAT_PAINTING_CLASS,

@@ -26,6 +26,16 @@ below 1.0, a minor version may change the API.
   checklist. `@tiptap/extension-list` is a new optional peer dependency (StarterKit already
   installs it, but a strict package manager such as pnpm does not let the package import it
   unless the application lists it).
+- Documents: `DocumentEditor` takes `features?: 'full' | 'markdown'` (`DocumentFeatures`,
+  `full` by default), and `createRelyDocumentExtensions` the same option. `markdown` offers only
+  what Markdown and a Drive "Documento" body hold: paragraphs, headings 1 to 6, bold, italic,
+  underline, strike, inline code, links, bulleted, numbered and task lists, quotes, code blocks,
+  rules, tables, images and line breaks. The extensions for the rest are not registered, so the
+  toolbar, the context menu, the shortcuts and pasted content cannot bring in fonts, sizes,
+  colours, highlight, alignment, named styles, superscript, subscript, equations, comments,
+  footnotes, tracked changes, floating images or merged cells, and there is no side panel or page
+  view. `fitContentToSchema(content, schema)`, exported, loads content made for the full editor
+  into the profile with its text kept.
 - Markdown: a list item whose text starts with "☐ " or "☑ " is written as `- [ ]` or `- [x]`,
   so a task list read from Markdown and saved again stays a task list. A docx and an odt keep the
   glyph as text.

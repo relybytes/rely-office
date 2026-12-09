@@ -127,6 +127,14 @@ What the editor does not show rides along and is written back untouched: the pag
 and the embedded objects. `report` counts what the mapping had to leave out: marks a code run
 cannot carry and images whose bytes are missing.
 
+`features="markdown"` makes the editor offer only what Markdown and a Drive "Documento" body
+hold (paragraphs, headings 1 to 6, bold, italic, underline, strike, inline code, links, bulleted,
+numbered and task lists, quotes, code blocks, rules, tables, images and line breaks): the
+toolbar, the context menu and the shortcuts lose the rest, there is no side panel, page view or
+track changes, and the schema has no node or mark for anything else, so a paste cannot bring it in
+and a docx opened in it keeps its text without its formatting
+([docs/editing.md](../../docs/editing.md#the-markdown-profile)).
+
 A host that draws its own editor uses the mapping and the extensions without the component:
 
 ```ts

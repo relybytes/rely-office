@@ -5,6 +5,7 @@ import type { Editor } from '@tiptap/core';
 import { useEditorState } from '@tiptap/react';
 import { useEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import type { Alignment, ImageAnchor, ImageWrap, NamedStyle, ParagraphFormat } from '../model.js';
+import type { DocumentFeatures } from './features.js';
 import { formatPainterState } from './format-painter.js';
 import { FONT_FAMILIES, FONT_SIZES, LINE_SPACINGS } from './formatting.js';
 import type { DocumentEditorLabels } from './labels.js';
@@ -175,6 +176,7 @@ export function DocumentToolbar({
   findRequest = 0,
   linkRequest = 0,
   documentFamilies = [],
+  features = 'full',
 }: Readonly<{
   editor: Editor;
   labels: DocumentEditorLabels;
@@ -191,7 +193,14 @@ export function DocumentToolbar({
   linkRequest?: number;
   /** The families the document names, listed before the standard ones. */
   documentFamilies?: readonly string[];
+  /**
+   * `markdown` offers only what Markdown holds: no fonts, sizes, line spacing, colours,
+   * highlight, superscript, subscript, alignment, named styles, page breaks, equations, image
+   * wrapping, merged cells, comments, notes, tracked changes, format painter or page view.
+   */
+  features?: DocumentFeatures;
 }>): ReactElement {
+  const full = features === 'full';
   const [panel, setPanel] = useState<Panel>(null);
   const [linkAddress, setLinkAddress] = useState('');
   const [latex, setLatex] = useState('');
@@ -317,7 +326,11 @@ export function DocumentToolbar({
             onChange={(event) => {
               const value = event.target.value;
               const level = Number(value);
-              if (value === '0') chain().setNamedStyle(null).run();
+              if (!full) {
+                // The Markdown profile has no named styles: a paragraph or a heading only.
+                if (Number.isInteger(level) && level > 0) chain().setHeading({ level: level as 1 | 2 | 3 | 4 | 5 | 6 }).run();
+                else chain().setParagraph().run();
+              } else if (value === '0') chain().setNamedStyle(null).run();
               else if (Number.isInteger(level) && level > 0) chain().setNamedStyle({ heading: level as 1 | 2 | 3 | 4 | 5 | 6 }).run();
               else chain().setNamedStyle(value as NamedStyle).run();
             }}
@@ -328,63 +341,69 @@ export function DocumentToolbar({
                 {labels.heading(level)}
               </option>
             ))}
-            {NAMED_STYLES.map(([style, key]) => (
+            {(full ? NAMED_STYLES : []).map(([style, key]) => (
               <option key={style} value={style}>
                 {labels[key] as string}
               </option>
             ))}
           </select>
-          <select
-            className="rely-tool-select"
-            aria-label={labels.fontFamily}
-            value={state.fontFamily}
-            onChange={(event) => chain().setTextStyle({ fontFamily: event.target.value || null }).run()}
-          >
-            <option value="">{labels.defaultFont}</option>
-            {families.map((family) => (
-              <option key={family} value={family} style={{ fontFamily: fontStack(family) }}>
-                {familyLabel(family, labels)}
-              </option>
-            ))}
-          </select>
-          <select
-            className="rely-tool-select rely-tool-size"
-            aria-label={labels.fontSize}
-            value={sizePoints}
-            onChange={(event) => chain().setTextStyle({ fontSize: event.target.value ? `${event.target.value}pt` : null }).run()}
-          >
-            <option value="">{'–'}</option>
-            {sizes.map((size) => (
-              <option key={size} value={String(size)}>
-                {String(size)}
-              </option>
-            ))}
-          </select>
-          <select
-            className="rely-tool-select rely-tool-size"
-            aria-label={labels.lineSpacing}
-            title={labels.lineSpacing}
-            value={spacing}
-            onChange={(event) =>
-              chain()
-                .setParagraphFormat({
-                  lineSpacing: event.target.value ? { rule: 'auto', value: Number(event.target.value) } : null,
-                })
-                .run()
-            }
-          >
-            <option value="">{labels.lineSpacing}</option>
-            {LINE_SPACINGS.map((value) => (
-              <option key={value} value={String(value)}>
-                {spacingName(value)}
-              </option>
-            ))}
-          </select>
+          {full ? (
+            <>
+              <select
+                className="rely-tool-select"
+                aria-label={labels.fontFamily}
+                value={state.fontFamily}
+                onChange={(event) => chain().setTextStyle({ fontFamily: event.target.value || null }).run()}
+              >
+                <option value="">{labels.defaultFont}</option>
+                {families.map((family) => (
+                  <option key={family} value={family} style={{ fontFamily: fontStack(family) }}>
+                    {familyLabel(family, labels)}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="rely-tool-select rely-tool-size"
+                aria-label={labels.fontSize}
+                value={sizePoints}
+                onChange={(event) => chain().setTextStyle({ fontSize: event.target.value ? `${event.target.value}pt` : null }).run()}
+              >
+                <option value="">{'–'}</option>
+                {sizes.map((size) => (
+                  <option key={size} value={String(size)}>
+                    {String(size)}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="rely-tool-select rely-tool-size"
+                aria-label={labels.lineSpacing}
+                title={labels.lineSpacing}
+                value={spacing}
+                onChange={(event) =>
+                  chain()
+                    .setParagraphFormat({
+                      lineSpacing: event.target.value ? { rule: 'auto', value: Number(event.target.value) } : null,
+                    })
+                    .run()
+                }
+              >
+                <option value="">{labels.lineSpacing}</option>
+                {LINE_SPACINGS.map((value) => (
+                  <option key={value} value={String(value)}>
+                    {spacingName(value)}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : null}
         </div>
         <div className="rely-tool-group">
-          <ToolButton label={labels.formatPainter} active={state.painter !== 'off'} onClick={paintFormat}>
-            <Icon name="formatPainter" />
-          </ToolButton>
+          {full ? (
+            <ToolButton label={labels.formatPainter} active={state.painter !== 'off'} onClick={paintFormat}>
+              <Icon name="formatPainter" />
+            </ToolButton>
+          ) : null}
           <ToolButton label={labels.bold} active={state.bold} onClick={() => chain().toggleBold().run()}>
             <Icon name="bold" />
           </ToolButton>
@@ -397,43 +416,53 @@ export function DocumentToolbar({
           <ToolButton label={labels.strike} active={state.strike} onClick={() => chain().toggleStrike().run()}>
             <Icon name="strikethrough" />
           </ToolButton>
-          <ToolButton label={labels.superscript} active={state.superscript} onClick={() => chain().toggleSuperscript().run()}>
-            <Icon name="superscript" />
-          </ToolButton>
-          <ToolButton label={labels.subscript} active={state.subscript} onClick={() => chain().toggleSubscript().run()}>
-            <Icon name="subscript" />
-          </ToolButton>
+          {full ? (
+            <>
+              <ToolButton label={labels.superscript} active={state.superscript} onClick={() => chain().toggleSuperscript().run()}>
+                <Icon name="superscript" />
+              </ToolButton>
+              <ToolButton label={labels.subscript} active={state.subscript} onClick={() => chain().toggleSubscript().run()}>
+                <Icon name="subscript" />
+              </ToolButton>
+            </>
+          ) : null}
           <ToolButton label={labels.code} active={state.code} onClick={() => chain().toggleCode().run()}>
             <Icon name="code" />
           </ToolButton>
-          <label className="rely-tool rely-tool-colour" title={labels.textColour}>
-            <Icon name="textColour" />
-            <input
-              type="color"
-              aria-label={labels.textColour}
-              value={state.colour}
-              onChange={(event) => chain().setTextStyle({ color: event.target.value }).run()}
-            />
-          </label>
-          <ToolButton label={labels.highlight} onClick={() => chain().setHighlight('#ffff00').run()}>
-            <Icon name="highlight" />
-          </ToolButton>
-          <ToolButton label={labels.clearHighlight} onClick={() => chain().unsetHighlight().run()}>
-            <Icon name="clearHighlight" />
-          </ToolButton>
+          {full ? (
+            <>
+              <label className="rely-tool rely-tool-colour" title={labels.textColour}>
+                <Icon name="textColour" />
+                <input
+                  type="color"
+                  aria-label={labels.textColour}
+                  value={state.colour}
+                  onChange={(event) => chain().setTextStyle({ color: event.target.value }).run()}
+                />
+              </label>
+              <ToolButton label={labels.highlight} onClick={() => chain().setHighlight('#ffff00').run()}>
+                <Icon name="highlight" />
+              </ToolButton>
+              <ToolButton label={labels.clearHighlight} onClick={() => chain().unsetHighlight().run()}>
+                <Icon name="clearHighlight" />
+              </ToolButton>
+            </>
+          ) : null}
         </div>
-        <div className="rely-tool-group">
-          {ALIGNMENTS.map(([align, key, icon]) => (
-            <ToolButton
-              key={align}
-              label={labels[key] as string}
-              active={state.align === align}
-              onClick={() => chain().setAlignment(state.align === align ? null : align).run()}
-            >
-              <Icon name={icon} />
-            </ToolButton>
-          ))}
-        </div>
+        {full ? (
+          <div className="rely-tool-group">
+            {ALIGNMENTS.map(([align, key, icon]) => (
+              <ToolButton
+                key={align}
+                label={labels[key] as string}
+                active={state.align === align}
+                onClick={() => chain().setAlignment(state.align === align ? null : align).run()}
+              >
+                <Icon name={icon} />
+              </ToolButton>
+            ))}
+          </div>
+        ) : null}
         <div className="rely-tool-group">
           <ToolButton label={labels.bulletList} active={state.bulletList} onClick={() => chain().toggleBulletList().run()}>
             <Icon name="bulletList" />
@@ -459,9 +488,11 @@ export function DocumentToolbar({
           <ToolButton label={labels.rule} onClick={() => chain().setHorizontalRule().run()}>
             <Icon name="horizontalRule" />
           </ToolButton>
-          <ToolButton label={labels.pageBreak} onClick={() => chain().insertPageBreak().run()}>
-            <Icon name="pageBreak" />
-          </ToolButton>
+          {full ? (
+            <ToolButton label={labels.pageBreak} onClick={() => chain().insertPageBreak().run()}>
+              <Icon name="pageBreak" />
+            </ToolButton>
+          ) : null}
         </div>
         <div className="rely-tool-group">
           <ToolButton label={labels.link} active={state.link || panel === 'link'} onClick={() => openPanel('link')}>
@@ -482,9 +513,11 @@ export function DocumentToolbar({
               if (file) onImage(file);
             }}
           />
-          <ToolButton label={labels.equation} active={panel === 'equation'} onClick={() => openPanel('equation')}>
-            <Icon name="equation" />
-          </ToolButton>
+          {full ? (
+            <ToolButton label={labels.equation} active={panel === 'equation'} onClick={() => openPanel('equation')}>
+              <Icon name="equation" />
+            </ToolButton>
+          ) : null}
           <ToolButton
             label={labels.insertTable}
             onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
@@ -492,7 +525,7 @@ export function DocumentToolbar({
             <Icon name="table" />
           </ToolButton>
         </div>
-        {state.image && state.imageAttributes ? (
+        {full && state.image && state.imageAttributes ? (
           <ImageLayout
             labels={labels}
             attributes={state.imageAttributes}
@@ -517,41 +550,51 @@ export function DocumentToolbar({
             <ToolButton label={labels.deleteColumn} onClick={() => chain().deleteColumn().run()}>
               <Icon name="deleteColumn" />
             </ToolButton>
-            <ToolButton label={labels.mergeCells} onClick={() => chain().mergeCells().run()}>
-              <Icon name="mergeCells" />
-            </ToolButton>
-            <ToolButton label={labels.splitCell} onClick={() => chain().splitCell().run()}>
-              <Icon name="splitCell" />
-            </ToolButton>
+            {full ? (
+              <>
+                <ToolButton label={labels.mergeCells} onClick={() => chain().mergeCells().run()}>
+                  <Icon name="mergeCells" />
+                </ToolButton>
+                <ToolButton label={labels.splitCell} onClick={() => chain().splitCell().run()}>
+                  <Icon name="splitCell" />
+                </ToolButton>
+              </>
+            ) : null}
             <ToolButton label={labels.deleteTable} onClick={() => chain().deleteTable().run()}>
               <Icon name="trash" />
             </ToolButton>
           </div>
         ) : null}
+        {full ? (
+          <div className="rely-tool-group">
+            <ToolButton label={labels.addComment} disabled={!state.hasSelection} onClick={onComment}>
+              <Icon name="addComment" />
+            </ToolButton>
+            <ToolButton label={labels.insertFootnote} onClick={onFootnote}>
+              <Icon name="footnote" />
+            </ToolButton>
+          </div>
+        ) : null}
         <div className="rely-tool-group">
-          <ToolButton label={labels.addComment} disabled={!state.hasSelection} onClick={onComment}>
-            <Icon name="addComment" />
-          </ToolButton>
-          <ToolButton label={labels.insertFootnote} onClick={onFootnote}>
-            <Icon name="footnote" />
-          </ToolButton>
-        </div>
-        <div className="rely-tool-group">
-          <ToolButton label={labels.trackChanges} active={trackChanges} onClick={() => onTrackChanges(!trackChanges)}>
-            <Icon name="trackChanges" />
-          </ToolButton>
-          <ToolButton label={labels.acceptChange} onClick={() => chain().acceptChangesInSelection().run()}>
-            <Icon name="check" />
-          </ToolButton>
-          <ToolButton label={labels.rejectChange} onClick={() => chain().rejectChangesInSelection().run()}>
-            <Icon name="close" />
-          </ToolButton>
-          <ToolButton label={labels.acceptChanges} onClick={() => chain().acceptAllChanges().run()}>
-            <Icon name="checkAll" />
-          </ToolButton>
-          <ToolButton label={labels.rejectChanges} onClick={() => chain().rejectAllChanges().run()}>
-            <Icon name="closeAll" />
-          </ToolButton>
+          {full ? (
+            <>
+              <ToolButton label={labels.trackChanges} active={trackChanges} onClick={() => onTrackChanges(!trackChanges)}>
+                <Icon name="trackChanges" />
+              </ToolButton>
+              <ToolButton label={labels.acceptChange} onClick={() => chain().acceptChangesInSelection().run()}>
+                <Icon name="check" />
+              </ToolButton>
+              <ToolButton label={labels.rejectChange} onClick={() => chain().rejectChangesInSelection().run()}>
+                <Icon name="close" />
+              </ToolButton>
+              <ToolButton label={labels.acceptChanges} onClick={() => chain().acceptAllChanges().run()}>
+                <Icon name="checkAll" />
+              </ToolButton>
+              <ToolButton label={labels.rejectChanges} onClick={() => chain().rejectAllChanges().run()}>
+                <Icon name="closeAll" />
+              </ToolButton>
+            </>
+          ) : null}
           <ToolButton label={labels.clearFormatting} onClick={() => chain().command(removeFormattingMarks).clearNodes().run()}>
             <Icon name="clearFormatting" />
           </ToolButton>
@@ -560,9 +603,11 @@ export function DocumentToolbar({
           <ToolButton label={labels.find} active={panel === 'find'} onClick={() => openPanel('find')}>
             <Icon name="find" />
           </ToolButton>
-          <ToolButton label={labels.pageView} active={pageView} onClick={() => onPageView(!pageView)}>
-            <Icon name="page" />
-          </ToolButton>
+          {full ? (
+            <ToolButton label={labels.pageView} active={pageView} onClick={() => onPageView(!pageView)}>
+              <Icon name="page" />
+            </ToolButton>
+          ) : null}
         </div>
       </div>
       {panel === 'find' ? (
