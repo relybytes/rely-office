@@ -74,7 +74,7 @@ fn draws_headers_and_footers_with_their_variants_and_page_numbers() {
         ..DocumentTree::default()
     };
     let source = source(&tree);
-    assert!(source.contains("left: 70.85pt), header: context { let page-number = here().page(); if page-number == locate(<rely-section-0>).page() { align(top, pad(top: 20pt, block(width: 100%)["), "{source}");
+    assert!(source.contains("left: 70.85pt), background: rely-behind-layer(), header: context { let page-number = here().page(); if page-number == locate(<rely-section-0>).page() { align(top, pad(top: 20pt, block(width: 100%)["), "{source}");
     assert!(source.contains("\"Copertina\""));
     assert!(source.contains("} else { align(top, pad(top: 20pt, block(width: 100%)[#text("));
     assert!(source.contains(", header-ascent: 0pt, footer: context { let page-number = here().page(); if calc.even(page-number) {"));

@@ -156,7 +156,7 @@ pub(crate) fn document_source(
                 writer.page_parts(&section.headers_footers, &section.layout, &geometry, index);
             let _ = writeln!(
                 body,
-                "#set page(width: {}, height: {}, margin: (top: {}, right: {}, bottom: {}, left: {}){parts})",
+                "#set page(width: {}, height: {}, margin: (top: {}, right: {}, bottom: {}, left: {}), background: rely-behind-layer(){parts})",
                 points(geometry.width),
                 points(geometry.height),
                 points(geometry.top),
@@ -184,6 +184,7 @@ pub(crate) fn document_source(
 
     let mut source = String::from(TAB_FUNCTION);
     source.push_str(floats::FLOW_FUNCTION);
+    source.push_str(floats::BEHIND_FUNCTION);
     let _ = writeln!(
         source,
         "#set text(font: {}, size: {}, lang: \"it\", hyphenate: false, top-edge: \"ascender\", bottom-edge: \"descender\")",

@@ -63,6 +63,19 @@ fn emu(value: i64) -> f64 {
 /// `rights` leave it, a line with no room for a word left empty, a tab moved to the next stop
 /// from the margin, then the rest of the words at the full width, the block at least as tall as
 /// its tallest object. Each object is `(content, on-right, dx, dy)`.
+/// The objects set behind the text, gathered with the page they stand on and their place on it,
+/// and the layer the page background draws them in: under all the text of their page, whichever
+/// paragraph anchors them, as Word draws a picture behind the text.
+pub(super) const BEHIND_FUNCTION: &str = concat!(
+    "#let rely-behind = state(\"rely-behind\", ())\n",
+    "#let rely-behind-layer() = context {\n",
+    "  let page = here().page()\n",
+    "  for item in rely-behind.final() {\n",
+    "    if item.at(0) == page { place(top + left, dx: item.at(1), dy: item.at(2), item.at(3)) }\n",
+    "  }\n",
+    "}\n",
+);
+
 pub(super) const FLOW_FUNCTION: &str = r"#let rely-flow(objects, tall, lefts, rights, row, leading, justify, indent, origin, step, stops, tabbed, words, style) = layout(size => {
   let full = size.width
   let set-line(tokens, start) = {
@@ -401,7 +414,7 @@ impl Writer<'_> {
             let wide = emu(float.anchor.width_emu) > self.text_width * 0.6;
             match float.anchor.wrap {
                 Wrap::Behind => {
-                    let _ = writeln!(behind, "{}", self.overlay(&float.expression, &float.anchor));
+                    let _ = writeln!(behind, "{}", self.behind(&float.expression, &float.anchor));
                 }
                 Wrap::InFront => {
                     let _ = writeln!(front, "{}", self.overlay(&float.expression, &float.anchor));
@@ -429,9 +442,29 @@ impl Writer<'_> {
         placed
     }
 
+    /// An object behind the text, handed to the page's background layer with its page and its
+    /// place on the page.
+    fn behind(&self, object: &str, anchor: &Anchor) -> String {
+        let (x, dy) = self.page_point(anchor);
+        format!(
+            "rely-behind.update(items => items + ((origin.page, {}, origin.y + {dy}, {object}),))",
+            points(x)
+        )
+    }
+
     /// An object placed at its anchor's point of the page, the page found from where the
     /// paragraph stands.
     fn overlay(&self, object: &str, anchor: &Anchor) -> String {
+        let (x, dy) = self.page_point(anchor);
+        format!(
+            "place(top + left, dx: {} - origin.x, dy: {dy}, {object})",
+            points(x)
+        )
+    }
+
+    /// Where an anchor puts an object: across from the page's left edge, and down from the
+    /// paragraph's top (an expression of `origin`, where the paragraph stands).
+    fn page_point(&self, anchor: &Anchor) -> (f64, String) {
         let page = self.page;
         let width = emu(anchor.width_emu);
         let height = emu(anchor.height_emu);
@@ -488,10 +521,7 @@ impl Writer<'_> {
                 points(emu(vertical.offset_emu))
             }
         };
-        format!(
-            "place(top + left, dx: {} - origin.x, dy: {dy}, {object})",
-            points(x)
-        )
+        (x, dy)
     }
 
     /// A paragraph and an object the text goes around, side by side, the object on the side

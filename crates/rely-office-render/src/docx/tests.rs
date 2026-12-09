@@ -69,7 +69,7 @@ fn sets_the_page_and_the_body_font_of_the_document() {
     document.layout.font_size_half_points = Some(24);
     let (source, files) = document_source(&document, true, &LINES);
     assert!(source.contains(
-        "#set page(width: 595.3pt, height: 841.9pt, margin: (top: 70.85pt, right: 70.85pt, bottom: 70.85pt, left: 70.85pt))"
+        "#set page(width: 595.3pt, height: 841.9pt, margin: (top: 70.85pt, right: 70.85pt, bottom: 70.85pt, left: 70.85pt), background: rely-behind-layer())"
     ));
     assert!(
         source.contains(
