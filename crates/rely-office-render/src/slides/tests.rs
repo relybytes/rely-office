@@ -219,7 +219,7 @@ fn places_pictures_only_when_their_images_can_be_drawn() {
             bytes: vec![4],
         },
     ];
-    let mut line = shape(ShapeGeometry::Rectangle, ShapeContent::Picture { media: 0 });
+    let mut line = shape(ShapeGeometry::Rectangle, ShapeContent::picture(0));
     line.line = Some(ShapeLine {
         colour: "000000".to_owned(),
         width_emu: 12_700,
@@ -228,9 +228,9 @@ fn places_pictures_only_when_their_images_can_be_drawn() {
         background: None,
         shapes: vec![
             line,
-            shape(ShapeGeometry::Rectangle, ShapeContent::Picture { media: 0 }),
-            shape(ShapeGeometry::Rectangle, ShapeContent::Picture { media: 1 }),
-            shape(ShapeGeometry::Rectangle, ShapeContent::Picture { media: 7 }),
+            shape(ShapeGeometry::Rectangle, ShapeContent::picture(0)),
+            shape(ShapeGeometry::Rectangle, ShapeContent::picture(1)),
+            shape(ShapeGeometry::Rectangle, ShapeContent::picture(7)),
         ],
         ..Slide::default()
     };

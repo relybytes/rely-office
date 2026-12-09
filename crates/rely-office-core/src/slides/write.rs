@@ -371,7 +371,7 @@ impl SlideWriter<'_> {
 
     fn shape(&mut self, shape: &SlideShape, id: u32, xml: &mut String) {
         match &shape.content {
-            ShapeContent::Picture { media } => self.picture(shape, *media, id, xml),
+            ShapeContent::Picture { media, .. } => self.picture(shape, *media, id, xml),
             ShapeContent::Table(table) => table_frame(shape, table, id, xml),
             ShapeContent::Text(_) | ShapeContent::None => {
                 let fill = self.fill(shape.fill.as_ref());
@@ -475,10 +475,38 @@ impl SlideWriter<'_> {
             self.shape(&empty, id, xml);
             return;
         };
+        let (crop, flips, alt) = match &shape.content {
+            ShapeContent::Picture {
+                crop,
+                flip_horizontal,
+                flip_vertical,
+                alt,
+                ..
+            } => (*crop, (*flip_horizontal, *flip_vertical), alt.as_deref()),
+            _ => (None, (false, false), None),
+        };
+        let crop = crop
+            .map(|[left, top, right, bottom]| {
+                format!(r#"<a:srcRect l="{left}" t="{top}" r="{right}" b="{bottom}"/>"#)
+            })
+            .unwrap_or_default();
+        let description = alt
+            .map(|alt| format!(r#" descr="{}""#, escape(alt)))
+            .unwrap_or_default();
+        let mut placed = transform(shape);
+        let mut flip = String::new();
+        if flips.0 {
+            flip.push_str(r#" flipH="1""#);
+        }
+        if flips.1 {
+            flip.push_str(r#" flipV="1""#);
+        }
+        if !flip.is_empty() {
+            placed = placed.replacen("<a:xfrm", &format!("<a:xfrm{flip}"), 1);
+        }
         let _ = write!(
             xml,
-            r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="Immagine {id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="{relationship}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{}</p:spPr></p:pic>"#,
-            transform(shape),
+            r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="Immagine {id}"{description}/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="{relationship}"/>{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{placed}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{}</p:spPr></p:pic>"#,
             line(shape.line.as_ref(), false)
         );
     }

@@ -134,7 +134,9 @@ impl Writer<'_> {
                     "box(width: {width}, height: {height}, place(line(start: {start}, end: {end}, stroke: {stroke})))"
                 )
             }
-            (_, ShapeContent::Picture { media }) => self.picture(*media, &width, &height, &stroke),
+            (_, picture @ ShapeContent::Picture { .. }) => {
+                self.cropped_picture(picture, &width, &height, &stroke)
+            }
             (_, ShapeContent::Table(table)) => self.table(table, &width),
             (ShapeGeometry::Path(paths), content) => {
                 let (inset, body) = match content {
@@ -238,13 +240,61 @@ impl Writer<'_> {
         )
     }
 
-    fn picture(&mut self, media: usize, width: &str, height: &str, stroke: &str) -> String {
+    /// A picture's content drawn in its frame, cropped and mirrored as the content says.
+    fn cropped_picture(
+        &mut self,
+        content: &ShapeContent,
+        width: &str,
+        height: &str,
+        stroke: &str,
+    ) -> String {
+        let ShapeContent::Picture {
+            media,
+            crop,
+            flip_horizontal,
+            flip_vertical,
+            ..
+        } = content
+        else {
+            return String::new();
+        };
+        let picture = self.picture(*media, width, height, stroke, *crop);
+        mirrored(picture, (*flip_horizontal, *flip_vertical))
+    }
+
+    /// A picture stretched to its frame; a cropped one stretched so the part it keeps fills the
+    /// frame, the rest clipped.
+    fn picture(
+        &mut self,
+        media: usize,
+        width: &str,
+        height: &str,
+        stroke: &str,
+        crop: Option<[i32; 4]>,
+    ) -> String {
         match self.image_file(media) {
             Some(path) => {
-                format!(
-                    "block(width: {width}, height: {height}, stroke: {stroke}, image({}, width: 100%, height: 100%, fit: \"stretch\"))",
-                    string_literal(&path)
-                )
+                let image = match crop {
+                    Some(crop) => {
+                        let [left, top, right, bottom] = crop.map(|side| f64::from(side) / 1_000.0);
+                        let kept_width = (100.0 - left - right).max(1.0);
+                        let kept_height = (100.0 - top - bottom).max(1.0);
+                        format!(
+                            "place(top + left, dx: {:.3}%, dy: {:.3}%, image({}, width: {:.3}%, height: {:.3}%, fit: \"stretch\"))",
+                            -left / kept_width * 100.0,
+                            -top / kept_height * 100.0,
+                            string_literal(&path),
+                            100.0 / kept_width * 100.0,
+                            100.0 / kept_height * 100.0
+                        )
+                    }
+                    None => format!(
+                        "image({}, width: 100%, height: 100%, fit: \"stretch\")",
+                        string_literal(&path)
+                    ),
+                };
+                let clip = if crop.is_some() { "clip: true, " } else { "" };
+                format!("block(width: {width}, height: {height}, stroke: {stroke}, {clip}{image})")
             }
             _ => format!("block(width: {width}, height: {height}, stroke: 0.5pt + luma(180))"),
         }
@@ -539,3 +589,13 @@ fn image_extension(content_type: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests;
+
+/// A picture mirrored as its frame says, in the place it took.
+fn mirrored(picture: String, (horizontal, vertical): (bool, bool)) -> String {
+    if !horizontal && !vertical {
+        return picture;
+    }
+    let x = if horizontal { -100 } else { 100 };
+    let y = if vertical { -100 } else { 100 };
+    format!("scale(x: {x}%, y: {y}%, {picture})")
+}

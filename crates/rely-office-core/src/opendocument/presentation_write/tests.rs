@@ -197,7 +197,7 @@ fn deck() -> Presentation {
     );
     let mut picture = shape(
         ShapeGeometry::Rectangle,
-        ShapeContent::Picture { media: 0 },
+        ShapeContent::picture(0),
         frame(0, 2_000_000),
     );
     picture.fill = None;
@@ -408,7 +408,7 @@ fn writes_an_odp_that_reads_back_as_it_was() {
     assert_eq!(table.rows[1].height_emu, 317_500);
     assert!(matches!(
         second.shapes[1].content,
-        ShapeContent::Picture { media: 0 }
+        ShapeContent::Picture { media: 0, .. }
     ));
     assert_eq!(read.media[0].bytes, PNG);
 
@@ -463,4 +463,31 @@ fn writes_whole_rotations_that_read_back_whole() {
         .map(|shape| shape.rotation)
         .collect();
     assert_eq!(read, rotations);
+}
+
+#[test]
+fn keeps_the_crop_mirroring_and_description_of_a_picture_and_the_fill_of_a_covered_cell() {
+    let mut original = deck();
+    // A 400 by 300 picture: 24% of its width and 32% of its height are an inch each.
+    let mut picture = PNG.to_vec();
+    picture[16..20].copy_from_slice(&400_u32.to_be_bytes());
+    picture[20..24].copy_from_slice(&300_u32.to_be_bytes());
+    original.media[0].bytes = picture;
+    original.slides[1].shapes[1].content = ShapeContent::Picture {
+        media: 0,
+        crop: Some([24_000, 32_000, 0, 0]),
+        flip_horizontal: true,
+        flip_vertical: false,
+        alt: Some("Il logo".to_owned()),
+    };
+    let read = read_presentation(&write_odp(&original).unwrap(), &Limits::default()).unwrap();
+    assert_eq!(
+        read.slides[1].shapes[1].content,
+        original.slides[1].shapes[1].content
+    );
+    let ShapeContent::Table(table) = &read.slides[1].shapes[0].content else {
+        panic!("a table")
+    };
+    assert!(table.rows[0].cells[1].covered);
+    assert_eq!(table.rows[0].cells[1].fill.as_deref(), Some("FFFF00"));
 }

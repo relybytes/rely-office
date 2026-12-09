@@ -353,15 +353,15 @@ fn places_shapes_lines_groups_rotations_tables_pictures_and_charts() {
     );
     assert!(table.rows[0].cells[1].covered);
     assert_eq!(table.rows[1].cells[0].fill.as_deref(), Some("D9E2F3"));
-    assert_eq!(shapes[8].content, ShapeContent::Picture { media: 0 });
+    assert_eq!(shapes[8].content, ShapeContent::picture(0));
     assert_eq!(
         shapes[9].content,
-        ShapeContent::Picture { media: 0 },
+        ShapeContent::picture(0),
         "the image is loaded once"
     );
     assert_eq!(
         shapes[10].content,
-        ShapeContent::Picture { media: 1 },
+        ShapeContent::picture(1),
         "the chart, not its replacement"
     );
     assert_eq!(presentation.media[1].content_type, "image/svg+xml");
@@ -385,7 +385,7 @@ fn draws_chart_objects_and_leaves_out_what_is_no_image() {
         "the first master's bar, then the chart: {:#?}",
         slide.shapes
     );
-    assert_eq!(slide.shapes[1].content, ShapeContent::Picture { media: 0 });
+    assert_eq!(slide.shapes[1].content, ShapeContent::picture(0));
     assert_eq!(presentation.media[0].content_type, "image/svg+xml");
     assert_eq!(
         slide.background.as_ref().and_then(Paint::colour),

@@ -183,17 +183,17 @@ fn presentation() -> Presentation {
                 shapes: vec![
                     shape(
                         ShapeGeometry::Rectangle,
-                        ShapeContent::Picture { media: 0 },
+                        ShapeContent::picture(0),
                         frame(0, 0),
                     ),
                     shape(
                         ShapeGeometry::Rectangle,
-                        ShapeContent::Picture { media: 0 },
+                        ShapeContent::picture(0),
                         frame(0, 700_000),
                     ),
                     shape(
                         ShapeGeometry::Rectangle,
-                        ShapeContent::Picture { media: 1 },
+                        ShapeContent::picture(1),
                         frame(0, 1_400_000),
                     ),
                     shape(
@@ -571,4 +571,27 @@ fn writes_notes_ids_and_the_show_and_reads_them_back() {
     assert_eq!(first.animations, presentation.slides[0].animations);
     assert!(!first.hidden && read.slides[1].hidden);
     assert!(read.slides[1].notes.is_none());
+}
+
+#[test]
+fn keeps_the_crop_mirroring_and_description_of_a_picture() {
+    let mut original = presentation();
+    let picture = ShapeContent::Picture {
+        media: 0,
+        crop: Some([25_000, 0, 10_000, 0]),
+        flip_horizontal: true,
+        flip_vertical: false,
+        alt: Some("30_1920x1080.jpeg".to_owned()),
+    };
+    original.slides[1].shapes[0].content = picture.clone();
+    let bytes = write_pptx(&original).unwrap();
+    let slide = member(&bytes, "ppt/slides/slide2.xml");
+    assert!(
+        slide.contains(r#"<a:srcRect l="25000" t="0" r="10000" b="0"/>"#),
+        "{slide}"
+    );
+    assert!(slide.contains(r#"flipH="1""#));
+    assert!(slide.contains(r#"descr="30_1920x1080.jpeg""#));
+    let read = read_presentation(&bytes, &Limits::default()).unwrap();
+    assert_eq!(read.slides[1].shapes[0].content, picture);
 }
