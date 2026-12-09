@@ -437,3 +437,30 @@ fn writes_lengths_and_labels_as_opendocument_spells_them() {
     assert!(placement(&frame(0, 0), 0.0).contains(r#"svg:x="0pt""#));
     assert!(placement(&frame(0, 0), 45.0).contains("draw:transform"));
 }
+
+#[test]
+fn writes_whole_rotations_that_read_back_whole() {
+    let mut presentation = deck();
+    presentation.slides.truncate(1);
+    let rotations = [30.0, 45.0, 90.0, 180.0, 270.0, 359.0, 12.5];
+    presentation.slides[0].shapes = rotations
+        .iter()
+        .map(|&rotation| SlideShape {
+            rotation,
+            ..shape(
+                ShapeGeometry::Rectangle,
+                ShapeContent::None,
+                frame(1_000_000, 1_000_000),
+            )
+        })
+        .collect();
+    let written = write_odp(&presentation).unwrap();
+    let read = read_presentation(&written, &Limits::default()).unwrap();
+    let read: Vec<f64> = read.slides[0]
+        .shapes
+        .iter()
+        .filter(|shape| !shape.inherited)
+        .map(|shape| shape.rotation)
+        .collect();
+    assert_eq!(read, rotations);
+}

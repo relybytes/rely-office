@@ -1265,6 +1265,9 @@ fn shape_geometry(properties: Option<&Element>, frame: Frame, flipped: bool) -> 
         match preset.attribute(Namespace::None, "prst") {
             None | Some("rect") => return ShapeGeometry::Rectangle,
             Some("ellipse") => return ShapeGeometry::Ellipse,
+            Some("roundRect") if default_corners(preset.child(A, "avLst")) => {
+                return ShapeGeometry::RoundedRectangle;
+            }
             Some("line" | "straightConnector1") => return ShapeGeometry::Line { flipped },
             Some(name) => {
                 preset_geometry(name, preset.child(A, "avLst"), frame.width, frame.height)
@@ -1278,6 +1281,21 @@ fn shape_geometry(properties: Option<&Element>, frame: Frame, flipped: bool) -> 
         }
         None => ShapeGeometry::Other,
     }
+}
+
+/// Whether a `roundRect` keeps the default corners, those a `RoundedRectangle` draws and
+/// is written back with; other corners are kept as the preset's path.
+fn default_corners(adjust_list: Option<&Element>) -> bool {
+    adjust_list
+        .into_iter()
+        .flat_map(Element::elements)
+        .filter(|guide| guide.is(A, "gd"))
+        .filter(|guide| guide.attribute(Namespace::None, "name") == Some("adj"))
+        .all(|guide| {
+            guide
+                .attribute(Namespace::None, "fmla")
+                .is_some_and(|formula| formula.split_whitespace().eq(["val", "16667"]))
+        })
 }
 
 fn emu(value: Option<&str>) -> Option<i64> {
