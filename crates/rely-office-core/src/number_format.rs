@@ -1291,7 +1291,7 @@ impl Moment {
 }
 
 /// Days since 1 January 1970 of a civil date, Howard Hinnant's algorithm.
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);
     let year_of_era = year - era * 400;

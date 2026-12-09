@@ -11,6 +11,7 @@ use crate::number_format::{
 };
 use crate::opendocument::{read_ods_date_system, read_ods_layouts};
 use crate::sheet_layout::{SheetLayout, read_xlsx_layouts};
+use crate::spreadsheet_xml::{SpreadsheetXmlValue, read_spreadsheet_xml};
 use crate::{DocumentFormat, Limits, OfficeError, detect_format};
 
 /// One sheet as a table of displayed values, cut to the limits.
@@ -40,8 +41,9 @@ pub struct Workbook {
     pub dates: DateSystem,
 }
 
-/// Read a spreadsheet (xlsx, xls, ods, csv, tsv) as tables of the values a reader sees, the
-/// numbers of an xlsx shown with their cells' number formats in English notation.
+/// Read a spreadsheet (xlsx, xls, Excel 2003 XML, ods, csv, tsv) as tables of the values a
+/// reader sees, the numbers of an xlsx shown with their cells' number formats in English
+/// notation.
 ///
 /// # Errors
 ///
@@ -85,6 +87,7 @@ pub fn read_workbook_in(
             read_binary_workbook(bytes, limits, &mut layouts, locale)?
         }
         DocumentFormat::Xls => read_binary_workbook(bytes, limits, &mut HashMap::new(), locale)?,
+        DocumentFormat::SpreadsheetXml => read_xml_workbook(bytes, limits, locale)?,
         DocumentFormat::Csv => (
             vec![read_delimited(bytes, b',', limits)],
             DateSystem::Excel1900,
@@ -173,6 +176,104 @@ fn read_binary_workbook(
     }
 
     Ok((sheets, dates))
+}
+
+/// The sheets of an Excel 2003 XML workbook and the date system it counts in, each value shown
+/// with its cell's number format; a formula shows only where the file cached no value.
+fn read_xml_workbook(
+    bytes: &[u8],
+    limits: &Limits,
+    locale: NumberLocale,
+) -> Result<(Vec<Sheet>, DateSystem), OfficeError> {
+    let workbook = read_spreadsheet_xml(bytes, limits)?;
+    let dates = workbook.dates;
+    let sheets = workbook
+        .sheets
+        .into_iter()
+        .map(|sheet| {
+            let to_usize = |value: u32| usize::try_from(value).unwrap_or(usize::MAX);
+            let total_rows = sheet
+                .cells
+                .iter()
+                .map(|cell| to_usize(cell.row).saturating_add(1))
+                .max()
+                .unwrap_or(0);
+            let total_columns = sheet
+                .cells
+                .iter()
+                .map(|cell| to_usize(cell.column).saturating_add(1))
+                .max()
+                .unwrap_or(0);
+            let shown_columns = total_columns.min(limits.max_columns);
+            let mut rows =
+                vec![vec![String::new(); shown_columns]; total_rows.min(limits.max_rows)];
+            let mut value_colours = HashMap::new();
+            for cell in &sheet.cells {
+                let (row, column) = (to_usize(cell.row), to_usize(cell.column));
+                let Some(target) = rows.get_mut(row).and_then(|row| row.get_mut(column)) else {
+                    continue;
+                };
+                let code = sheet
+                    .layout
+                    .style_of(cell.row, cell.column)
+                    .and_then(|style| style.number_format.as_deref());
+                let (text, colour) = display_xml_value(&cell.value, code, locale, dates);
+                *target = match &cell.formula {
+                    Some(formula) if text.is_empty() => format!("={formula}"),
+                    _ => text,
+                };
+                if let Some(colour) = colour {
+                    value_colours.insert((row, column), colour);
+                }
+            }
+            Sheet {
+                name: sheet.name,
+                rows,
+                total_rows,
+                total_columns,
+                layout: sheet.layout,
+                value_colours,
+            }
+        })
+        .collect();
+    Ok((sheets, dates))
+}
+
+/// The text of a value of an Excel 2003 XML cell with its number format; a date with none
+/// shows as a date, with its time when it has one.
+fn display_xml_value(
+    value: &SpreadsheetXmlValue,
+    code: Option<&str>,
+    locale: NumberLocale,
+    dates: DateSystem,
+) -> (String, Option<&'static str>) {
+    let (number, code) = match value {
+        SpreadsheetXmlValue::Empty => return (String::new(), None),
+        SpreadsheetXmlValue::Text(text) => {
+            return (
+                code.map_or_else(|| text.clone(), |code| format_text(text, code)),
+                None,
+            );
+        }
+        SpreadsheetXmlValue::Bool(value) => {
+            return ((if *value { "TRUE" } else { "FALSE" }).to_owned(), None);
+        }
+        SpreadsheetXmlValue::Error(code) => return (code.clone(), None),
+        SpreadsheetXmlValue::Number(number) => match code {
+            Some(code) => (*number, code),
+            None => return (general_number(*number, locale), None),
+        },
+        SpreadsheetXmlValue::Date(serial) => (
+            *serial,
+            code.unwrap_or(if serial.fract() == 0.0 {
+                "m/d/yyyy"
+            } else {
+                "m/d/yyyy h:mm"
+            }),
+        ),
+    };
+    let formatted = format_number_dated(number, code, locale, dates);
+    (formatted.text, formatted.colour)
 }
 
 /// The date system of a workbook calamine opened: its `date1904` flag for an xlsx or an xls

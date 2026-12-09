@@ -59,6 +59,7 @@ pub fn extract_text(
         DocumentFormat::Ppt => extract_ppt_text(bytes, limits, &mut buffer)?,
         DocumentFormat::Xlsx
         | DocumentFormat::Xls
+        | DocumentFormat::SpreadsheetXml
         | DocumentFormat::Ods
         | DocumentFormat::Csv
         | DocumentFormat::Tsv => {

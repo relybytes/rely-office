@@ -42,6 +42,7 @@ mod sheet_names;
 mod sheet_rules;
 mod sheet_styles;
 mod slides;
+mod spreadsheet_xml;
 mod text;
 mod theme;
 mod word;
@@ -113,5 +114,9 @@ pub use slides::{
     GradientStop, Paint, Presentation, ShapeContent, ShapeGeometry, ShapeLine, Slide,
     SlideParagraph, SlideRun, SlideShape, SlideTable, SlideTableCell, SlideTableRow,
     TRANSITION_EFFECTS, TextAnchor, TextBody, Transition, read_presentation, write_pptx,
+};
+pub use spreadsheet_xml::{
+    MAX_XML_CELLS, MAX_XML_SHEETS, SpreadsheetXml, SpreadsheetXmlCell, SpreadsheetXmlSheet,
+    SpreadsheetXmlValue, excel_formula_from_r1c1, read_spreadsheet_xml,
 };
 pub use text::{ExtractedText, extract_text};

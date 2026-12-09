@@ -96,7 +96,7 @@ fn run(command: &str, path: &Path) -> Result<String, String> {
         "rewrite"
             if matches!(
                 detect_format(&bytes, file_name).as_str(),
-                "xlsx" | "xls" | "ods" | "csv" | "tsv"
+                "xlsx" | "xls" | "xmlss" | "ods" | "csv" | "tsv"
             ) =>
         {
             rewrite_workbook(path, &bytes, file_name, &limits, false)

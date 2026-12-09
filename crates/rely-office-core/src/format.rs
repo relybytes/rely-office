@@ -22,6 +22,9 @@ pub enum DocumentFormat {
     Doc,
     /// Excel 97-2003 (`.xls`), a compound file holding a `Workbook` or `Book` stream.
     Xls,
+    /// Excel 2003 XML (`SpreadsheetML`, `.xml`, at times named `.xls`): one XML file in the
+    /// `urn:schemas-microsoft-com:office:spreadsheet` namespace. Read only.
+    SpreadsheetXml,
     /// `PowerPoint` 97-2003 (`.ppt`).
     Ppt,
     /// Comma separated values.
@@ -52,6 +55,7 @@ impl DocumentFormat {
             Self::Odp => "odp",
             Self::Doc => "doc",
             Self::Xls => "xls",
+            Self::SpreadsheetXml => "xmlss",
             Self::Ppt => "ppt",
             Self::Csv => "csv",
             Self::Tsv => "tsv",
@@ -68,7 +72,7 @@ const COMPOUND_FILE_SIGNATURE: &[u8] = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1
 
 /// Tell what a document is from its bytes; the file name only names the text formats, which
 /// carry no signature (CSV, TSV, Markdown, and HTML without its doctype), and never overrides
-/// what the bytes say.
+/// what the bytes say. An Excel 2003 XML workbook is told by its namespace, whatever its name.
 #[must_use]
 pub fn detect_format(bytes: &[u8], file_name: Option<&str>) -> DocumentFormat {
     if bytes.starts_with(ZIP_SIGNATURE) {
@@ -76,6 +80,9 @@ pub fn detect_format(bytes: &[u8], file_name: Option<&str>) -> DocumentFormat {
     }
     if bytes.starts_with(COMPOUND_FILE_SIGNATURE) {
         return detect_compound_file_format(bytes);
+    }
+    if crate::spreadsheet_xml::looks_like_spreadsheet_xml(bytes) {
+        return DocumentFormat::SpreadsheetXml;
     }
 
     let extension = file_name

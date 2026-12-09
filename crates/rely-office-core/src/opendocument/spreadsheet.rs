@@ -947,7 +947,7 @@ fn cell_at(layout: &SheetLayout, (x, y): (i64, i64)) -> (u32, u32, (i64, i64)) {
 }
 
 /// A column width in points as Excel's 256ths of a character, the inverse of how it prints one.
-fn width_of_points(width: f64) -> u32 {
+pub(crate) fn width_of_points(width: f64) -> u32 {
     if width <= 0.0 {
         return 0;
     }
