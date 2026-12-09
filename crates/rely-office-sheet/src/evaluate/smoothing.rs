@@ -493,7 +493,9 @@ impl Evaluator<'_> {
         let number_or = |index: usize, default: f64| match argument(index) {
             None => Ok(default),
             Some(omitted) if omitted.is_omitted() => Ok(default),
-            Some(expression) => self.scalar(sheet, expression).as_number(),
+            Some(expression) => self
+                .scalar(sheet, expression)
+                .as_number_in(self.workbook.dates),
         };
         let optional = |index: usize, default: f64| number_or(index, default).map(f64::trunc);
         let season_of = |series: &Series, index: usize| -> Result<usize, ErrorKind> {

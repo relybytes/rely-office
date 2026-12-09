@@ -1921,6 +1921,7 @@ name = "rely-office-sheet"
 version = "0.19.2"
 dependencies = [
  "calamine",
+ "cfb 0.15.0",
  "quick-xml 0.42.0",
  "regex",
  "rely-office-core",

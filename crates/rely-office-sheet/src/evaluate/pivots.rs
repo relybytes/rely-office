@@ -235,7 +235,7 @@ impl Evaluator<'_> {
             .into_iter()
             .filter(|value| !matches!(value, Value::Empty))
             .map(|value| {
-                let number = value.as_number()?;
+                let number = value.as_number_in(self.workbook.dates)?;
                 if !number.is_finite() || number.abs() > 1e9 {
                     return Err(ErrorKind::Value);
                 }

@@ -90,7 +90,11 @@ impl Evaluator<'_> {
         match argument {
             None => Ok(false),
             Some(omitted) if omitted.is_omitted() => Ok(false),
-            Some(expression) => match self.scalar(sheet, expression).as_number()?.trunc() {
+            Some(expression) => match self
+                .scalar(sheet, expression)
+                .as_number_in(self.workbook.dates)?
+                .trunc()
+            {
                 0.0 => Ok(false),
                 1.0 => Ok(true),
                 _ => Err(ErrorKind::Value),
@@ -110,7 +114,10 @@ impl Evaluator<'_> {
         let mode = match arguments.get(2) {
             None => 0.0,
             Some(omitted) if omitted.is_omitted() => 0.0,
-            Some(expression) => self.scalar(sheet, expression).as_number()?.trunc(),
+            Some(expression) => self
+                .scalar(sheet, expression)
+                .as_number_in(self.workbook.dates)?
+                .trunc(),
         };
         let regex = pattern(&expression, self.case_insensitive(sheet, arguments.get(3))?)?;
         let found = |text: &str| Value::Text(text.to_owned());
@@ -156,7 +163,11 @@ impl Evaluator<'_> {
             match argument(index) {
                 None => Ok(false),
                 Some(omitted) if omitted.is_omitted() => Ok(false),
-                Some(expression) => match self.scalar(sheet, expression).as_number()?.trunc() {
+                Some(expression) => match self
+                    .scalar(sheet, expression)
+                    .as_number_in(self.workbook.dates)?
+                    .trunc()
+                {
                     0.0 => Ok(false),
                     1.0 => Ok(true),
                     _ => Err(ErrorKind::Value),
@@ -185,7 +196,10 @@ impl Evaluator<'_> {
                 let occurrence = match argument(3) {
                     None => 0.0,
                     Some(omitted) if omitted.is_omitted() => 0.0,
-                    Some(expression) => self.scalar(sheet, expression).as_number()?.trunc(),
+                    Some(expression) => self
+                        .scalar(sheet, expression)
+                        .as_number_in(self.workbook.dates)?
+                        .trunc(),
                 };
                 let regex = pattern(&expression, self.case_insensitive(sheet, argument(4))?)?;
                 if occurrence == 0.0 {

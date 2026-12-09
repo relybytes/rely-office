@@ -3,25 +3,38 @@
 
 //! A value shown with its cell's number format.
 
-use rely_office_core::{format_number, format_text};
+use rely_office_core::{DateSystem, format_number, format_number_dated, format_text};
 
-use crate::dates::date_from_serial;
+use crate::dates::stored_date_in;
 use crate::model::NumberFormat;
 use crate::value::{Locale, Value};
 
 /// A value shown with a number format, or with an Excel format code when the cell's style
-/// gives one.
+/// gives one, a date counted in the 1900 system.
+#[cfg(test)]
 pub(crate) fn display(
     value: &Value,
     format: NumberFormat,
     code: Option<&str>,
     locale: Locale,
 ) -> String {
+    display_in(value, format, code, locale, DateSystem::Excel1900)
+}
+
+/// A value shown with a number format, or with an Excel format code when the cell's style
+/// gives one; a date counts from the first day of `dates`.
+pub(crate) fn display_in(
+    value: &Value,
+    format: NumberFormat,
+    code: Option<&str>,
+    locale: Locale,
+    dates: DateSystem,
+) -> String {
     if let Some(code) = code {
         match value {
             Value::Number(number) => {
                 let number = if *number == 0.0 { 0.0 } else { *number };
-                return format_number(number, code, locale.into()).text;
+                return format_number_dated(number, code, locale.into(), dates).text;
             }
             Value::Text(text) => return format_text(text, code),
             _ => {}
@@ -52,7 +65,7 @@ pub(crate) fn display(
             } else {
                 number
             };
-            let Some((year, month, day)) = date_from_serial(shown) else {
+            let Some((year, month, day)) = stored_date_in(dates, shown) else {
                 return locale.format_number(number);
             };
             let date = match locale {

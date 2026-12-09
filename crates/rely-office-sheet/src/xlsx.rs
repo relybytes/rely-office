@@ -10,21 +10,21 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
-use calamine::{Data, Reader, open_workbook_auto_from_rs};
+use calamine::{Data, Reader, Sheets, open_workbook_auto_from_rs};
 use rely_office_core::{
     Border, BorderStyle, CarriedPart, CarriedPivot, CellBorders, CellFont, CellRange, CellStyle,
-    DocumentFormat, HorizontalAlignment, Limits, OfficeError, SheetLayout, VerticalAlignment,
-    WorkbookName, delimited_separator, detect_format, excel_formula_from_odf, holds_macros,
-    insert_macro_project, read_macro_project, read_ods_sheet_layouts, read_workbook,
-    read_workbook_names, read_xlsx_code_names, read_xlsx_drawing_parts, read_xlsx_layouts,
-    read_xlsx_pivot_parts, read_xlsx_theme_part,
+    DateSystem, DocumentFormat, HorizontalAlignment, Limits, OfficeError, SheetLayout,
+    VerticalAlignment, WorkbookName, delimited_separator, detect_format, excel_formula_from_odf,
+    holds_macros, insert_macro_project, read_macro_project, read_ods_date_system,
+    read_ods_sheet_layouts, read_workbook, read_workbook_names, read_xlsx_code_names,
+    read_xlsx_drawing_parts, read_xlsx_layouts, read_xlsx_pivot_parts, read_xlsx_theme_part,
 };
 use zip::write::SimpleFileOptions;
 
 use crate::address::{CellRef, MAX_COLUMNS, MAX_ROWS, column_name};
 use crate::arrange::AutoFilter;
 use crate::charts::drawing_of_pictures;
-use crate::dates::serial_from_date;
+use crate::dates::stored_serial_in;
 use crate::formula::{
     Expr, PREFIXED_FUNCTIONS, WORKSHEET_PREFIXED_FUNCTIONS, calls_external, number_text,
     parse_formula, print_formula,
@@ -62,9 +62,11 @@ pub fn read_spreadsheet(
     }
     let format = detect_format(bytes, file_name);
     let mut styles = StyleTable::default();
+    let mut dates = DateSystem::Excel1900;
     let sheets = match format {
         DocumentFormat::Xlsx | DocumentFormat::Xls | DocumentFormat::Ods => {
-            let mut sheets = read_binary(bytes, format == DocumentFormat::Ods)?;
+            let (mut sheets, system) = read_binary(bytes, format == DocumentFormat::Ods, limits)?;
+            dates = system;
             if format == DocumentFormat::Ods {
                 let mut layouts = read_ods_sheet_layouts(bytes, limits);
                 let mut counter = 0;
@@ -124,6 +126,8 @@ pub fn read_spreadsheet(
     }
     let count = sheets.len();
     let mut workbook = Workbook::from_parts(sheets, styles.styles);
+    // The serials stay as the file holds them and count from the file's own first day.
+    workbook.set_date_system(dates);
     workbook.delimiter = delimited_separator(bytes, format);
     if matches!(format, DocumentFormat::Xlsx | DocumentFormat::Ods) {
         workbook.names = defined_names(read_workbook_names(bytes, limits), count);
@@ -326,11 +330,21 @@ fn too_large(what: &str, limit: usize) -> OfficeError {
     }
 }
 
-/// The sheets of an xlsx, xls or ods; an ods's formulas, in `OpenDocument`'s notation, are read
-/// in Excel's.
-fn read_binary(bytes: &[u8], odf_formulas: bool) -> Result<Vec<Sheet>, OfficeError> {
+/// The sheets of an xlsx, xls or ods and the date system they count in; an ods's formulas, in
+/// `OpenDocument`'s notation, are read in Excel's.
+fn read_binary(
+    bytes: &[u8],
+    odf_formulas: bool,
+    limits: &Limits,
+) -> Result<(Vec<Sheet>, DateSystem), OfficeError> {
     let unreadable = |error: calamine::Error| OfficeError::UnreadableWorkbook(error.to_string());
     let mut workbook = open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(unreadable)?;
+    let dates = match &workbook {
+        Sheets::Xlsx(xlsx) => DateSystem::from_1904_flag(xlsx.has_1904_epoch()),
+        Sheets::Xls(xls) => DateSystem::from_1904_flag(xls.has_1904_epoch()),
+        Sheets::Ods(_) => read_ods_date_system(bytes, limits),
+        Sheets::Xlsb(_) => DateSystem::Excel1900,
+    };
     let names = workbook.sheet_names();
     let hidden: Vec<String> = workbook
         .sheets_metadata()
@@ -351,7 +365,7 @@ fn read_binary(bytes: &[u8], odf_formulas: bool) -> Result<Vec<Sheet>, OfficeErr
         let (row_offset, column_offset) = values.start().unwrap_or((0, 0));
         for (row, column, data) in values.used_cells() {
             let position = position(row_offset, column_offset, row, column)?;
-            if let Some(cell) = cell_from_data(data) {
+            if let Some(cell) = cell_from_data(data, dates) {
                 cells.insert(position, cell);
             }
         }
@@ -404,7 +418,7 @@ fn read_binary(bytes: &[u8], odf_formulas: bool) -> Result<Vec<Sheet>, OfficeErr
             ..Sheet::default()
         });
     }
-    Ok(sheets)
+    Ok((sheets, dates))
 }
 
 /// The value a file stored in a cell, as it was read before its formula replaced it.
@@ -442,7 +456,9 @@ fn position(
     }
 }
 
-fn cell_from_data(data: &Data) -> Option<Cell> {
+/// The cell a value read makes; an ods's ISO date is the serial `dates` counts it with, an
+/// xlsx's or xls's serial stays as the file holds it.
+fn cell_from_data(data: &Data, dates: DateSystem) -> Option<Cell> {
     let general = |input| Some(Cell::new(input, NumberFormat::General));
     match data {
         Data::Empty => None,
@@ -451,7 +467,7 @@ fn cell_from_data(data: &Data) -> Option<Cell> {
         Data::Float(number) => general(Input::Number(*number)),
         Data::String(text) if text.is_empty() => None,
         // An ods keeps dates and durations as ISO text: a date is a serial, as in an xlsx.
-        Data::DateTimeIso(text) => match iso_date_serial(text) {
+        Data::DateTimeIso(text) => match iso_date_serial(text, dates) {
             Some(serial) => Some(Cell::new(
                 Input::Number(serial),
                 if serial.fract() == 0.0 {
@@ -486,12 +502,12 @@ fn cell_from_data(data: &Data) -> Option<Cell> {
     }
 }
 
-/// The serial of an ISO date, `2026-10-27` or `2026-10-27T18:30:00.5`.
-fn iso_date_serial(text: &str) -> Option<f64> {
+/// The serial of an ISO date, `2026-10-27` or `2026-10-27T18:30:00.5`, counted in `dates`.
+fn iso_date_serial(text: &str, dates: DateSystem) -> Option<f64> {
     let (date, time) = text.split_once('T').unwrap_or((text, ""));
     let mut parts = date.splitn(3, '-').map(|part| part.parse::<i64>().ok());
     let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
-    let serial = serial_from_date(year, month, day)?;
+    let serial = stored_serial_in(dates, year, month, day)?;
     if time.is_empty() {
         return Some(serial);
     }
@@ -1430,8 +1446,20 @@ fn workbook_part(workbook: &Workbook, pivots: &[Vec<CarriedPivot>]) -> String {
         r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" "#,
         r#"xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">"#
     ));
-    if let Some(code_name) = &workbook.code_name {
-        let _ = write!(xml, r#"<workbookPr codeName="{}"/>"#, escape(code_name));
+    // A workbook in the 1904 system says so, so Excel counts its serials from the same day.
+    match (&workbook.code_name, workbook.dates.is_1904()) {
+        (Some(code_name), true) => {
+            let _ = write!(
+                xml,
+                r#"<workbookPr date1904="1" codeName="{}"/>"#,
+                escape(code_name)
+            );
+        }
+        (Some(code_name), false) => {
+            let _ = write!(xml, r#"<workbookPr codeName="{}"/>"#, escape(code_name));
+        }
+        (None, true) => xml.push_str(r#"<workbookPr date1904="1"/>"#),
+        (None, false) => {}
     }
     // Excel opens the first tab unless told otherwise, and a hidden one cannot be the one open.
     if let Some(shown) = workbook.sheets.iter().position(|sheet| !sheet.hidden)

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use rely_office_core::{
     CarriedDrawing, CarriedPart, CarriedPivot, CellRange, CellStyle, ChartValue, ConditionalFormat,
-    DataValidation, Limits, MacroProject, SheetDrawing, chart_formula_range,
+    DataValidation, DateSystem, Limits, MacroProject, SheetDrawing, chart_formula_range,
     redraw_carried_drawing,
 };
 
@@ -391,7 +391,11 @@ pub struct Workbook {
     /// Which computation the values are from, unique across every workbook of the process.
     pub(crate) revision: u64,
     /// Today's serial date for `TODAY` and `NOW`, which a host sets: WebAssembly has no clock.
+    /// It counts in the 1900 system, whatever the workbook's own.
     pub(crate) today: Option<f64>,
+    /// The day the workbook's date serials count from, as the file read says; the serials are
+    /// kept as the file holds them and saved with the same system.
+    pub(crate) dates: DateSystem,
     /// Every style the cells use, each once; the first is the default look.
     pub(crate) styles: Vec<CellStyle>,
     pub(crate) style_index: HashMap<CellStyle, u32>,
@@ -491,6 +495,7 @@ impl Workbook {
             revision: 0,
             sheets,
             today: None,
+            dates: DateSystem::Excel1900,
             styles,
             style_index,
             theme: None,
@@ -532,10 +537,42 @@ impl Workbook {
             .position(|sheet| sheet.name.to_lowercase() == name.to_lowercase())
     }
 
-    /// Set today's date, as a serial, for `TODAY` and `NOW`.
+    /// Set today's date, as a serial, for `TODAY` and `NOW`: days since 30 December 1899, as
+    /// the 1900 system counts them, also for a workbook in the 1904 system.
     pub fn set_today(&mut self, serial: Option<f64>) {
         self.today = serial;
         self.recalculate();
+    }
+
+    /// The day the workbook's date serials count from: [`DateSystem::Excel1904`] for a file
+    /// made in the 1904 system (an xlsx with `date1904`, an xls with its 1904 record, an ods
+    /// whose null date is 1 January 1904), [`DateSystem::Excel1900`] otherwise. The serials are
+    /// kept as the file holds them; dates are shown and computed from this day, and saving
+    /// writes the same system.
+    #[must_use]
+    pub fn date_system(&self) -> DateSystem {
+        self.dates
+    }
+
+    /// Whether the workbook counts its dates in the 1904 system.
+    #[must_use]
+    pub fn date1904(&self) -> bool {
+        self.dates.is_1904()
+    }
+
+    /// Count the date serials from another day, as the file read says: the serials stay as
+    /// they are, so each date shows another day, as in Excel. Recalculates.
+    pub(crate) fn set_date_system(&mut self, dates: DateSystem) {
+        if self.dates != dates {
+            self.dates = dates;
+            self.recalculate();
+        }
+    }
+
+    /// Today as a serial of the workbook's own system, for `TODAY`, `NOW` and the rules on
+    /// dates.
+    pub(crate) fn today_serial(&self) -> Option<f64> {
+        self.today.map(|today| self.dates.from_1900(today))
     }
 
     /// What a cell shows: its computed value for a formula, its input otherwise, and for an
@@ -590,7 +627,7 @@ impl Workbook {
         typed: &str,
         locale: Locale,
     ) -> Result<(), EditError> {
-        let input = Input::parse_typed_on(typed, locale, self.today)?;
+        let input = Input::parse_typed_on(typed, locale, self.today, self.dates)?;
         self.put(sheet, cell, input)?;
         self.recalculate();
         Ok(())
@@ -610,7 +647,8 @@ impl Workbook {
         let parsed = inputs
             .iter()
             .map(|(cell, typed)| {
-                Input::parse_typed_on(typed, locale, self.today).map(|input| (*cell, input))
+                Input::parse_typed_on(typed, locale, self.today, self.dates)
+                    .map(|input| (*cell, input))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let backup = self

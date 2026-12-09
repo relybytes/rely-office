@@ -355,7 +355,10 @@ impl Evaluator<'_> {
                 None => Ok(3.0),
                 Some(omitted) if omitted.is_omitted() => Ok(3.0),
                 Some(expression) => {
-                    let mode = self.scalar(sheet, expression).as_number()?.trunc();
+                    let mode = self
+                        .scalar(sheet, expression)
+                        .as_number_in(self.workbook.dates)?
+                        .trunc();
                     if (0.0..=3.0).contains(&mode) {
                         Ok(mode)
                     } else {
@@ -684,7 +687,10 @@ impl Evaluator<'_> {
             match arguments.get(index) {
                 None => Ok(default),
                 Some(omitted) if omitted.is_omitted() => Ok(default),
-                Some(expression) => Ok(self.scalar(sheet, expression).as_number()?.trunc()),
+                Some(expression) => Ok(self
+                    .scalar(sheet, expression)
+                    .as_number_in(self.workbook.dates)?
+                    .trunc()),
             }
         };
         let (match_mode, search_mode) = (mode(2, 0.0)?, mode(3, 1.0)?);
@@ -764,7 +770,10 @@ impl Evaluator<'_> {
         let options = match arguments.get(1) {
             None => 0.0,
             Some(omitted) if omitted.is_omitted() => 0.0,
-            Some(expression) => self.scalar(sheet, expression).as_number()?.trunc(),
+            Some(expression) => self
+                .scalar(sheet, expression)
+                .as_number_in(self.workbook.dates)?
+                .trunc(),
         };
         if !(1.0..=19.0).contains(&function) || !(0.0..=7.0).contains(&options) {
             return Err(ErrorKind::Value);

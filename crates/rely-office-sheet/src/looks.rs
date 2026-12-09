@@ -451,7 +451,9 @@ impl<'a> RuleCheck<'a> {
                 let (Value::Number(number), Some(today)) = (value, self.workbook.today) else {
                     return None;
                 };
-                holds(in_period(period, number.floor(), today.floor()))
+                // Today counts in the 1900 system, as the periods do.
+                let date = self.workbook.dates.to_1900(number.floor());
+                holds(in_period(period, date, today.floor()))
             }
         }
     }

@@ -425,7 +425,9 @@ impl Evaluator<'_> {
                     match argument(index) {
                         None => Ok(default),
                         Some(omitted) if omitted.is_omitted() => Ok(default),
-                        Some(expression) => self.scalar(sheet, expression).as_number(),
+                        Some(expression) => self
+                            .scalar(sheet, expression)
+                            .as_number_in(self.workbook.dates),
                     }
                 };
                 let (rows, columns) = (number(0, 1.0)?.trunc(), number(1, 1.0)?.trunc());

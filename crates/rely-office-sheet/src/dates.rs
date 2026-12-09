@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dates as spreadsheets count them: days since 30 December 1899, so 1 March 1900 is 61, as in
-//! Excel's 1900 system after the day it wrongly counts as 29 February 1900.
+//! Excel's 1900 system after the day it wrongly counts as 29 February 1900. A workbook in the
+//! 1904 system counts from 1 January 1904 instead: [`date_in`] and [`serial_in`] read and make
+//! the serials of either.
+
+use rely_office_core::DateSystem;
 
 /// The serial of a calendar date, or `None` before 0 January 1900 or past 9999. Before March
 /// 1900 the serials are Excel's, which counts a 29 February 1900 that never was: 1 January
@@ -42,6 +46,34 @@ pub fn date_from_serial(serial: f64) -> Option<(i64, i64, i64)> {
         1..60 => civil_from_days(whole + days_from_civil(1899, 12, 31)),
         _ => civil_from_days(whole + days_from_civil(1899, 12, 30)),
     })
+}
+
+/// The calendar date of a serial counted in `dates`; the 1904 system has no day before
+/// 1 January 1904.
+pub(crate) fn date_in(dates: DateSystem, serial: f64) -> Option<(i64, i64, i64)> {
+    if dates.is_1904() && serial < 0.0 {
+        return None;
+    }
+    date_from_serial(dates.to_1900(serial))
+}
+
+/// The calendar date of a serial counted in `dates`, as a cell shows it and a file stores it:
+/// unlike [`date_in`], a negative 1904 serial is a day before 1904, down to 0 January 1900, as
+/// an ods whose null date is 1904 can hold one.
+pub(crate) fn stored_date_in(dates: DateSystem, serial: f64) -> Option<(i64, i64, i64)> {
+    date_from_serial(dates.to_1900(serial))
+}
+
+/// The serial of a calendar date counted in `dates`, as a file stores it: negative for a day
+/// before 1904 in the 1904 system, down to 0 January 1900.
+pub(crate) fn stored_serial_in(dates: DateSystem, year: i64, month: i64, day: i64) -> Option<f64> {
+    serial_from_date(year, month, day).map(|serial| dates.from_1900(serial))
+}
+
+/// The serial of a calendar date counted in `dates`, rolling over as [`serial_from_date`] does.
+pub(crate) fn serial_in(dates: DateSystem, year: i64, month: i64, day: i64) -> Option<f64> {
+    let serial = dates.from_1900(serial_from_date(year, month, day)?);
+    (serial >= 0.0).then_some(serial)
 }
 
 /// A date typed as text: `27/10/2026` day first, as written in Italy, or `2026-10-27`, with an
@@ -169,6 +201,23 @@ mod tests {
         assert_eq!(date_from_serial(10.0), Some((1900, 1, 10)));
         assert_eq!(date_from_serial(59.0), Some((1900, 2, 28)));
         assert_eq!(date_from_serial(60.0), Some((1900, 2, 29)));
+    }
+
+    #[test]
+    fn counts_from_1904_in_the_1904_system() {
+        let dates = DateSystem::Excel1904;
+        assert_eq!(serial_in(dates, 1904, 1, 1), Some(0.0));
+        assert_eq!(serial_in(dates, 2026, 10, 27), Some(46_322.0 - 1_462.0));
+        assert_eq!(serial_in(dates, 1903, 12, 31), None);
+        assert_eq!(date_in(dates, 0.0), Some((1904, 1, 1)));
+        assert_eq!(date_in(dates, 44_860.5), Some((2026, 10, 27)));
+        assert_eq!(date_in(dates, -1.0), None);
+        assert_eq!(stored_date_in(dates, -1.0), Some((1903, 12, 31)));
+        assert_eq!(stored_serial_in(dates, 1903, 12, 31), Some(-1.0));
+        assert_eq!(stored_date_in(dates, -1_463.0), None);
+        let plain = DateSystem::Excel1900;
+        assert_eq!(serial_in(plain, 2026, 10, 27), Some(46_322.0));
+        assert_eq!(date_in(plain, 46_322.0), Some((2026, 10, 27)));
     }
 
     #[test]

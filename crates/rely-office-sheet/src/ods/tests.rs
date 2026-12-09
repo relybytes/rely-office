@@ -283,14 +283,17 @@ fn keeps_spaces_dates_and_markup_characters() {
     );
     assert_eq!(paragraph_text("<&>"), "&lt;&amp;&gt;");
     assert_eq!(
-        iso_date(46322.0, NumberFormat::Date).as_deref(),
+        iso_date(46322.0, NumberFormat::Date, DateSystem::Excel1900).as_deref(),
         Some("2026-10-27")
     );
     assert_eq!(
-        iso_date(46322.5, NumberFormat::DateTime).as_deref(),
+        iso_date(46322.5, NumberFormat::DateTime, DateSystem::Excel1900).as_deref(),
         Some("2026-10-27T12:00:00")
     );
-    assert_eq!(iso_date(-5.0, NumberFormat::Date), None);
+    assert_eq!(
+        iso_date(-5.0, NumberFormat::Date, DateSystem::Excel1900),
+        None
+    );
     assert_eq!(escape("a'\"\u{1}"), "a&apos;&quot;");
     assert!((column_inches(DEFAULT_COLUMN_CHARACTERS) - 64.0 / 96.0).abs() < 1e-9);
 }

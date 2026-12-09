@@ -16,7 +16,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
-use rely_office_core::{OfficeError, odf_chart_object_xml};
+use rely_office_core::{DateSystem, OfficeError, odf_chart_object_xml};
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
 
@@ -27,7 +27,7 @@ use self::rules::{
 };
 use self::styles::OdsStyles;
 use crate::address::{CellRef, column_name};
-use crate::dates::date_from_serial;
+use crate::dates::stored_date_in;
 use crate::formula::number_text;
 use crate::inference::Inferred;
 use crate::model::{Comment, NumberFormat, Sheet, Workbook};
@@ -552,18 +552,31 @@ fn content_part(workbook: &Workbook, conditional: &ConditionalStyles, objects: &
         ),
         NAMESPACES,
         automatic,
-        // Criteria match as in Excel and in the engine: wildcards, no regular expressions, case
-        // ignored. Without this LibreOffice takes the ODF defaults and SUMIF("a*") finds nothing.
-        concat!(
-            r#"<table:calculation-settings table:case-sensitive="false" table:automatic-find-labels="false" "#,
-            r#"table:use-regular-expressions="false" table:use-wildcards="true"/>"#
-        ),
+        calculation_settings(workbook.dates),
         content_validations_xml(workbook),
         tables,
         named_expressions_xml(workbook, None),
         database_ranges_xml(workbook),
         pivots::data_pilot_tables_xml(workbook)
     )
+}
+
+/// The calculation settings of `content.xml`. Criteria match as in Excel and in the engine:
+/// wildcards, no regular expressions, case ignored; without this `LibreOffice` takes the ODF
+/// defaults and SUMIF("a*") finds nothing. A workbook in the 1904 system names its null date, so
+/// its serials count from the same day once read again.
+fn calculation_settings(dates: DateSystem) -> String {
+    let settings = concat!(
+        r#"<table:calculation-settings table:case-sensitive="false" table:automatic-find-labels="false" "#,
+        r#"table:use-regular-expressions="false" table:use-wildcards="true""#
+    );
+    if dates.is_1904() {
+        format!(
+            r#"{settings}><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>"#
+        )
+    } else {
+        format!("{settings}/>")
+    }
 }
 
 /// The table properties of a sheet that is hidden or has a coloured tab, as `LibreOffice` writes
@@ -840,22 +853,30 @@ fn cell_xml(
         }
     }
     let shown = if inferred.is_some() {
-        crate::display::display(&value, format, code.as_deref(), Locale::default())
+        crate::display::display_in(
+            &value,
+            format,
+            code.as_deref(),
+            Locale::default(),
+            workbook.dates,
+        )
     } else {
         let (format, code) = workbook.shown_format(index, cell);
-        crate::display::display(&value, format, code, Locale::default())
+        crate::display::display_in(&value, format, code, Locale::default(), workbook.dates)
     };
     match &value {
         Value::Number(number) => match format {
-            NumberFormat::Date | NumberFormat::DateTime => match iso_date(*number, format) {
-                Some(date) => {
-                    let _ = write!(
-                        xml,
-                        r#" office:value-type="date" office:date-value="{date}" calcext:value-type="date""#
-                    );
+            NumberFormat::Date | NumberFormat::DateTime => {
+                match iso_date(*number, format, workbook.dates) {
+                    Some(date) => {
+                        let _ = write!(
+                            xml,
+                            r#" office:value-type="date" office:date-value="{date}" calcext:value-type="date""#
+                        );
+                    }
+                    None => float_value(&mut xml, *number, "float"),
                 }
-                None => float_value(&mut xml, *number, "float"),
-            },
+            }
             NumberFormat::Percent => float_value(&mut xml, *number, "percentage"),
             _ => float_value(&mut xml, *number, "float"),
         },
@@ -936,10 +957,10 @@ fn float_value(xml: &mut String, number: f64, kind: &str) {
     );
 }
 
-/// A date serial as `office:date-value` writes it: `2026-10-27`, and its time when the format
-/// shows one.
-fn iso_date(serial: f64, format: NumberFormat) -> Option<String> {
-    let (year, month, day) = date_from_serial(serial)?;
+/// A date serial of the system `dates` as `office:date-value` writes it: `2026-10-27`, and its
+/// time when the format shows one.
+fn iso_date(serial: f64, format: NumberFormat, dates: DateSystem) -> Option<String> {
+    let (year, month, day) = stored_date_in(dates, serial)?;
     let mut date = format!("{year:04}-{month:02}-{day:02}");
     if format == NumberFormat::DateTime {
         #[expect(

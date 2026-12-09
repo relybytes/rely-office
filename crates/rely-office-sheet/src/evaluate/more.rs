@@ -14,7 +14,7 @@
 
 use super::{Evaluator, Operand};
 use crate::address::column_name;
-use crate::dates::date_from_serial;
+use crate::dates::date_in;
 use crate::formula::Expr;
 use crate::value::{ErrorKind, Value};
 
@@ -525,7 +525,9 @@ impl Evaluator<'_> {
     ) -> Result<f64, ErrorKind> {
         match argument {
             Some(omitted) if omitted.is_omitted() => Ok(default),
-            Some(argument) => self.scalar(sheet, argument).as_number(),
+            Some(argument) => self
+                .scalar(sheet, argument)
+                .as_number_in(self.workbook.dates),
             None => Ok(default),
         }
     }
@@ -544,7 +546,7 @@ impl Evaluator<'_> {
                 } else {
                     match value {
                         Value::Empty => None,
-                        other => Some(other.as_number()),
+                        other => Some(other.as_number_in(self.workbook.dates)),
                     }
                 };
                 match read {
@@ -1508,9 +1510,10 @@ impl Evaluator<'_> {
                 }))
             })(),
             "DAYS360" => (|| {
+                let dates = self.workbook.dates;
                 let (start, end) = (
-                    date_from_serial(number(0)?.floor()).ok_or(ErrorKind::Num)?,
-                    date_from_serial(number(1)?.floor()).ok_or(ErrorKind::Num)?,
+                    date_in(dates, number(0)?.floor()).ok_or(ErrorKind::Num)?,
+                    date_in(dates, number(1)?.floor()).ok_or(ErrorKind::Num)?,
                 );
                 let european = argument(2).map_or(Ok(false), |expression| {
                     self.scalar(sheet, expression).as_bool()
@@ -1542,8 +1545,9 @@ impl Evaluator<'_> {
                 ))
             })(),
             "WORKDAY.INTL" | "NETWORKDAYS.INTL" => (|| {
+                let dates = self.workbook.dates;
                 let start = number(0)?.floor();
-                date_from_serial(start).ok_or(ErrorKind::Num)?;
+                date_in(dates, start).ok_or(ErrorKind::Num)?;
                 let rest = match argument(2) {
                     Some(expression) => weekend(&self.scalar(sheet, expression))?,
                     None => weekend(&Value::Number(1.0))?,
@@ -1561,7 +1565,7 @@ impl Evaluator<'_> {
                         clippy::cast_possible_truncation,
                         reason = "a serial date stays small"
                     )]
-                    let weekday = ((serial as i64) + 6).rem_euclid(7);
+                    let weekday = ((dates.to_1900(serial) as i64) + 6).rem_euclid(7);
                     #[expect(
                         clippy::cast_sign_loss,
                         clippy::cast_possible_truncation,
@@ -1572,7 +1576,7 @@ impl Evaluator<'_> {
                 };
                 if name == "NETWORKDAYS.INTL" {
                     let end = number(1)?.floor();
-                    date_from_serial(end).ok_or(ErrorKind::Num)?;
+                    date_in(dates, end).ok_or(ErrorKind::Num)?;
                     let (low, high, sign) = if start <= end {
                         (start, end, 1.0)
                     } else {
@@ -1604,7 +1608,7 @@ impl Evaluator<'_> {
                             remaining -= 1.0;
                         }
                     }
-                    date_from_serial(day).ok_or(ErrorKind::Num)?;
+                    date_in(dates, day).ok_or(ErrorKind::Num)?;
                     Ok(Value::Number(day))
                 }
             })(),

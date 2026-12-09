@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 
 use crate::address::{CellRef, MAX_COLUMNS, MAX_ROWS};
-use crate::dates::{date_from_serial, serial_from_date};
+use rely_office_core::DateSystem;
+
+use crate::dates::{date_in, serial_in};
 use crate::model::{Cell, EditError, NumberFormat, Workbook};
 use crate::value::Input;
 
@@ -94,6 +96,8 @@ enum Series {
         month: i64,
         day: i64,
         step: i64,
+        /// The system the serials count in.
+        dates: DateSystem,
     },
     /// A text before and after a whole number that counts on.
     Counter {
@@ -247,12 +251,12 @@ fn find_names(texts: &[&str]) -> Option<(usize, Vec<i64>)> {
 
 /// The month series of dates on the same day of their months, a fixed whole number of months
 /// apart, as `1 Jan, 1 Mar`; `None` for other dates.
-fn month_series(numbers: &[f64]) -> Option<Series> {
+fn month_series(numbers: &[f64], system: DateSystem) -> Option<Series> {
     let dates = numbers
         .iter()
         .map(|number| {
             if number.fract() == 0.0 {
-                date_from_serial(*number)
+                date_in(system, *number)
             } else {
                 None
             }
@@ -271,11 +275,13 @@ fn month_series(numbers: &[f64]) -> Option<Series> {
         month,
         day,
         step,
+        dates: system,
     })
 }
 
-/// The series a line of source cells makes; dated numbers count days.
-fn series_of(cells: &[Option<&Cell>]) -> Series {
+/// The series a line of source cells makes; dated numbers count days, their serials in
+/// `system`.
+fn series_of(cells: &[Option<&Cell>], system: DateSystem) -> Series {
     let inputs: Vec<&Input> = cells.iter().flatten().map(|cell| &cell.input).collect();
     if inputs.len() != cells.len() || inputs.is_empty() {
         return Series::Repeat;
@@ -306,7 +312,7 @@ fn series_of(cells: &[Option<&Cell>]) -> Series {
                 matches!(cell.format, NumberFormat::Date | NumberFormat::DateTime)
             })
         });
-        if dated && let Some(months) = month_series(&numbers) {
+        if dated && let Some(months) = month_series(&numbers, system) {
             return months;
         }
         let (start, step) = trend(&numbers);
@@ -402,11 +408,12 @@ fn series_input(series: &Series, step: i64) -> Option<Input> {
             month,
             day,
             step: increment,
+            dates,
         } => {
             let months = month.checked_add(increment.checked_mul(step)?)?;
             // A day past the end of a shorter month stays on its last day, as EDATE does.
-            let first = serial_from_date(*year, months, 1)?;
-            let next = serial_from_date(*year, months + 1, 1)?;
+            let first = serial_in(*dates, *year, months, 1)?;
+            let next = serial_in(*dates, *year, months + 1, 1)?;
             #[expect(clippy::cast_precision_loss, reason = "a day of a month is small")]
             let serial = first + (*day as f64 - 1.0).min(next - first - 1.0);
             Some(Input::Number(serial))
@@ -563,7 +570,7 @@ impl Workbook {
             let sources: Vec<CellRef> = (0..length).filter_map(|step| place(line, step)).collect();
             let cells: Vec<Option<&Cell>> =
                 sources.iter().map(|cell| content.cells.get(cell)).collect();
-            let series = series_of(&cells);
+            let series = series_of(&cells, self.dates);
             for step in &steps {
                 let Some(cell) = place(line, *step) else {
                     continue;
