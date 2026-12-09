@@ -65,7 +65,7 @@ A document is a `Uint8Array` (a Node `Buffer` is one), an `ArrayBuffer` or any t
 | --- | --- | --- |
 | `detectFormat(bytes, fileName?)` | anything | `'docx' \| 'xlsx' \| 'pptx' \| 'odt' \| 'ods' \| 'odp' \| 'doc' \| 'xls' \| 'ppt' \| 'csv' \| 'tsv' \| 'unknown'` |
 | `extractText(bytes, fileName?, limits?)` | every format above | `{ format, text, truncated }` |
-| `readSheets(bytes, fileName?, limits?)` | xlsx, xls, ods, csv, tsv | `{ format, sheets: [{ name, rows, totalRows, totalColumns }] }` |
+| `readSheets(bytes, fileName?, limits?)` | xlsx, xls, ods, csv, tsv | `{ format, sheets: [{ name, rows, totalRows, totalColumns }], date1904 }` |
 | `readDocumentTree(bytes, limits?, options?, fileName?)` | docx, doc (Word 97-2003, 6 and 95), odt; Markdown and HTML given their name | `{ blocks, media, report, notes, headersFooters, page, sections?, comments?, objects? }` |
 | `readPresentation(bytes, limits?)` | pptx, odp, ppt | `{ widthEmu, heightEmu, slides, media, truncated }` |
 | `render(bytes, fileName?, options?)` | docx, doc, odt, xlsx, xls, ods, csv, tsv, pptx, ppt, odp (layout); a doc or ppt that cannot be read (text) | `{ format, fidelity, pageCount, truncated, pdf, thumbnail, pageImages }` |
@@ -222,7 +222,9 @@ try {
 ```
 
 Rows, columns and sheets are zero-based. The locale (`it`, the default, or `en`) decides how
-numbers are typed and shown. `TODAY()` and `NOW()` read the date set with `setToday`. Failures
+numbers are typed and shown. `TODAY()` and `NOW()` read the date set with `setToday`.
+`date1904()` says whether the file counts its dates from 1 January 1904 (a workbook made on an
+early Mac); the dates show and compute from that day and `save` and `saveOds` keep it. Failures
 throw `INVALID_FORMULA`, `NO_SUCH_SHEET`, `DUPLICATE_SHEET_NAME`, `INVALID_SHEET_NAME`,
 `LAST_SHEET`, `OUT_OF_BOUNDS`, `INVALID_INPUT`, `INVALID_LOCALE`, `INVALID_STYLE`, `INVALID_NAME`
 or `INVALID_CHART`. Each cell of

@@ -685,6 +685,10 @@ class SheetDocument {
     return this.document.delimiter() ?? null;
   }
 
+  date1904() {
+    return this.document.date1904();
+  }
+
   macros() {
     return this.document.macros();
   }
