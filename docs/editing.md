@@ -94,6 +94,47 @@ of its own: a new table is written with Word's grid, and a new row draws the lin
 but no fill or edge of a cell. A paragraph made by Enter takes the format of the one it splits,
 its borders and shading included, as Word does with direct formatting.
 
+### The Markdown profile
+
+`DocumentEditor` takes `features?: 'full' | 'markdown'` (`DocumentFeatures`), `full` by default.
+`markdown` is for a document whose body is Markdown, or a Rely Drive "Documento", which holds the
+same: the editor offers paragraphs, headings 1 to 6, bold, italic, underline, strike, inline
+code, links, bulleted, numbered and task lists, quotes, code blocks, horizontal rules, tables,
+images in the line and line breaks, and nothing else.
+
+The restriction is the schema's: `createRelyDocumentExtensions({ features: 'markdown' })`
+registers StarterKit, the list identity and checklists, an image without the floating `anchor`
+and the `picture` look (`RelyMarkdownImage`), the pasted image and Word list handling, tables
+without resizable columns nor the table looks, find and replace and the Ctrl history keys, and the
+host's extensions. Fonts, sizes, colours, highlight, alignment, paragraph formats and named
+styles, page breaks, superscript and subscript, equations, comments, notes, tracked changes,
+section breaks, the pagination of the page view and the format painter have no node, mark,
+attribute or command, so neither the keyboard nor a paste can bring them in: pasted HTML loses
+them while parsing and keeps its text.
+
+On top of the schema, `DocumentEditor` with `features="markdown"`:
+
+- shows a toolbar of undo and redo, the Text style select with Paragraph and Heading 1 to 6 only,
+  bold, italic, underline, strike, code, the lists (Checklist included) and their indent, quote,
+  code block, rule, link, image, table (rows and columns, no merging or splitting of cells),
+  Clear formatting and Find;
+- leaves out of the context menu the format painter, Add comment and Merge or Split cells;
+- has no side panel, page view or track changes, whatever `sidePanel`, `pageView` and
+  `trackChanges` say;
+- loads content made for the full editor (a docx opened with `openDocument`, a host's stored
+  JSON) through `fitContentToSchema(content, schema)`: a mark the schema lacks is dropped, an
+  equation becomes its LaTeX, a note reference, a comment anchor and a section break are dropped,
+  and the text stays. Without it TipTap would replace content it cannot read with an empty
+  document. A shared document's seed goes through it too. The clients of one shared document
+  use the same profile: the Yjs content of a full editor can hold what a Markdown one has no
+  type for.
+
+The comments, notes, headers and page of a document opened in the Markdown profile still ride in
+`aside`, but nothing in the text refers to them any more, so `editorToDocumentTree` leaves out the
+comments and notes. `features` is read when the editor is made: key the component to change it.
+
+Tested in `src/document/markdown-profile.test.tsx`.
+
 ### Pasted images and styles
 
 An image pasted, dropped or inserted from HTML into the React `DocumentEditor` may point

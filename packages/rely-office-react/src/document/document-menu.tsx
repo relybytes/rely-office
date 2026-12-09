@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { deleteKeyHint } from '../keyboard.js';
 import type { ContextMenuItem } from '../menu/context-menu.js';
 import { pasteMenuItem, readClipboard, writeClipboardText } from '../menu/clipboard.js';
+import type { DocumentFeatures } from './features.js';
 import type { DocumentEditorLabels } from './labels.js';
 import { removeFormattingMarks } from './track-changes.js';
 
@@ -24,6 +25,8 @@ export interface DocumentMenuContext {
   onComment?: () => void;
   /** Ask for the alternative text of the chosen image. */
   onAltText?: () => void;
+  /** `markdown` leaves out the format painter and merging and splitting table cells. */
+  features?: DocumentFeatures;
 }
 
 /** Run the browser's own copy or cut on the editor's selection; false where it does not run. */
@@ -97,6 +100,7 @@ export function selectAtPoint(editor: Editor, x: number, y: number): void {
 /** The entries of the menu for where the selection is. */
 export function documentMenuItems(context: DocumentMenuContext): ContextMenuItem[] {
   const { editor, labels, editable, onLink, onComment, onAltText } = context;
+  const full = context.features !== 'markdown';
   const { selection } = editor.state;
   const empty = selection.empty;
   const image = selection instanceof NodeSelection && selection.node.type.name === 'image';
@@ -121,8 +125,13 @@ export function documentMenuItems(context: DocumentMenuContext): ContextMenuItem
     paste,
     { ...paste, id: 'pastePlainText', label: labels.pastePlainText, shortcut: 'Ctrl+Shift+V', run: () => void pasteClipboard(editor, true) },
     selectAll,
-    { id: 'formatPainter', label: labels.formatPainter, separator: true, run: () => chain().copyFormat('once').run() },
-    { id: 'clearFormatting', label: labels.clearFormatting, run: () => chain().command(removeFormattingMarks).clearNodes().run() },
+    ...(full ? [{ id: 'formatPainter', label: labels.formatPainter, separator: true, run: () => chain().copyFormat('once').run() }] : []),
+    {
+      id: 'clearFormatting',
+      label: labels.clearFormatting,
+      separator: !full,
+      run: () => chain().command(removeFormattingMarks).clearNodes().run(),
+    },
   ];
 
   const link = editor.isActive('link');
@@ -168,8 +177,13 @@ export function documentMenuItems(context: DocumentMenuContext): ContextMenuItem
       { id: 'insertColumnRight', label: labels.insertColumnRight, run: () => chain().addColumnAfter().run() },
       { id: 'deleteRow', label: labels.deleteRow, separator: true, run: () => chain().deleteRow().run() },
       { id: 'deleteColumn', label: labels.deleteColumn, run: () => chain().deleteColumn().run() },
-      { id: 'mergeCells', label: labels.mergeCells, disabled: !can.mergeCells(), run: () => chain().mergeCells().run() },
-      { id: 'splitCell', label: labels.splitCell, disabled: !can.splitCell(), run: () => chain().splitCell().run() },
+      // A Markdown table has no merged cells.
+      ...(full
+        ? [
+            { id: 'mergeCells', label: labels.mergeCells, disabled: !can.mergeCells(), run: () => chain().mergeCells().run() },
+            { id: 'splitCell', label: labels.splitCell, disabled: !can.splitCell(), run: () => chain().splitCell().run() },
+          ]
+        : []),
       { id: 'deleteTable', label: labels.deleteTable, destructive: true, run: () => chain().deleteTable().run() },
     );
   }

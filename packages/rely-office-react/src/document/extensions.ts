@@ -10,6 +10,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/p
 import type { EditorView } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import type { Alignment, AnchorBase, AnchorPosition, ImageAnchor, ImageWrap } from '../model.js';
+import type { DocumentFeatures } from './features.js';
 import { RelyFormatPainter } from './format-painter.js';
 import { RelyParagraphFormat } from './formatting.js';
 import { imageNodeView } from './image-view.js';
@@ -169,6 +170,17 @@ export const RelyImage = Image.extend({
     return imageNodeView;
   },
 }).configure({ inline: true, allowBase64: true });
+
+/**
+ * The image of the Markdown profile: in the line only, so it has no floating anchor nor the crop
+ * and turn of a picture from Word, and pasted HTML cannot bring them.
+ */
+export const RelyMarkdownImage = RelyImage.extend({
+  addAttributes() {
+    const { anchor: _anchor, picture: _picture, ...rest } = (this.parent?.() ?? {}) as Record<string, unknown>;
+    return rest;
+  },
+});
 
 export const RelySuperscript = Mark.create({
   name: 'superscript',
@@ -715,6 +727,14 @@ export interface RelyDocumentExtensionOptions {
    * is a `data:` URL of a PNG, JPEG, GIF or WebP.
    */
   pastedImages?: Partial<PastedImagesOptions>;
+  /**
+   * `markdown` registers only what Markdown can hold (see `DocumentFeatures`): fonts, sizes,
+   * colours, highlight, alignment, paragraph formats and named styles, superscript and
+   * subscript, equations, comments, notes, tracked changes, section breaks, the page view's
+   * pagination, the format painter, floating images and the looks of tables have no node, mark or
+   * attribute, so pasted HTML cannot bring them in. `full` by default.
+   */
+  features?: DocumentFeatures;
 }
 
 /**
@@ -722,25 +742,45 @@ export interface RelyDocumentExtensionOptions {
  * went in. A host building its own editor UI uses these with `documentTreeToEditor`.
  */
 export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptions = {}): AnyExtension[] {
-  return [
-    StarterKit.configure({
-      ...(options.history === false ? { undoRedo: false as const } : {}),
-      link: {
-        openOnClick: false,
-        autolink: true,
-        protocols: ['http', 'https', 'mailto'],
-        isAllowedUri: (url) => /^(https?:|mailto:)/i.test(url),
-      },
-      trailingNode: false,
-    }),
-    RelyTrailingParagraph,
-    RelyAlignment,
+  const markdown = options.features === 'markdown';
+  const starterKit = StarterKit.configure({
+    ...(options.history === false ? { undoRedo: false as const } : {}),
+    link: {
+      openOnClick: false,
+      autolink: true,
+      protocols: ['http', 'https', 'mailto'],
+      isAllowedUri: (url) => /^(https?:|mailto:)/i.test(url),
+    },
+    trailingNode: false,
+  });
+  const lists = [
     RelyListIdentity,
     // A checklist: `taskList` of `taskItem`s with a boolean `checked`, nested allowed. "[ ] " or
     // "[x] " at the start of a paragraph makes one. The tree has no task item: it is a list item
     // whose text starts with "☐ " or "☑ ", as the Markdown reader writes `- [ ]` and `- [x]`.
     TaskList,
     TaskItem.configure({ nested: true }),
+  ];
+  if (markdown) {
+    return [
+      starterKit,
+      RelyTrailingParagraph,
+      ...lists,
+      RelyMarkdownImage,
+      RelyPastedImages.configure(options.pastedImages ?? {}),
+      RelyWordPaste,
+      // Column widths and the looks of a table are not Markdown's: the table is not resized.
+      TableKit.configure({ table: { resizable: false } }),
+      RelySearch,
+      RelyCtrlHistoryKeys,
+      ...(options.extensions ?? []),
+    ];
+  }
+  return [
+    starterKit,
+    RelyTrailingParagraph,
+    RelyAlignment,
+    ...lists,
     RelyImage,
     RelyPastedImages.configure(options.pastedImages ?? {}),
     RelyWordPaste,
@@ -769,3 +809,4 @@ export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptio
     ...(options.extensions ?? []),
   ];
 }
+

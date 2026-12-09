@@ -79,6 +79,10 @@ and TipTap's, plus these.
 | Ctrl+S | `onSaveShortcut`. |
 | Ctrl+D, Ctrl+R | Nothing: kept from the browser. A document has no duplicate. |
 
+With `features="markdown"` (see [editing.md](editing.md#the-markdown-profile)) the format
+painter's Ctrl+Shift+C and Ctrl+Shift+V are not bound, since the profile has no format painter;
+Ctrl+Shift+V is the browser's paste as plain text.
+
 With track changes and collaboration on together, what the room applies (another client's
 change, this client's undo and redo, the seed of the shared document) is never recorded as a new
 tracked change; only what this person types is.
