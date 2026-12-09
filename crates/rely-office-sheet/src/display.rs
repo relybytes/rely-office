@@ -41,7 +41,18 @@ pub(crate) fn display(
             format_number(number, &code, locale.into()).text
         }
         NumberFormat::Date | NumberFormat::DateTime => {
-            let Some((year, month, day)) = date_from_serial(number) else {
+            // The time is shown to the minute, and a time that rounds up to midnight is the
+            // start of the next day.
+            #[allow(clippy::cast_possible_truncation)]
+            let total = (number * 1_440.0).round() as i64;
+            let shown = if format == NumberFormat::DateTime {
+                #[allow(clippy::cast_precision_loss)]
+                let day = total.div_euclid(1_440) as f64;
+                day
+            } else {
+                number
+            };
+            let Some((year, month, day)) = date_from_serial(shown) else {
                 return locale.format_number(number);
             };
             let date = match locale {
@@ -51,8 +62,7 @@ pub(crate) fn display(
             if format == NumberFormat::Date {
                 return date;
             }
-            #[allow(clippy::cast_possible_truncation)]
-            let minutes = ((number.fract()) * 1_440.0).round() as i64 % 1_440;
+            let minutes = total.rem_euclid(1_440);
             format!("{date} {:02}:{:02}", minutes / 60, minutes % 60)
         }
     }

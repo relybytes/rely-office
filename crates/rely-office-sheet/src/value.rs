@@ -186,34 +186,49 @@ pub enum Input {
 
 impl Input {
     /// Read what a person typed: `=` starts a formula, a number in the locale's notation is a
-    /// number, `TRUE` and `FALSE` (or `VERO` and `FALSO`) are booleans, anything else is text.
+    /// number, and so is a date or a time (`27/10/2026` in Italian, `10/27/2026` in English,
+    /// `2026-10-27` in both, `14:30`) as its serial; `TRUE` and `FALSE` (or `VERO` and `FALSO`)
+    /// are booleans, anything else is text.
     /// `None` for an empty cell. A leading `'` keeps the rest as text.
     ///
     /// # Errors
     ///
     /// [`FormulaError`] for a formula that cannot be parsed.
     pub fn parse(typed: &str, locale: Locale) -> Result<Option<Self>, FormulaError> {
+        Self::parse_typed(typed, locale).map(|read| read.map(|(input, _)| input))
+    }
+
+    /// Read what a person typed, as [`Input::parse`], with the look the way it was typed
+    /// asks for: `12%` a percent, `€ 10` a currency, `27/10/2026` a date, as Excel formats a
+    /// cell typed so.
+    pub(crate) fn parse_typed(
+        typed: &str,
+        locale: Locale,
+    ) -> Result<Option<(Self, Option<TypedLook>)>, FormulaError> {
         if typed.is_empty() {
             return Ok(None);
         }
         if let Some(text) = typed.strip_prefix('\'') {
-            return Ok(Some(Self::Text(text.to_owned())));
+            return Ok(Some((Self::Text(text.to_owned()), None)));
         }
         if let Some(formula) = typed.strip_prefix('=')
             && !formula.trim().is_empty()
         {
             return parse_formula_in(formula, locale)
-                .map(|expression| Some(Self::Formula(Box::new(expression))));
+                .map(|expression| Some((Self::Formula(Box::new(expression)), None)));
         }
         match typed.trim().to_ascii_uppercase().as_str() {
-            "TRUE" | "VERO" => return Ok(Some(Self::Bool(true))),
-            "FALSE" | "FALSO" => return Ok(Some(Self::Bool(false))),
+            "TRUE" | "VERO" => return Ok(Some((Self::Bool(true), None))),
+            "FALSE" | "FALSO" => return Ok(Some((Self::Bool(false), None))),
             _ => {}
         }
-        Ok(Some(locale.parse_number(typed).map_or_else(
-            || Self::Text(typed.to_owned()),
-            Self::Number,
-        )))
+        if let Some((number, look)) = locale.read_number(typed) {
+            return Ok(Some((Self::Number(number), look)));
+        }
+        if let Some((serial, look)) = locale.read_date_time(typed) {
+            return Ok(Some((Self::Number(serial), Some(look))));
+        }
+        Ok(Some((Self::Text(typed.to_owned()), None)))
     }
 
     /// The input as it is edited and stored: a formula with its `=`, a number in file notation.
@@ -275,42 +290,132 @@ impl Locale {
     }
 
     /// A number typed in this locale, with optional grouping, sign, percent or currency:
-    /// `1.234,5`, `-3`, `12%`, `€ 10`.
+    /// `1.234,5`, `-3`, `(3)`, `12%`, `€ 10`, `1,5E-3`. A group separator counts only before
+    /// groups of three digits, so `1.5` in Italian is no number.
     #[must_use]
     pub fn parse_number(self, typed: &str) -> Option<f64> {
+        self.read_number(typed).map(|(number, _)| number)
+    }
+
+    /// A number typed in this locale, as [`Locale::parse_number`], with the look its percent
+    /// or currency sign asks for.
+    pub(crate) fn read_number(self, typed: &str) -> Option<(f64, Option<TypedLook>)> {
         let (decimal, group) = self.separators();
         let mut text = typed.trim();
-        let mut scale = 1.0;
+        let mut negative = false;
+        if let Some(inner) = text
+            .strip_prefix('(')
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            text = inner.trim();
+            negative = true;
+        }
+        let mut percent = false;
         if let Some(stripped) = text.strip_suffix('%') {
             text = stripped.trim_end();
-            scale = 0.01;
+            percent = true;
         }
-        text = text.trim_start_matches('€').trim_end_matches('€').trim();
-        if text.is_empty() {
-            return None;
-        }
-        let mut normalized = String::with_capacity(text.len());
-        let mut seen_decimal = false;
-        for (index, character) in text.chars().enumerate() {
-            match character {
-                digit if digit.is_ascii_digit() => normalized.push(digit),
-                '-' | '+' if index == 0 => normalized.push(character),
-                separator if separator == decimal && !seen_decimal => {
-                    seen_decimal = true;
-                    normalized.push('.');
-                }
-                separator if separator == group && !seen_decimal => {}
-                'e' | 'E' => normalized.push('e'),
-                _ => return None,
+        let mut signed = take_sign(&mut text, &mut negative);
+        let mut currency: Option<(char, bool, bool)> = None;
+        for symbol in ['€', '$'] {
+            if currency.is_some() {
+                break;
+            }
+            if let Some(rest) = text.strip_prefix(symbol) {
+                currency = Some((symbol, true, rest.starts_with(char::is_whitespace)));
+                text = rest.trim_start();
+            } else if let Some(rest) = text.strip_suffix(symbol) {
+                currency = Some((symbol, false, rest.ends_with(char::is_whitespace)));
+                text = rest.trim_end();
             }
         }
-        if !normalized
-            .chars()
-            .any(|character| character.is_ascii_digit())
+        if currency.is_some() && !signed {
+            signed = take_sign(&mut text, &mut negative);
+        }
+        if (percent && currency.is_some()) || (signed && text.starts_with(['-', '+'])) {
+            return None;
+        }
+        let (value, decimals) = plain_number(text, decimal, group)?;
+        let value = if negative { -value } else { value };
+        let look = if percent {
+            Some(TypedLook::Percent)
+        } else {
+            currency.map(|(symbol, before, spaced)| {
+                let digits = if decimals == 0 { "#,##0" } else { "#,##0.00" };
+                let space = if spaced { " " } else { "" };
+                TypedLook::Code(if before {
+                    format!("\"{symbol}{space}\"{digits}")
+                } else {
+                    format!("{digits}\"{space}{symbol}\"")
+                })
+            })
+        };
+        Some((if percent { value / 100.0 } else { value }, look))
+    }
+
+    /// A date, a time or both typed in this locale, as a serial with the look it asks for:
+    /// `27/10/2026` (Italian) or `10/27/2026` (English), `2026-10-27` in both, a two-digit year
+    /// as Excel reads it, and `14:30` or `14:30:15` after the date or alone.
+    pub(crate) fn read_date_time(self, typed: &str) -> Option<(f64, TypedLook)> {
+        let text = typed.trim();
+        let (date, time) = match text.split_once(' ') {
+            Some((date, time)) => (date, Some(time.trim())),
+            None => (text, None),
+        };
+        if time.is_none() && date.contains(':') {
+            let (fraction, seconds) = typed_time(date)?;
+            let code = if seconds { "hh:mm:ss" } else { "hh:mm" };
+            return Some((fraction, TypedLook::Code(code.to_owned())));
+        }
+        let serial = self.typed_date(date)?;
+        match time {
+            None => Some((serial, TypedLook::Date)),
+            Some(time) => {
+                let (fraction, _) = typed_time(time)?;
+                Some((serial + fraction, TypedLook::DateTime))
+            }
+        }
+    }
+
+    /// The serial of a date typed in this locale's order or as ISO `yyyy-mm-dd`.
+    fn typed_date(self, text: &str) -> Option<f64> {
+        let separator = if text.contains('/') { '/' } else { '-' };
+        let parts: Vec<&str> = text.split(separator).collect();
+        let [first, second, third] = parts.as_slice() else {
+            return None;
+        };
+        if parts
+            .iter()
+            .any(|part| part.is_empty() || !part.chars().all(|digit| digit.is_ascii_digit()))
         {
             return None;
         }
-        normalized.parse::<f64>().ok().map(|value| value * scale)
+        let number = |part: &str| part.parse::<i64>().ok();
+        let (year, month, day) = if first.len() == 4 {
+            if second.len() > 2 || third.len() > 2 {
+                return None;
+            }
+            (number(first)?, number(second)?, number(third)?)
+        } else {
+            if first.len() > 2 || second.len() > 2 {
+                return None;
+            }
+            let year = match third.len() {
+                4 => number(third)?,
+                // Excel reads 00 to 29 as 2000 to 2029 and 30 to 99 as 1930 to 1999.
+                2 => number(third).map(|year| if year < 30 { 2000 + year } else { 1900 + year })?,
+                _ => return None,
+            };
+            match self {
+                Self::Italian => (year, number(second)?, number(first)?),
+                Self::English => (year, number(first)?, number(second)?),
+            }
+        };
+        if !(1..=12).contains(&month) {
+            return None;
+        }
+        let serial = crate::dates::serial_from_date(year, month, day)?;
+        (crate::dates::date_from_serial(serial) == Some((year, month, day))).then_some(serial)
     }
 
     /// A number shown in this locale: integers whole, other values with up to ten significant
@@ -328,7 +433,12 @@ impl Locale {
             let formatted = format!("{value:.5e}");
             let (mantissa, exponent) = formatted.split_once('e').unwrap_or((&formatted, "0"));
             let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
-            format!("{mantissa}e{exponent}")
+            // Excel writes the exponent with a capital E, a sign and at least two digits.
+            let (sign, digits) = match exponent.strip_prefix('-') {
+                Some(digits) => ('-', digits),
+                None => ('+', exponent),
+            };
+            format!("{mantissa}E{sign}{digits:0>2}")
         } else if value.fract() == 0.0 {
             format!("{value:.0}")
         } else {
@@ -361,6 +471,107 @@ impl Locale {
             Value::Error(kind) => kind.code().to_owned(),
         }
     }
+}
+
+/// The look a typed value asks its cell for, as Excel formats a cell typed as `12%` with a
+/// percent, `€ 10` with a currency and `27/10/2026` with a date.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TypedLook {
+    Percent,
+    Date,
+    DateTime,
+    /// An Excel number format code, for a currency or a time.
+    Code(String),
+}
+
+/// Take a leading `-` or `+` off a typed number, flipping `negative` for a `-`.
+fn take_sign(text: &mut &str, negative: &mut bool) -> bool {
+    if let Some(rest) = text.strip_prefix('-') {
+        *text = rest.trim_start();
+        *negative = !*negative;
+        true
+    } else if let Some(rest) = text.strip_prefix('+') {
+        *text = rest.trim_start();
+        true
+    } else {
+        false
+    }
+}
+
+/// The value of digits with decimal and group separators and an optional signed exponent,
+/// and how many decimals they were typed with. A group separator stands only before groups of
+/// exactly three digits, after one to three, and before the decimals.
+fn plain_number(text: &str, decimal: char, group: char) -> Option<(f64, usize)> {
+    let (mantissa, exponent) = match text.find(['e', 'E']) {
+        Some(at) => (&text[..at], Some(&text[at + 1..])),
+        None => (text, None),
+    };
+    let (whole, fraction) = mantissa.split_once(decimal).unwrap_or((mantissa, ""));
+    let digits = |part: &str| part.chars().all(|digit| digit.is_ascii_digit());
+    if !digits(fraction) || (whole.is_empty() && fraction.is_empty()) {
+        return None;
+    }
+    let mut normalized = String::with_capacity(text.len() + 1);
+    if whole.contains(group) {
+        let mut groups = whole.split(group);
+        let lead = groups.next().unwrap_or_default();
+        if lead.is_empty() || lead.len() > 3 || !digits(lead) {
+            return None;
+        }
+        normalized.push_str(lead);
+        for rest in groups {
+            if rest.len() != 3 || !digits(rest) {
+                return None;
+            }
+            normalized.push_str(rest);
+        }
+    } else if digits(whole) {
+        normalized.push_str(whole);
+    } else {
+        return None;
+    }
+    if normalized.is_empty() {
+        normalized.push('0');
+    }
+    if !fraction.is_empty() {
+        normalized.push('.');
+        normalized.push_str(fraction);
+    }
+    if let Some(exponent) = exponent {
+        let unsigned = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+        if unsigned.is_empty() || !digits(unsigned) {
+            return None;
+        }
+        normalized.push('e');
+        normalized.push_str(exponent.strip_prefix('+').unwrap_or(exponent));
+    }
+    let value = normalized.parse::<f64>().ok()?;
+    value.is_finite().then_some((value, fraction.len()))
+}
+
+/// A time typed as `14:30` or `14:30:15`, as a fraction of a day, and whether it has seconds.
+fn typed_time(text: &str) -> Option<(f64, bool)> {
+    let parts: Vec<&str> = text.split(':').collect();
+    if !(2..=3).contains(&parts.len())
+        || parts.iter().any(|part| {
+            part.is_empty() || part.len() > 2 || !part.chars().all(|digit| digit.is_ascii_digit())
+        })
+    {
+        return None;
+    }
+    let number = |index: usize| {
+        parts
+            .get(index)
+            .map_or(Some(0.0), |part| part.parse::<f64>().ok())
+    };
+    let (hours, minutes, seconds) = (number(0)?, number(1)?, number(2)?);
+    if hours >= 24.0 || minutes >= 60.0 || seconds >= 60.0 {
+        return None;
+    }
+    Some((
+        (hours * 3_600.0 + minutes * 60.0 + seconds) / 86_400.0,
+        parts.len() == 3,
+    ))
 }
 
 fn digits_before_point(magnitude: f64) -> usize {
@@ -458,7 +669,7 @@ mod tests {
         assert_eq!(italian.format_number(-2.5), "-2,5");
         assert_eq!(italian.format_number(1.0 / 3.0), "0,3333333333");
         assert_eq!(italian.format_number(12_345.678_9), "12345,6789");
-        assert_eq!(italian.format_number(1e20), "1e20");
+        assert_eq!(italian.format_number(1e20), "1E+20");
         assert_eq!(italian.format_number(f64::NAN), "#NUM!");
         assert_eq!(Locale::English.format_number(2.5), "2.5");
         assert_eq!(italian.display(&Value::Bool(true)), "VERO");

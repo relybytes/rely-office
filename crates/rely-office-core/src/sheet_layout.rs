@@ -125,6 +125,11 @@ pub struct SheetLayout {
     pub merges: Vec<CellRange>,
     /// The height of each row that sets one, in twentieths of a point; 0 for a hidden row.
     pub row_heights: BTreeMap<u32, u32>,
+    /// The width the file gives each hidden column, in 256ths of a character, which it shows
+    /// with again.
+    pub hidden_column_widths: BTreeMap<u32, u32>,
+    /// The height the file gives each hidden row, in twentieths of a point.
+    pub hidden_row_heights: BTreeMap<u32, u32>,
     /// The height of the other rows, in twentieths of a point.
     pub default_row_height: Option<u32>,
     /// The pictures and charts placed on the sheet.
@@ -733,11 +738,8 @@ fn apply_column(layout: &mut SheetLayout, element: &BytesStart<'_>) {
     {
         layout.column_styles.push((min - 1, max - 1, style));
     }
-    let width = if hidden {
-        Some(0)
-    } else {
-        attribute(element, "width").and_then(|width| character_width(&width))
-    };
+    let given = attribute(element, "width").and_then(|width| character_width(&width));
+    let width = if hidden { Some(0) } else { given };
     // Only the columns a sheet can show matter; a style for A:XFD would otherwise fill memory.
     let last = usize::try_from(max.min(min.saturating_add(255))).unwrap_or(0);
     if layout.column_widths.len() < last {
@@ -745,6 +747,12 @@ fn apply_column(layout: &mut SheetLayout, element: &BytesStart<'_>) {
     }
     for column in usize::try_from(min).unwrap_or(1)..=last {
         layout.column_widths[column - 1] = width;
+        if hidden
+            && let (Some(given), Ok(index)) =
+                (given.filter(|given| *given > 0), u32::try_from(column - 1))
+        {
+            layout.hidden_column_widths.insert(index, given);
+        }
     }
 }
 
@@ -760,6 +768,12 @@ fn apply_row(layout: &mut SheetLayout, element: &BytesStart<'_>) {
         |name: &str| attribute(element, name).is_some_and(|value| value == "1" || value == "true");
     if is_on("hidden") {
         layout.row_heights.insert(row, 0);
+        if is_on("customHeight")
+            && let Some(height) = attribute(element, "ht").and_then(|height| row_height(&height))
+            && height > 0
+        {
+            layout.hidden_row_heights.insert(row, height);
+        }
     } else if is_on("customHeight")
         && let Some(height) = attribute(element, "ht").and_then(|height| row_height(&height))
     {

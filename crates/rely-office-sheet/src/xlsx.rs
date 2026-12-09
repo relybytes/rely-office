@@ -32,7 +32,7 @@ use crate::formula::{
 use crate::model::{
     Cell, Comment, DefinedName, MAX_CELLS, MAX_SHEETS, NumberFormat, Sheet, Workbook, is_valid_name,
 };
-use crate::value::{ErrorKind, Input, Locale, Value};
+use crate::value::{ErrorKind, Input, Locale, TypedLook, Value};
 
 mod pivots;
 mod rules;
@@ -112,7 +112,7 @@ pub fn read_spreadsheet(
             read_workbook(bytes, file_name, &limits)?
                 .sheets
                 .into_iter()
-                .map(|table| delimited_sheet(&table.rows, locale))
+                .map(|table| delimited_sheet(&table.rows, locale, &mut styles))
                 .collect::<Result<Vec<_>, _>>()?
         }
         other => return Err(OfficeError::UnsupportedFormat(other)),
@@ -262,6 +262,16 @@ fn apply_layout(sheet: &mut Sheet, layout: &SheetLayout, styles: &mut StyleTable
     for (row, height) in &layout.row_heights {
         sheet.row_heights.insert(*row, f64::from(*height) / 20.0);
     }
+    for (column, width) in &layout.hidden_column_widths {
+        sheet
+            .hidden_column_widths
+            .insert(*column, f64::from(*width) / 256.0);
+    }
+    for (row, height) in &layout.hidden_row_heights {
+        sheet
+            .hidden_row_heights
+            .insert(*row, f64::from(*height) / 20.0);
+    }
     sheet.merges.clone_from(&layout.merges);
     sheet
         .conditional_formats
@@ -287,7 +297,10 @@ fn apply_layout(sheet: &mut Sheet, layout: &SheetLayout, styles: &mut StyleTable
         if style.font == default_font {
             style.font = CellFont::default();
         }
-        let simple = style.number_format.as_deref().and_then(simple_format);
+        let simple = style
+            .number_format
+            .as_deref()
+            .and_then(NumberFormat::of_code);
         if let Some(content) = sheet.cells.get_mut(&cell) {
             match simple {
                 Some(format) => {
@@ -301,22 +314,6 @@ fn apply_layout(sheet: &mut Sheet, layout: &SheetLayout, styles: &mut StyleTable
         let id = styles.intern(style);
         if id != 0 {
             sheet.styles.insert(cell, id);
-        }
-    }
-}
-
-/// The model's own format for an Excel code that means the same.
-fn simple_format(code: &str) -> Option<NumberFormat> {
-    match code {
-        // The second of each pair is how an ods the model wrote reads back.
-        "m/d/yyyy" | "dd/mm/yyyy" => Some(NumberFormat::Date),
-        "m/d/yyyy h:mm" | "dd/mm/yyyy hh:mm" => Some(NumberFormat::DateTime),
-        "0.##%" => Some(NumberFormat::Percent),
-        "0" => Some(NumberFormat::Decimals(0)),
-        _ => {
-            let decimals = code.strip_prefix("0.")?;
-            (!decimals.is_empty() && decimals.len() <= 10 && decimals.chars().all(|c| c == '0'))
-                .then(|| NumberFormat::Decimals(u8::try_from(decimals.len()).unwrap_or(10)))
         }
     }
 }
@@ -531,32 +528,82 @@ fn iso_duration_days(text: &str) -> Option<f64> {
     Some(if negative { -total } else { total })
 }
 
-fn delimited_sheet(rows: &[Vec<String>], locale: Locale) -> Result<Sheet, OfficeError> {
+/// A sheet of a CSV or TSV, each field read as typed: a number, a percent, a currency or a
+/// date takes the format it was written with, as Excel opens one. A leading `=` or `'` is part
+/// of the text, since a CSV holds values, not formulas or typing escapes.
+fn delimited_sheet(
+    rows: &[Vec<String>],
+    locale: Locale,
+    styles: &mut StyleTable,
+) -> Result<Sheet, OfficeError> {
     let mut cells = BTreeMap::new();
+    let mut looks = BTreeMap::new();
     for (row, values) in rows.iter().enumerate() {
         for (column, text) in values.iter().enumerate() {
-            // A CSV holds values, not formulas: a leading = stays text.
-            let input = if text.starts_with('=') {
-                Some(Input::Text(text.clone()))
+            let read = if text.starts_with(['=', '\'']) {
+                Some((Input::Text(text.clone()), None))
             } else {
-                Input::parse(text, locale).unwrap_or_else(|_| Some(Input::Text(text.clone())))
+                Input::parse_typed(text, locale)
+                    .unwrap_or_else(|_| Some((Input::Text(text.clone()), None)))
             };
-            if let Some(input) = input {
-                cells.insert(
-                    position(0, 0, row, column)?,
-                    Cell {
-                        input,
-                        format: NumberFormat::General,
-                    },
-                );
-            }
+            let Some((input, look)) = read else {
+                continue;
+            };
+            let at = position(0, 0, row, column)?;
+            let format = match look {
+                Some(TypedLook::Percent) => NumberFormat::Percent,
+                Some(TypedLook::Date) => NumberFormat::Date,
+                Some(TypedLook::DateTime) => NumberFormat::DateTime,
+                Some(TypedLook::Code(code)) => {
+                    let id = styles.intern(CellStyle {
+                        number_format: Some(code),
+                        ..CellStyle::default()
+                    });
+                    looks.insert(at, id);
+                    NumberFormat::General
+                }
+                None => NumberFormat::General,
+            };
+            cells.insert(at, Cell { input, format });
         }
     }
     Ok(Sheet {
-        name: "Foglio1".to_owned(),
+        name: crate::model::first_sheet_name(locale).to_owned(),
         cells,
+        styles: looks,
         ..Sheet::default()
     })
+}
+
+/// The `cols` of a sheet: each column's width, a hidden one with the width it had.
+fn columns_xml(sheet: &Sheet) -> String {
+    let mut xml = String::new();
+    if sheet.column_widths.is_empty() {
+        return xml;
+    }
+    xml.push_str("<cols>");
+    for (column, width) in &sheet.column_widths {
+        // A hidden column keeps the width it had, which Excel shows it with again.
+        let hidden = *width == 0.0;
+        let width = if hidden {
+            sheet
+                .hidden_column_widths
+                .get(column)
+                .copied()
+                .unwrap_or(0.0)
+        } else {
+            *width
+        };
+        let _ = write!(
+            xml,
+            r#"<col min="{0}" max="{0}" width="{1}" customWidth="1"{2}/>"#,
+            column + 1,
+            number_text(width),
+            if hidden { r#" hidden="1""# } else { "" }
+        );
+    }
+    xml.push_str("</cols>");
+    xml
 }
 
 /// Write a workbook as xlsx, each formula with its computed value, the cells with their
@@ -736,7 +783,8 @@ impl StyleLists {
                 .map_or(0, |code| 164 + Self::index(&mut self.codes, code)),
             NumberFormat::Date => 14,
             NumberFormat::DateTime => 22,
-            NumberFormat::Percent => 10,
+            // Excel's 0.00% (10) would show 12,50% for the model's 12,5%.
+            NumberFormat::Percent => 164 + Self::index(&mut self.codes, &"0.##%".to_owned()),
             NumberFormat::Decimals(0) => 1,
             NumberFormat::Decimals(count) => {
                 let code = format!("0.{}", "0".repeat(usize::from(count.min(10))));
@@ -979,19 +1027,7 @@ fn sheet_part(
     ));
     xml.push_str(&sheet_properties_xml(sheet));
     xml.push_str(&sheet_views_xml(sheet));
-    if !sheet.column_widths.is_empty() {
-        xml.push_str("<cols>");
-        for (column, width) in &sheet.column_widths {
-            let _ = write!(
-                xml,
-                r#"<col min="{0}" max="{0}" width="{1}" customWidth="1"{2}/>"#,
-                column + 1,
-                number_text(*width),
-                if *width == 0.0 { r#" hidden="1""# } else { "" }
-            );
-        }
-        xml.push_str("</cols>");
-    }
+    xml.push_str(&columns_xml(sheet));
     xml.push_str("<sheetData>");
     let mut positions: BTreeSet<CellRef> = sheet.cells.keys().copied().collect();
     positions.extend(sheet.styles.keys().copied());
@@ -1002,7 +1038,13 @@ fn sheet_part(
     let mut cells = positions.into_iter().peekable();
     for row in rows {
         let height = match sheet.row_heights.get(&row) {
-            Some(height) if *height == 0.0 => r#" hidden="1""#.to_owned(),
+            Some(height) if *height == 0.0 => match sheet.hidden_row_heights.get(&row) {
+                Some(kept) => format!(
+                    r#" hidden="1" ht="{}" customHeight="1""#,
+                    number_text(*kept)
+                ),
+                None => r#" hidden="1""#.to_owned(),
+            },
             Some(height) => format!(r#" ht="{}" customHeight="1""#, number_text(*height)),
             None => String::new(),
         };

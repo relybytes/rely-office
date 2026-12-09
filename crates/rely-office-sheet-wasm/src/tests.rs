@@ -573,8 +573,8 @@ fn makes_lists_changes_and_removes_charts_as_json() {
             "stacked": false,
             "title": null,
             "legend": true,
-            "categories": "Foglio1!$A$2:$A$3",
-            "series": [{ "name": "Foglio1!$B$1", "values": "Foglio1!$B$2:$B$3" }]
+            "categories": "Sheet1!$A$2:$A$3",
+            "series": [{ "name": "Sheet1!$B$1", "values": "Sheet1!$B$2:$B$3" }]
         })
     );
     let placement = r#"{"row":0,"column":3,"width":3600000,"height":2000000}"#;
@@ -622,7 +622,7 @@ fn makes_lists_changes_and_removes_charts_as_json() {
             .unwrap(),
         "null"
     );
-    let bad = made.replace("Foglio1!$B$2:$B$3", "Missing!$B$2:$B$3");
+    let bad = made.replace("Sheet1!$B$2:$B$3", "Missing!$B$2:$B$3");
     assert_eq!(
         document
             .add_chart_json(0, &bad, placement)
@@ -696,7 +696,7 @@ fn pivot_tables_are_made_listed_and_refused_as_json() {
         listed[0]["area"],
         json!({ "top": 0, "left": 3, "bottom": 3, "right": 4 })
     );
-    assert_eq!(listed[0]["sourceSheetName"], json!("Foglio1"));
+    assert_eq!(listed[0]["sourceSheetName"], json!("Sheet1"));
     let unknown = document
         .pivot_from_json(
             r#"{"sourceSheet":0,"source":{"top":0,"left":0,"bottom":3,"right":1},"anchor":{"row":0,"column":3},"values":[{"field":1,"function":"median"}]}"#,

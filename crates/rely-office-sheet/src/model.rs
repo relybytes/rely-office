@@ -35,7 +35,7 @@ fn comment_parts(
 use crate::address::{CellRef, MAX_COLUMNS, MAX_ROWS};
 use crate::evaluate;
 use crate::formula::{Expr, FormulaError};
-use crate::value::{Input, Locale, Value};
+use crate::value::{Input, Locale, TypedLook, Value};
 
 /// The most sheets a workbook may hold.
 pub const MAX_SHEETS: usize = 256;
@@ -58,6 +58,45 @@ pub enum NumberFormat {
     Decimals(u8),
 }
 
+impl NumberFormat {
+    /// The Excel code that means this format, which a cell with no content keeps its format
+    /// as, `None` for General.
+    pub(crate) fn code(self) -> Option<String> {
+        match self {
+            Self::General => None,
+            Self::Date => Some("dd/mm/yyyy".to_owned()),
+            Self::DateTime => Some("dd/mm/yyyy hh:mm".to_owned()),
+            Self::Percent => Some("0.##%".to_owned()),
+            Self::Decimals(0) => Some("0".to_owned()),
+            Self::Decimals(count) => Some(format!("0.{}", "0".repeat(usize::from(count.min(10))))),
+        }
+    }
+
+    /// The model's own format for an Excel code that means the same.
+    pub(crate) fn of_code(code: &str) -> Option<Self> {
+        match code {
+            // The second of each pair is how an ods the model wrote reads back.
+            "m/d/yyyy" | "dd/mm/yyyy" => Some(Self::Date),
+            "m/d/yyyy h:mm" | "dd/mm/yyyy hh:mm" => Some(Self::DateTime),
+            "0.##%" => Some(Self::Percent),
+            "0" => Some(Self::Decimals(0)),
+            _ => {
+                let decimals = code.strip_prefix("0.")?;
+                (!decimals.is_empty() && decimals.len() <= 10 && decimals.chars().all(|c| c == '0'))
+                    .then(|| Self::Decimals(u8::try_from(decimals.len()).unwrap_or(10)))
+            }
+        }
+    }
+}
+
+/// The name a locale gives the first sheet of a new workbook.
+pub(crate) const fn first_sheet_name(locale: Locale) -> &'static str {
+    match locale {
+        Locale::Italian => "Foglio1",
+        Locale::English => "Sheet1",
+    }
+}
+
 /// One cell with content.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
@@ -74,6 +113,10 @@ pub struct Sheet {
     pub column_widths: BTreeMap<u32, f64>,
     /// Row heights in points, 0 for a hidden row; a row not listed fits its content.
     pub row_heights: BTreeMap<u32, f64>,
+    /// The width each hidden column had, which showing it gives back, as Excel does.
+    pub(crate) hidden_column_widths: BTreeMap<u32, f64>,
+    /// The height each hidden row had.
+    pub(crate) hidden_row_heights: BTreeMap<u32, f64>,
     /// The style of each cell that has one other than the default, an index into
     /// [`Workbook::styles`].
     pub(crate) styles: BTreeMap<CellRef, u32>,
@@ -363,8 +406,15 @@ impl Workbook {
     /// A workbook with one empty sheet, `Foglio1`.
     #[must_use]
     pub fn new() -> Self {
+        Self::new_in(Locale::Italian)
+    }
+
+    /// A workbook with one empty sheet named as the locale names a first sheet: `Foglio1` in
+    /// Italian, `Sheet1` in English.
+    #[must_use]
+    pub fn new_in(locale: Locale) -> Self {
         Self::from_sheets(vec![Sheet {
-            name: "Foglio1".to_owned(),
+            name: first_sheet_name(locale).to_owned(),
             ..Sheet::default()
         }])
     }
@@ -472,7 +522,10 @@ impl Workbook {
     }
 
     /// Type into a cell, as an editor does: `=` starts a formula, a number in the locale's
-    /// notation is a number, an empty text clears the cell. The format stays.
+    /// notation is a number, a date or a time its serial, an empty text clears the cell. The
+    /// format stays, also on a cell emptied before; a cell with no format of its own takes the
+    /// one the typing asks for, as Excel does: `12%` a percent, `€ 10` a currency, `27/10/2026`
+    /// a date.
     ///
     /// # Errors
     ///
@@ -485,7 +538,7 @@ impl Workbook {
         typed: &str,
         locale: Locale,
     ) -> Result<(), EditError> {
-        let input = Input::parse(typed, locale)?;
+        let input = Input::parse_typed(typed, locale)?;
         self.put(sheet, cell, input)?;
         self.recalculate();
         Ok(())
@@ -504,7 +557,7 @@ impl Workbook {
     ) -> Result<(), EditError> {
         let parsed = inputs
             .iter()
-            .map(|(cell, typed)| Input::parse(typed, locale).map(|input| (*cell, input)))
+            .map(|(cell, typed)| Input::parse_typed(typed, locale).map(|input| (*cell, input)))
             .collect::<Result<Vec<_>, _>>()?;
         let backup = self
             .sheets
@@ -521,7 +574,14 @@ impl Workbook {
         Ok(())
     }
 
-    fn put(&mut self, sheet: usize, cell: CellRef, input: Option<Input>) -> Result<(), EditError> {
+    /// Put an input into a cell, with the look its typing asks for, or empty it. A cell keeps
+    /// its format when it is emptied, in its style's code, and takes it back when typed again.
+    fn put(
+        &mut self,
+        sheet: usize,
+        cell: CellRef,
+        input: Option<(Input, Option<TypedLook>)>,
+    ) -> Result<(), EditError> {
         if cell.row >= MAX_ROWS || cell.column >= MAX_COLUMNS {
             return Err(EditError::OutOfBounds);
         }
@@ -531,24 +591,51 @@ impl Workbook {
             .get_mut(sheet)
             .ok_or(EditError::NoSuchSheet(sheet))?;
         match input {
-            Some(input) => {
-                if !target.cells.contains_key(&cell) {
+            Some((input, look)) => {
+                let existing = target.cells.get(&cell).map(|content| content.format);
+                if existing.is_none() {
                     limit_check(self.editable_cells, total, total + 1)?;
                 }
-                let format = target
+                let mut format = existing.unwrap_or_default();
+                if existing.is_none()
+                    && let Some(kept) = self
+                        .style(sheet, cell)
+                        .number_format
+                        .as_deref()
+                        .and_then(NumberFormat::of_code)
+                {
+                    format = kept;
+                    self.set_format_code(sheet, cell, None);
+                }
+                let has_code = self.style(sheet, cell).number_format.is_some();
+                if format == NumberFormat::General && !has_code {
+                    match look {
+                        Some(TypedLook::Percent) => format = NumberFormat::Percent,
+                        Some(TypedLook::Date) => format = NumberFormat::Date,
+                        Some(TypedLook::DateTime) => format = NumberFormat::DateTime,
+                        Some(TypedLook::Code(code)) => {
+                            self.set_format_code(sheet, cell, Some(code));
+                        }
+                        None => {}
+                    }
+                }
+                self.sheets[sheet]
                     .cells
-                    .get(&cell)
-                    .map_or(NumberFormat::General, |content| content.format);
-                target.cells.insert(cell, Cell { input, format });
+                    .insert(cell, Cell { input, format });
             }
             None => {
-                target.cells.remove(&cell);
+                if let Some(content) = target.cells.remove(&cell)
+                    && let Some(code) = content.format.code()
+                {
+                    self.set_format_code(sheet, cell, Some(code));
+                }
             }
         }
         Ok(())
     }
 
-    /// Set the number format of a cell with content; an empty cell has nothing to format.
+    /// Set the number format of a cell; an empty cell keeps it, in its style's code, for what
+    /// is typed there.
     ///
     /// # Errors
     ///
@@ -563,12 +650,15 @@ impl Workbook {
             .sheets
             .get_mut(sheet)
             .ok_or(EditError::NoSuchSheet(sheet))?;
+        let format = match format {
+            NumberFormat::Decimals(decimals) => NumberFormat::Decimals(decimals.min(10)),
+            other => other,
+        };
         if let Some(content) = target.cells.get_mut(&cell) {
-            content.format = match format {
-                NumberFormat::Decimals(decimals) => NumberFormat::Decimals(decimals.min(10)),
-                other => other,
-            };
+            content.format = format;
             self.drop_format_code(sheet, cell);
+        } else if cell.row < MAX_ROWS && cell.column < MAX_COLUMNS {
+            self.set_format_code(sheet, cell, format.code());
         }
         Ok(())
     }
@@ -591,6 +681,7 @@ impl Workbook {
             .sheets
             .get_mut(sheet)
             .ok_or(EditError::NoSuchSheet(sheet))?;
+        target.hidden_column_widths.remove(&column);
         match width.filter(|width| width.is_finite()) {
             Some(width) => {
                 target.column_widths.insert(column, width.clamp(0.0, 255.0));
@@ -931,7 +1022,7 @@ impl Workbook {
             })
             .collect();
         for cell in cleared {
-            target.cells.remove(&cell);
+            self.put(sheet, cell, None)?;
         }
         self.recalculate();
         Ok(())

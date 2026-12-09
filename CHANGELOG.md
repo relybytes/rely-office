@@ -7,6 +7,38 @@ below 1.0, a minor version may change the API.
 
 ### Fixed
 
+- Sheets: in Italian a dot that does not group thousands is no longer dropped, so `1.5`, `12.34`
+  and `1.2.3` (typed, pasted or read from a CSV) stay text instead of becoming 15, 1234 and 123;
+  numbers with a signed exponent (`1E-05`, `1,5E-12`), in parentheses (`(5)`) or with `$` are
+  numbers.
+- Sheets: a date or a time typed, pasted or read from a CSV (`27/10/2026` in Italian,
+  `10/27/2026` in English, `2026-10-27`, `14:30`) is its serial with a date format instead of
+  text, so date arithmetic, sorting and fills work on it.
+- Sheets: a value typed as `12%`, `€ 10` or `$5` gives a cell with no format the percent or
+  currency format, as Excel does, so it keeps showing as typed and a CSV round trip keeps it.
+- Sheets: a number format set on an empty cell, or left on a cell whose content is cleared, is
+  kept for what is typed there.
+- Sheets: a number format chosen from the toolbar now replaces the date, percent or decimals
+  format a cell had, a cell read from a file among them.
+- Sheets: the criteria of `SUMIF`, `COUNTIF` and the other conditional functions read the Italian
+  decimal comma (`">2,4"`).
+- Sheets: a formula that gives an empty cell (`=B1`, `=IFERROR(B1,1)`, `=INDEX(...)`) shows 0, as
+  in Excel and LibreOffice.
+- Sheets: the General format writes exponents as Excel does (`1E+20`, `1E-10`); the date and time
+  format moves to the next day when the time rounds up to midnight; `;;;` and other empty
+  sections of a code hide the value.
+- Sheets: the percent format is saved in an xlsx as `0.##%` instead of `0.00%`, so the file shows
+  and reopens as it showed.
+- Sheets: a hidden row or column keeps its size, also through an xlsx, and shows with it again.
+- Sheets: an ods keeps every section of a number format code (`#,##0;(#,##0)`, `0;-0;"zero"`),
+  `[$€-410]` currencies, scientific numbers, fractions, elapsed times (`[h]:mm`) and text between
+  digits (`000-0000`); opening an ods written by LibreOffice applies its sections and elapsed
+  times and reads the tab colours ODF 1.3 writes.
+- Sheets: an ods writes thin borders, dashed borders, double borders and indents as LibreOffice
+  reads them, so opening it in LibreOffice no longer turns them into hairlines, dotted lines or a
+  deeper indent.
+- Sheets: a CSV field starting with `'` keeps its apostrophe.
+- Sheets: a new English workbook names its first sheet `Sheet1` instead of `Foglio1`.
 - React: with a context menu open, Ctrl+S, Ctrl+D and Ctrl+R no longer reach the browser (Save
   page as, bookmark, reload losing unsaved work); Ctrl+S calls the host's `onSaveShortcut`, in
   every editor.

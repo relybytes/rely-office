@@ -184,16 +184,18 @@ fn move_looks(sheet: &mut Sheet, shift: Shift) {
         .validations
         .retain(|validation| !validation.ranges.is_empty());
     move_auto_filter(sheet, shift);
+    let moved = |sizes: &mut BTreeMap<u32, f64>| {
+        *sizes = std::mem::take(sizes)
+            .into_iter()
+            .filter_map(|(index, size)| shift.index(index).map(|index| (index, size)))
+            .collect();
+    };
     if shift.rows() {
-        sheet.row_heights = std::mem::take(&mut sheet.row_heights)
-            .into_iter()
-            .filter_map(|(row, height)| shift.index(row).map(|row| (row, height)))
-            .collect();
+        moved(&mut sheet.row_heights);
+        moved(&mut sheet.hidden_row_heights);
     } else {
-        sheet.column_widths = std::mem::take(&mut sheet.column_widths)
-            .into_iter()
-            .filter_map(|(column, width)| shift.index(column).map(|column| (column, width)))
-            .collect();
+        moved(&mut sheet.column_widths);
+        moved(&mut sheet.hidden_column_widths);
     }
 }
 

@@ -239,11 +239,25 @@ impl<'a> Evaluator<'a> {
                     continue;
                 }
                 let value = match operand {
-                    Operand::Value(value) => finite(value),
-                    operand => match self.operand_grid(operand) {
-                        Ok(grid) => self.spill(current_sheet, current, grid),
-                        Err(kind) => Value::Error(kind),
-                    },
+                    Operand::Value(value) => empty_as_zero(finite(value)),
+                    operand => {
+                        // The empty cells of a range a formula gives are 0, as in Excel; an
+                        // array a function builds keeps its blanks.
+                        let from_range = matches!(operand, Operand::Range { .. });
+                        match self.operand_grid(operand) {
+                            Ok(mut grid) => {
+                                if from_range {
+                                    for value in grid.iter_mut().flatten() {
+                                        if *value == Value::Empty {
+                                            *value = Value::Number(0.0);
+                                        }
+                                    }
+                                }
+                                self.spill(current_sheet, current, grid)
+                            }
+                            Err(kind) => Value::Error(kind),
+                        }
+                    }
                 };
                 self.finish(current_sheet, current, value);
                 stack.pop();
@@ -1297,7 +1311,8 @@ pub(crate) fn same_shapes<'e>(
     Ok(())
 }
 
-/// An empty branch of IF shows 0, as in Excel.
+/// An empty cell a formula gives, as its result or a branch of IF, is 0, as in Excel: `=B1`
+/// on an empty B1 shows 0.
 fn empty_as_zero(value: Value) -> Value {
     if value == Value::Empty {
         Value::Number(0.0)
@@ -1503,10 +1518,15 @@ impl Criterion {
         .into_iter()
         .find_map(|(symbol, operator)| text.strip_prefix(symbol).map(|rest| (operator, rest)))
         .unwrap_or((BinaryOperator::Equal, text.as_str()));
-        let operand = rest
-            .trim()
+        // A criterion is typed in the notation of the spreadsheet it is in: `>2.4` in English,
+        // `>2,4` in Italian; a number that reads in neither stays a text.
+        let trimmed = rest.trim();
+        let operand = trimmed
             .parse::<f64>()
-            .map_or_else(|_| Value::Text(rest.to_owned()), Value::Number);
+            .ok()
+            .or_else(|| crate::value::Locale::English.parse_number(trimmed))
+            .or_else(|| crate::value::Locale::Italian.parse_number(trimmed))
+            .map_or_else(|| Value::Text(rest.to_owned()), Value::Number);
         let pattern = match (&operand, operator) {
             (Value::Text(text), BinaryOperator::Equal | BinaryOperator::NotEqual)
                 if text.contains(['*', '?']) =>

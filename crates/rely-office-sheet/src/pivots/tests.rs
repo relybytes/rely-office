@@ -1273,7 +1273,9 @@ fn a_group_whose_values_are_all_blank_shows_an_empty_cell() {
             Locale::English,
         )
         .unwrap();
-    assert_eq!(workbook.value(0, cell("Z2")), Value::Empty);
+    // The pivot's cell is empty; a formula that reads it gives 0, as any formula reading an
+    // empty cell does in Excel.
+    assert_eq!(workbook.value(0, cell("Z2")), number(0.0));
 }
 
 #[test]
