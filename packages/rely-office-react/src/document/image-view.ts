@@ -4,6 +4,7 @@
 import type { NodeViewRenderer } from '@tiptap/core';
 
 import type { ImageAnchor, PictureLook } from '../model.js';
+import { DEFAULT_EXTERNAL_IMAGE_LABELS, cleanImageRef, type ExternalImages } from './external-images.js';
 
 /** The smallest an image is dragged to, in CSS pixels. */
 export const MINIMUM_IMAGE_SIZE = 16;
@@ -66,9 +67,16 @@ export function pictureStyle(
   };
 }
 
-/** An image with a handle at its corner that resizes it, proportions kept, as Word does. */
-export const imageNodeView: NodeViewRenderer = ({ node: initial, getPos, editor }) => {
+/**
+ * An image with a handle at its corner that resizes it, proportions kept, as Word does. An image
+ * named by `ref` and not by `media` is the host's: it shows a placeholder while
+ * `externalImages.resolve` runs, then the address it gives; when that fails to load it asks once
+ * more with `refresh: true`, and shows the unavailable placeholder after a second failure, a
+ * null answer or a rejected promise, or when the editor has no `externalImages`.
+ */
+export const imageNodeView: NodeViewRenderer = ({ node: initial, getPos, editor, extension }) => {
   let node = initial;
+  const external = ((extension.options as { externalImages?: ExternalImages | null }).externalImages ?? null);
   const wrapper = document.createElement('span');
   wrapper.className = 'rely-image';
   const image = document.createElement('img');
@@ -79,6 +87,65 @@ export const imageNodeView: NodeViewRenderer = ({ node: initial, getPos, editor 
   handle.className = 'rely-image-handle';
   handle.setAttribute('aria-hidden', 'true');
   wrapper.append(image, handle);
+  const placeholder = document.createElement('span');
+  placeholder.className = 'rely-image-placeholder';
+  placeholder.setAttribute('role', 'img');
+
+  // The `ref` shown, the request whose answer counts, and whether the refresh was asked already.
+  let shownRef: string | null = null;
+  let request = 0;
+  let refreshed = false;
+  const showState = (state: 'loading' | 'unavailable' | null) => {
+    if (state === null) {
+      delete wrapper.dataset.state;
+      placeholder.remove();
+      image.hidden = false;
+      return;
+    }
+    const labels = { ...DEFAULT_EXTERNAL_IMAGE_LABELS, ...external?.labels };
+    const text = state === 'loading' ? labels.loading : labels.unavailable;
+    wrapper.dataset.state = state;
+    placeholder.textContent = text;
+    const alt = node.attrs.alt as string | null;
+    placeholder.setAttribute('aria-label', alt ? `${alt}: ${text}` : text);
+    image.hidden = true;
+    if (placeholder.parentElement !== wrapper) wrapper.insertBefore(placeholder, handle);
+  };
+  const resolveRef = (ref: string, refresh: boolean) => {
+    request += 1;
+    const asked = request;
+    if (!external) {
+      showState('unavailable');
+      return;
+    }
+    if (!refresh) showState('loading');
+    let answer: Promise<string | null>;
+    try {
+      answer = Promise.resolve(external.resolve(ref, { refresh }));
+    } catch {
+      answer = Promise.resolve(null);
+    }
+    void answer
+      .catch(() => null)
+      .then((url) => {
+        if (asked !== request) return;
+        if (typeof url !== 'string' || url.length === 0) {
+          showState('unavailable');
+          return;
+        }
+        image.src = url;
+        showState(null);
+      });
+  };
+  image.addEventListener('error', () => {
+    if (shownRef === null) return;
+    if (refreshed) {
+      showState('unavailable');
+      return;
+    }
+    refreshed = true;
+    resolveRef(shownRef, true);
+  });
   const sized = (width: number | null, height: number | null) => {
     const picture = node.attrs.picture as PictureLook | null;
     const framed = picture !== null && picture !== undefined && width !== null && height !== null;
@@ -102,7 +169,20 @@ export const imageNodeView: NodeViewRenderer = ({ node: initial, getPos, editor 
 
   const draw = () => {
     const { src, alt, title, width, height } = node.attrs as Record<string, string | number | null>;
-    image.src = String(src ?? '');
+    const ref = node.attrs.media === null || node.attrs.media === undefined ? cleanImageRef(node.attrs.ref) : null;
+    if (ref === null) {
+      if (shownRef !== null) {
+        shownRef = null;
+        request += 1;
+        showState(null);
+      }
+      image.src = String(src ?? '');
+    } else if (ref !== shownRef) {
+      shownRef = ref;
+      refreshed = false;
+      image.removeAttribute('src');
+      resolveRef(ref, false);
+    }
     if (alt) image.alt = String(alt);
     else image.removeAttribute('alt');
     if (title) image.title = String(title);
@@ -112,6 +192,8 @@ export const imageNodeView: NodeViewRenderer = ({ node: initial, getPos, editor 
     wrapper.dataset.float = floatingSide(anchor);
     wrapper.dataset.wrap = anchor?.wrap.type ?? 'inline';
     if (node.attrs.media !== null && node.attrs.media !== undefined) image.dataset.media = String(node.attrs.media);
+    if (ref === null) delete image.dataset.ref;
+    else image.dataset.ref = ref;
   };
   draw();
 
@@ -156,5 +238,9 @@ export const imageNodeView: NodeViewRenderer = ({ node: initial, getPos, editor 
     deselectNode: () => wrapper.classList.remove('ProseMirror-selectednode'),
     stopEvent: (event) => event.target === handle,
     ignoreMutation: () => true,
+    destroy: () => {
+      // An answer that comes after the image is gone is not drawn.
+      request += 1;
+    },
   };
 };

@@ -5,6 +5,7 @@ import { Extension } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
+import { cleanImageRef } from './external-images.js';
 import { bytesDataUrl, sniffImageType } from './media.js';
 import { TRACK_RECORD } from './track-changes.js';
 
@@ -34,10 +35,14 @@ export interface PastedImage {
   alt: string;
 }
 
-/** What a pasted image is inserted as: the source it shows with and the media item it names, if any. */
+/**
+ * What a pasted image is inserted as: the source it shows with and the media item it names, if
+ * any; or, with `ref`, an image the host keeps, drawn from what `ExternalImages.resolve` gives.
+ */
 export interface AdoptedImage {
   src: string;
   media: number | null;
+  ref?: string | null;
 }
 
 export interface PastedImagesOptions {
@@ -54,6 +59,13 @@ export interface PastedImagesOptions {
    * leaves its alternative text), so a host whose content names media items passes it.
    */
   isKnownMedia: ((index: number, src: string) => boolean) | null;
+  /**
+   * Keep a pasted image that names a `ref` and no media item as it is: the host resolves it (see
+   * `ExternalImages`), and checks the `ref` is one of its own. False by default, when such an
+   * image is adopted from its source like any other; `createRelyDocumentExtensions` sets it when
+   * it is given `externalImages`.
+   */
+  keepRefs: boolean;
   /** The largest image fetched, in bytes. */
   maxBytes: number;
   /** The most bytes all the images of one paste may take together. */
@@ -292,6 +304,7 @@ export const RelyPastedImages = Extension.create<PastedImagesOptions>({
     return {
       adopt: null,
       isKnownMedia: null,
+      keepRefs: false,
       maxBytes: MAX_PASTED_IMAGE_BYTES,
       maxTotalBytes: MAX_PASTED_TOTAL_BYTES,
       maxImages: MAX_PASTED_IMAGES,
@@ -309,6 +322,7 @@ export const RelyPastedImages = Extension.create<PastedImagesOptions>({
       const src = textAttr(node, 'src');
       const media: unknown = node.attrs.media;
       if (typeof media === 'number') return !options.isKnownMedia?.(media, src);
+      if (options.keepRefs && cleanImageRef(node.attrs.ref) !== null) return false;
       return options.adopt !== null || !isTrustedDataUrl(src, options.maxBytes);
     };
 
@@ -319,8 +333,11 @@ export const RelyPastedImages = Extension.create<PastedImagesOptions>({
       const tr = view.state.tr.setMeta(pastedImagesKey, { remove: id } satisfies PastedImagesMeta);
       if (pos !== null) {
         const alt = textAttr(node, 'alt');
-        if (adopted && (adopted.media !== null || isAllowedImageDataUrl(adopted.src))) {
-          tr.insert(pos, node.type.create({ ...node.attrs, src: adopted.src, media: adopted.media }));
+        const ref = cleanImageRef(adopted?.ref);
+        if (adopted && ref !== null && adopted.media === null && 'ref' in node.type.spec.attrs!) {
+          tr.insert(pos, node.type.create({ ...node.attrs, src: null, media: null, ref }));
+        } else if (adopted && (adopted.media !== null || isAllowedImageDataUrl(adopted.src))) {
+          tr.insert(pos, node.type.create({ ...node.attrs, src: adopted.src, media: adopted.media, ...('ref' in node.type.spec.attrs! ? { ref: null } : {}) }));
         } else if (alt.trim().length > 0) {
           tr.insertText(alt, pos);
         }
