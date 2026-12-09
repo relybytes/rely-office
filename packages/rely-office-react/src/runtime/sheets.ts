@@ -635,7 +635,8 @@ export async function createSheet(options?: EditableSheetOptions): Promise<Sheet
 }
 
 /**
- * A workbook opened for editing from xlsx, xls, ods, csv or tsv, once the module is loaded.
+ * A workbook opened for editing from xlsx, xls, Excel 2003 XML, ods, csv or tsv, once the module
+ * is loaded. Excel 2003 XML is read only: `save` writes it as an xlsx.
  *
  * A workbook with more than `maxEditableCells` cells with content (1,000,000 by default) is not
  * opened: the call throws a `WorkbookTooLargeToEditError` (code `WORKBOOK_TOO_LARGE_TO_EDIT`,
