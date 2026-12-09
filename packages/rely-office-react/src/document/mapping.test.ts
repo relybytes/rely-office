@@ -188,6 +188,26 @@ describe('the document tree in the editor', () => {
     ]);
   });
 
+  test('a code block keeps its language through the editor', () => {
+    const tree: DocumentTree = {
+      ...richTree(),
+      sections: undefined,
+      blocks: [
+        { type: 'codeBlock', text: 'fn a() {}', language: 'rust' },
+        { type: 'codeBlock', text: 'plain' },
+      ],
+    };
+
+    const { document } = documentTreeToEditor(tree);
+
+    expect(document.content.content!.map((node) => node.attrs?.language)).toEqual(['rust', null]);
+    expect(editorToDocumentTree({ ...document, content: throughEditor(document.content) }).blocks).toEqual(
+      tree.blocks,
+    );
+    const blank = { ...document.content, content: [{ type: 'codeBlock', attrs: { language: '  ' }, content: [{ type: 'text', text: 'x' }] }] };
+    expect(editorToDocumentTree({ ...document, content: blank }).blocks).toEqual([{ type: 'codeBlock', text: 'x' }]);
+  });
+
   test('an empty tree is one empty paragraph, and comes back as one', () => {
     const { document } = documentTreeToEditor({ ...richTree(), blocks: [], sections: undefined });
 
