@@ -1249,8 +1249,16 @@ fn placed_frame(element: &Element) -> Option<(Frame, f64)> {
             width,
             height,
         };
-        let degrees = (-angle.to_degrees()).rem_euclid(360.0);
-        return Some((frame, if degrees.abs() < 1e-6 { 0.0 } else { degrees }));
+        // To the micro degree, so a whole angle written in radians reads back whole.
+        let degrees = ((-angle.to_degrees()).rem_euclid(360.0) * 1e6).round() / 1e6;
+        return Some((
+            frame,
+            if degrees.abs() < 1e-6 || degrees >= 360.0 {
+                0.0
+            } else {
+                degrees
+            },
+        ));
     }
     let x = element.attribute(SVG, "x").and_then(emu)?;
     let y = element.attribute(SVG, "y").and_then(emu)?;

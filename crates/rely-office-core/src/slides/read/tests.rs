@@ -426,11 +426,11 @@ fn reads_shapes_pictures_groups_tables_and_fields() {
     let shapes = &slide.shapes[1..];
 
     let boxed = &shapes[0];
-    let ShapeGeometry::Path(paths) = &boxed.geometry else {
-        panic!("a rounded rectangle drawn as its preset");
-    };
-    assert_eq!(paths.len(), 1);
-    assert_eq!(paths[0].commands.len(), 9);
+    assert_eq!(
+        boxed.geometry,
+        ShapeGeometry::RoundedRectangle,
+        "a rounded rectangle with PowerPoint's own corners"
+    );
     assert!((boxed.rotation - 90.0).abs() < f64::EPSILON);
     assert_eq!(
         boxed.fill.as_ref().and_then(Paint::colour),
@@ -860,5 +860,29 @@ fn draws_a_smart_art_as_a_picture_of_its_drawing() {
     assert!(
         svg.contains(r##"fill="#70AD47""##) && svg.contains(">Fase</text>"),
         "{svg}"
+    );
+}
+
+#[test]
+fn reads_a_round_rect_with_default_corners_as_a_rounded_rectangle() {
+    let shape = |geometry: &str| {
+        format!(
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="s"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="200" cy="100"/></a:xfrm>{geometry}<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></p:spPr></p:sp>"#
+        )
+    };
+    let slide = format!("<p:cSld>{}</p:cSld>", tree(&[
+        shape(r#"<a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom>"#),
+        shape(r#"<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 16667"/></a:avLst></a:prstGeom>"#),
+        shape(r#"<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom>"#),
+    ]
+    .concat()));
+    let presentation = read(&[&slide]);
+    let shapes = &presentation.slides[0].shapes;
+    let shapes = &shapes[shapes.len() - 3..];
+    assert_eq!(shapes[0].geometry, ShapeGeometry::RoundedRectangle);
+    assert_eq!(shapes[1].geometry, ShapeGeometry::RoundedRectangle);
+    assert!(
+        matches!(shapes[2].geometry, ShapeGeometry::Path(_)),
+        "other corners kept as the preset's path"
     );
 }

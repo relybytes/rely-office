@@ -664,8 +664,8 @@ fn placement(frame: &Frame, rotation: f64) -> String {
     let translate_x = centre_x - half_width * cos - half_height * sin;
     let translate_y = centre_y + half_width * sin - half_height * cos;
     format!(
-        r#"{size} draw:transform="rotate ({}) translate ({}pt {}pt)""#,
-        trim_number(angle),
+        // The angle in full: four decimals of a radian would turn 359 degrees into 358.998.
+        r#"{size} draw:transform="rotate ({angle}) translate ({}pt {}pt)""#,
         trim_number(translate_x / EMU_PER_POINT),
         trim_number(translate_y / EMU_PER_POINT)
     )

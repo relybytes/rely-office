@@ -320,9 +320,10 @@ fn writes_slides_that_read_back_as_they_were() {
         FillShade::Darken,
         "a shaded face keeps its shade"
     );
-    assert!(
-        matches!(first.shapes[4].geometry, ShapeGeometry::Path(_)),
-        "a rounded rectangle's preset"
+    assert_eq!(
+        first.shapes[4].geometry,
+        ShapeGeometry::RoundedRectangle,
+        "a rounded rectangle reads back as one"
     );
     let second = &read.slides[1];
     assert!(matches!(
