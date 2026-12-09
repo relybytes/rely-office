@@ -338,11 +338,47 @@ pub struct GradientStop {
 pub enum ShapeContent {
     None,
     Text(TextBody),
-    /// `media` indexes [`Presentation::media`].
+    /// `media` indexes [`Presentation::media`]. `crop` is how much of the image is cut from its
+    /// left, top, right and bottom, in thousandths of a percent (`a:srcRect`, `fo:clip`); the
+    /// picture can be mirrored; `alt` is its description for accessibility.
     Picture {
         media: usize,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        crop: Option<[i32; 4]>,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "std::ops::Not::not")
+        )]
+        flip_horizontal: bool,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "std::ops::Not::not")
+        )]
+        flip_vertical: bool,
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        alt: Option<String>,
     },
     Table(SlideTable),
+}
+
+impl ShapeContent {
+    /// A picture of the media item `media`, whole, unmirrored and without a description.
+    #[must_use]
+    pub fn picture(media: usize) -> Self {
+        Self::Picture {
+            media,
+            crop: None,
+            flip_horizontal: false,
+            flip_vertical: false,
+            alt: None,
+        }
+    }
 }
 
 /// Where the text of a shape sits in its height.

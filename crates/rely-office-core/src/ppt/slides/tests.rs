@@ -470,7 +470,7 @@ fn draws_shapes_pictures_groups_and_outlines() {
     assert_eq!(body.paragraphs[0].runs[0].colour, "FFFFFF");
     assert!(matches!(
         second.shapes[1].content,
-        ShapeContent::Picture { media: 0 }
+        ShapeContent::Picture { media: 0, .. }
     ));
     assert_eq!(presentation.media.len(), 1);
     assert_eq!(presentation.media[0].content_type, "image/png");

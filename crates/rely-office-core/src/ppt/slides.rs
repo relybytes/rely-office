@@ -654,7 +654,7 @@ impl<'a> Reader<'a> {
         let frame = options.frame(transform)?;
         let shape_content = if let Some(picture) = options.picture {
             self.picture(picture)
-                .map_or(ShapeContent::None, |media| ShapeContent::Picture { media })
+                .map_or(ShapeContent::None, ShapeContent::picture)
         } else {
             match self.text(body, &options, context) {
                 Some(text) => ShapeContent::Text(text),

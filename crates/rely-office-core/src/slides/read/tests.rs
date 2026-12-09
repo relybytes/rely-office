@@ -489,10 +489,10 @@ fn reads_shapes_pictures_groups_tables_and_fields() {
         (ShapeGeometry::Ellipse, Some("123456"))
     );
 
-    assert_eq!(shapes[3].content, ShapeContent::Picture { media: 0 });
+    assert_eq!(shapes[3].content, ShapeContent::picture(0));
     assert_eq!(
         shapes[4].content,
-        ShapeContent::Picture { media: 0 },
+        ShapeContent::picture(0),
         "one image, loaded once"
     );
     assert_eq!(presentation.media.len(), 1);
@@ -646,7 +646,7 @@ fn draws_the_charts_of_a_slide_in_the_theme_of_its_master() {
     let presentation = read(&[&slide]);
     let shapes = &presentation.slides[0].shapes[1..];
     assert_eq!(shapes.len(), 1, "the chart without a part is left out");
-    assert_eq!(shapes[0].content, ShapeContent::Picture { media: 0 });
+    assert_eq!(shapes[0].content, ShapeContent::picture(0));
     assert_eq!(shapes[0].frame.width, 3_810_000);
     assert_eq!(presentation.media[0].content_type, "image/svg+xml");
     let svg = String::from_utf8(presentation.media[0].bytes.clone()).unwrap();
@@ -853,7 +853,7 @@ fn draws_a_smart_art_as_a_picture_of_its_drawing() {
             height: 914_400,
         }
     );
-    let ShapeContent::Picture { media } = shape.content else {
+    let ShapeContent::Picture { media, .. } = shape.content else {
         panic!("a picture: {:?}", shape.content);
     };
     let svg = String::from_utf8(read.media[media].bytes.clone()).unwrap();

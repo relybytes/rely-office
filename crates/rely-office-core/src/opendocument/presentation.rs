@@ -116,6 +116,40 @@ pub(crate) fn read_odp(bytes: &[u8], limits: &Limits) -> Result<Presentation, Of
     })
 }
 
+/// The crop of an ODF `fo:clip`, `rect(top, right, bottom, left)` in lengths of the image at 96
+/// pixels to the inch, as the thousandths of a percent `a:srcRect` gives: left, top, right,
+/// bottom. `None` for `auto` or a clip that cuts nothing.
+fn clip_crop(clip: &str, (width, height): (u32, u32)) -> Option<[i32; 4]> {
+    let inner = clip.trim().strip_prefix("rect(")?.strip_suffix(')')?;
+    let sides: Vec<f64> = inner
+        .split([',', ' '])
+        .filter(|side| !side.is_empty())
+        .map(|side| points(side).unwrap_or(0.0))
+        .collect();
+    let [top, right, bottom, left] = sides[..] else {
+        return None;
+    };
+    if width == 0 || height == 0 {
+        return None;
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a share of the image, clamped"
+    )]
+    let share = |length: f64, side: u32| {
+        (length / 72.0 * 96.0 / f64::from(side) * 100_000.0)
+            .round()
+            .clamp(-1_000_000.0, 99_999.0) as i32
+    };
+    let crop = [
+        share(left, width),
+        share(top, height),
+        share(right, width),
+        share(bottom, height),
+    ];
+    crop.iter().any(|side| *side != 0).then_some(crop)
+}
+
 fn keeps_whitespace(namespace: Namespace, name: &str) -> bool {
     namespace == TEXT && matches!(name, "p" | "h" | "span" | "a")
 }
@@ -418,7 +452,7 @@ impl Reader<'_, '_> {
             .and_then(|object| object.attribute(XLINK, "href"))
             .and_then(|href| self.chart(href, frame));
         let content = if let Some(media) = chart {
-            ShapeContent::Picture { media }
+            ShapeContent::picture(media)
         } else if let Some(table) = element.child(TABLE, "table") {
             ShapeContent::Table(self.table(table, scope, number))
         } else if let Some(image) = element
@@ -429,7 +463,28 @@ impl Reader<'_, '_> {
                 .attribute(XLINK, "href")
                 .and_then(|href| self.image(href))
             {
-                Some(media) => ShapeContent::Picture { media },
+                Some(media) => {
+                    let mirror = attribute(STYLE, "mirror").unwrap_or_default();
+                    let natural = self
+                        .media
+                        .get(media)
+                        .and_then(|item| crate::image_pixel_size(&item.bytes));
+                    ShapeContent::Picture {
+                        media,
+                        crop: attribute(FO, "clip")
+                            .zip(natural)
+                            .and_then(|(clip, size)| clip_crop(clip, size)),
+                        flip_horizontal: mirror
+                            .split_whitespace()
+                            .any(|side| side.starts_with("horizontal")),
+                        flip_vertical: mirror.split_whitespace().any(|side| side == "vertical"),
+                        alt: element
+                            .child(SVG, "desc")
+                            .or_else(|| element.child(SVG, "title"))
+                            .map(|text| text.text().trim().to_owned())
+                            .filter(|text| !text.is_empty()),
+                    }
+                }
                 None => ShapeContent::None,
             }
         } else {

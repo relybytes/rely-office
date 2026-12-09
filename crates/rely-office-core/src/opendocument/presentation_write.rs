@@ -140,6 +140,40 @@ pub fn write_odp(presentation: &Presentation) -> Result<Vec<u8>, OfficeError> {
     package(&members)
 }
 
+/// The graphic properties of a cropped or mirrored picture, as `LibreOffice` writes them: the
+/// crop as `fo:clip` in lengths of the image at 96 pixels to the inch, the mirroring as
+/// `style:mirror`.
+fn picture_properties(
+    item: Option<&crate::document::Media>,
+    crop: Option<[i32; 4]>,
+    (horizontal, vertical): (bool, bool),
+) -> String {
+    let mut properties = String::new();
+    if let Some([left, top, right, bottom]) = crop
+        && let Some((width, height)) = item.and_then(|item| crate::image_pixel_size(&item.bytes))
+    {
+        let inches = |share: i32, side: u32| f64::from(share) / 100_000.0 * f64::from(side) / 96.0;
+        let _ = write!(
+            properties,
+            r#" fo:clip="rect({:.4}in, {:.4}in, {:.4}in, {:.4}in)""#,
+            inches(top, height),
+            inches(right, width),
+            inches(bottom, height),
+            inches(left, width)
+        );
+    }
+    let mirror = match (horizontal, vertical) {
+        (true, true) => Some("horizontal vertical"),
+        (true, false) => Some("horizontal"),
+        (false, true) => Some("vertical"),
+        (false, false) => None,
+    };
+    if let Some(mirror) = mirror {
+        let _ = write!(properties, r#" style:mirror="{mirror}""#);
+    }
+    properties
+}
+
 fn package(members: &[(String, Vec<u8>)]) -> Result<Vec<u8>, OfficeError> {
     let damaged = |error: &dyn std::fmt::Display| OfficeError::DamagedContainer(error.to_string());
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -234,12 +268,35 @@ impl OdpWriter<'_> {
         };
         let style = self.graphic_style(shape.fill.as_ref(), shape.line.as_ref(), text);
         match (&shape.content, &shape.geometry) {
-            (ShapeContent::Picture { media }, _) => {
+            (
+                ShapeContent::Picture {
+                    media,
+                    crop,
+                    flip_horizontal,
+                    flip_vertical,
+                    alt,
+                },
+                _,
+            ) => {
                 let Some(path) = self.picture_path(*media) else {
                     return String::new();
                 };
+                let extra = picture_properties(
+                    self.presentation.media.get(*media),
+                    *crop,
+                    (*flip_horizontal, *flip_vertical),
+                );
+                let style = if extra.is_empty() {
+                    style
+                } else {
+                    self.graphic_style_with(shape.fill.as_ref(), shape.line.as_ref(), None, &extra)
+                };
+                let description = alt
+                    .as_deref()
+                    .map(|alt| format!("<svg:desc>{}</svg:desc>", attribute_xml(alt)))
+                    .unwrap_or_default();
                 format!(
-                    r#"<draw:frame draw:style-name="{style}"{name}{identity}{}><draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#,
+                    r#"<draw:frame draw:style-name="{style}"{name}{identity}{}><draw:image xlink:href="{path}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>{description}</draw:frame>"#,
                     placement(&shape.frame, shape.rotation)
                 )
             }
@@ -293,6 +350,18 @@ impl OdpWriter<'_> {
         line: Option<&ShapeLine>,
         text: Option<&TextBody>,
     ) -> String {
+        self.graphic_style_with(fill, line, text, "")
+    }
+
+    /// A graphic style as [`Self::graphic_style`], with `extra` attributes of its own: the
+    /// crop and mirroring of a picture.
+    fn graphic_style_with(
+        &mut self,
+        fill: Option<&Paint>,
+        line: Option<&ShapeLine>,
+        text: Option<&TextBody>,
+        extra: &str,
+    ) -> String {
         let mut properties = match fill {
             Some(paint) => self.fill_attributes(paint),
             None => r#" draw:fill="none""#.to_owned(),
@@ -327,6 +396,7 @@ impl OdpWriter<'_> {
                 properties.push_str(r#" fo:wrap-option="no-wrap""#);
             }
         }
+        properties.push_str(extra);
         self.styles.name("gr", format!("graphic|{properties}"), |name| {
             format!(
                 r#"<style:style style:name="{name}" style:family="graphic"><style:graphic-properties{properties}/></style:style>"#
@@ -570,10 +640,6 @@ impl OdpWriter<'_> {
             });
             let _ = write!(xml, r#"<table:table-row table:style-name="{row_style}">"#);
             for cell in &row.cells {
-                if cell.covered {
-                    xml.push_str("<table:covered-table-cell/>");
-                    continue;
-                }
                 let fill = cell.fill.as_ref().map_or_else(
                     || r#" draw:fill="none""#.to_owned(),
                     |fill| format!(r##" draw:fill="solid" draw:fill-color="#{}""##, hex(fill)),
@@ -596,6 +662,15 @@ impl OdpWriter<'_> {
                         r#"<style:style style:name="{name}" style:family="table-cell"><style:graphic-properties{properties}/><style:table-cell-properties fo:border="0.5pt solid #000000"/></style:style>"#
                     )
                 });
+                // A cell a merge covers keeps its style, its fill among it, for when the merge
+                // is undone.
+                if cell.covered {
+                    let _ = write!(
+                        xml,
+                        r#"<table:covered-table-cell table:style-name="{cell_style}"/>"#
+                    );
+                    continue;
+                }
                 let mut spans = String::new();
                 if cell.col_span > 1 {
                     let _ = write!(

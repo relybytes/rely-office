@@ -563,15 +563,45 @@ impl Reader<'_, '_> {
     ) -> Option<SlideShape> {
         let placeholder = Placeholder::of(picture);
         let templates = templates_of(placeholder.as_ref(), context);
-        let (frame, rotation, _) = [picture.child(P, "spPr")]
+        let transform_element = [picture.child(P, "spPr")]
             .into_iter()
             .chain(templates.iter().map(|template| template.child(P, "spPr")))
             .flatten()
-            .find_map(|properties| properties.child(A, "xfrm").and_then(read_frame))?;
+            .find_map(|properties| {
+                properties
+                    .child(A, "xfrm")
+                    .filter(|xfrm| read_frame(xfrm).is_some())
+            })?;
+        let (frame, rotation, _) = read_frame(transform_element)?;
         let embed = picture
             .descendant(A, "blip")
             .and_then(|blip| blip.attribute(R, "embed"))?;
         let media = self.image(relationships, embed)?;
+        let crate::PictureLook {
+            crop,
+            flip_horizontal,
+            flip_vertical,
+            ..
+        } = crate::document::picture_look(picture.child(P, "blipFill"));
+        let flag = |name: &str| {
+            transform_element
+                .attribute(Namespace::None, name)
+                .is_some_and(|value| matches!(value, "1" | "true"))
+        };
+        let alt = picture
+            .child(P, "nvPicPr")
+            .and_then(|properties| properties.child(P, "cNvPr"))
+            .and_then(|properties| {
+                [
+                    properties.attribute(Namespace::None, "descr"),
+                    properties.attribute(Namespace::None, "title"),
+                ]
+                .into_iter()
+                .flatten()
+                .map(str::trim)
+                .find(|text| !text.is_empty())
+                .map(str::to_owned)
+            });
         Some(SlideShape {
             id: None,
             inherited: false,
@@ -583,7 +613,13 @@ impl Reader<'_, '_> {
                 .child(P, "spPr")
                 .and_then(|properties| properties.child(A, "ln"))
                 .and_then(|line| line_of(line, &context.theme)),
-            content: ShapeContent::Picture { media },
+            content: ShapeContent::Picture {
+                media,
+                crop,
+                flip_horizontal: flip_horizontal || flag("flipH"),
+                flip_vertical: flip_vertical || flag("flipV"),
+                alt,
+            },
         })
     }
 
@@ -1199,7 +1235,7 @@ fn picture_shape(frame: Frame, media: usize) -> SlideShape {
         geometry: ShapeGeometry::Rectangle,
         fill: None,
         line: None,
-        content: ShapeContent::Picture { media },
+        content: ShapeContent::picture(media),
     }
 }
 
