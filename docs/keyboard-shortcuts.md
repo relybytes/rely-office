@@ -132,7 +132,7 @@ the cells): only the moved formulas themselves keep the cells they named.
 | Escape | Leaves the text or the table cell being written, keeping it; else deselects. A click on another shape, another cell or the empty slide keeps it too. |
 | Slide list: arrows, Home, End | Go through the slides. Enter or Escape go to the slide. |
 | F5, Shift+F5 | Play from the start, from the current slide. |
-| In the show | Arrows, Space, Enter, Page Down and N next; Backspace, Page Up and P back; Home, End; Escape leaves; F5 starts again from the first slide and Shift+F5 stays, neither reloading the page. No other key changes the presentation while it plays. |
+| In the show | Arrows, Space, Enter, Page Down and N next; Backspace, Page Up and P back; Home, End; Escape leaves; F5 starts again from the first slide and Shift+F5 stays, neither reloading the page. No other key changes the presentation while it plays. A click runs the next effect or moves on, except from a slide whose transition does not advance on click, which only its timer or a key leaves. |
 | Ctrl+S | `onSaveShortcut`, the show included. |
 | Ctrl+R | Nothing: kept from the browser. |
 

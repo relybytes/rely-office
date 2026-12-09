@@ -152,6 +152,25 @@ below 1.0, a minor version may change the API.
   is a number whenever `VALUE` reads one (`"50%"*2`, `"(3)"`).
 - Spreadsheet formulas: `SUBTOTAL` leaves out the rows a filter hides, and from 101 also the rows
   hidden by hand; hiding or filtering rows computes such formulas again.
+- Presentations: deleting a slide shows the notes of the slide now current in the speaker notes
+  field, and leaving the field no longer writes the deleted slide's notes onto it.
+- Presentations: `writePptx` and `writeOdp` find each picture's image by its `MediaItem.index`,
+  not by its place in `media`, so a picture, a picture fill or a slide background whose index is
+  not its place (shared slides, removed images) keeps its image instead of another or none.
+- Presentations: a picture pasted from another presentation keeps its own image when the target
+  holds a different image of the same size under the same index.
+- Presentations: adding or deleting rows and columns of a table with merged cells keeps the
+  merges whole: a row or column added inside a merge joins it, one deleted inside it shrinks it,
+  and deleting the row or column a merge starts on moves the merge and its text to the next one,
+  so no covered cell is left without its merge.
+- Presentations: a table grows and shrinks with the columns and rows added or deleted from the
+  toolbar, so its frame, selection box and the written `graphicFrame` match its grid.
+- Presentations: a rounded rectangle written as a pptx reads back as a rounded rectangle, as a
+  PowerPoint `roundRect` with the default corners does, instead of a fixed path.
+- Presentations: rotations written to an odp read back exactly (359 degrees no longer becomes
+  358.998).
+- Presentations: in the slide show a click no longer leaves a slide whose transition does not
+  advance on click; its effects still run on a click, and the keys still move on.
 - Spreadsheet: a pending cut is called off by any other change of the workbook, and a copy is
   forgotten when its sheet moved, so a paste never moves or wipes the cells of another sheet or
   of the row now at the cut's old place.

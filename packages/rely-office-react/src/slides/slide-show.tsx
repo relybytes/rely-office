@@ -66,17 +66,25 @@ export function SlideShow({ presentation, start = 0, onClose, labels, fullscreen
   const steps = useMemo(() => (slide ? showSteps(slide) : [[]]), [slide]);
   const ended = place.slide >= order.length;
 
-  const next = useCallback(() => {
-    setPlace((current) => {
-      if (current.slide >= order.length) {
-        onCloseRef.current();
-        return current;
-      }
-      const currentSlide = presentation.slides[order[current.slide]];
-      const total = showSteps(currentSlide).length;
-      return current.steps < total ? { ...current, steps: current.steps + 1 } : { slide: current.slide + 1, steps: 1 };
-    });
-  }, [order, presentation.slides]);
+  // A mouse click leaves a slide only when its transition advances on click; a key always does, as
+  // in PowerPoint. The effects of the slide still run on a click.
+  const advance = useCallback(
+    (byClick: boolean) => {
+      setPlace((current) => {
+        if (current.slide >= order.length) {
+          onCloseRef.current();
+          return current;
+        }
+        const currentSlide = presentation.slides[order[current.slide]];
+        const total = showSteps(currentSlide).length;
+        if (current.steps < total) return { ...current, steps: current.steps + 1 };
+        if (byClick && currentSlide.transition?.advanceOnClick === false) return current;
+        return { slide: current.slide + 1, steps: 1 };
+      });
+    },
+    [order, presentation.slides],
+  );
+  const next = useCallback(() => advance(false), [advance]);
 
   const previous = useCallback(() => {
     setPlace((current) => {
@@ -130,7 +138,7 @@ export function SlideShow({ presentation, start = 0, onClose, labels, fullscreen
       role="dialog"
       aria-label={words.slideShow}
       tabIndex={-1}
-      onClick={next}
+      onClick={() => advance(true)}
       onContextMenu={(event) => {
         event.preventDefault();
         previous();

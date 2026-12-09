@@ -26,8 +26,10 @@ import type {
   ExtractedText,
   Limits,
   MediaItem,
+  Paint,
   Presentation,
   PptxInput,
+  Slide,
   TreeOptions,
   Workbook,
 } from '../model.js';
@@ -237,19 +239,44 @@ export function readPresentation(bytes: DocumentBytes, limits?: Limits): Present
   }
 }
 
+/** Slides whose pictures name their image by its place in the media list instead of its index. */
+function slidesByMediaPlace(slides: Slide[], places: Map<number, number>): Slide[] {
+  if ([...places].every(([index, place]) => index === place)) return slides;
+  const place = (index: number) => places.get(index) ?? index;
+  const paint = (fill: Paint | null | undefined) => (fill?.type === 'picture' ? { ...fill, media: place(fill.media) } : fill);
+  return slides.map((slide) => ({
+    ...slide,
+    ...(slide.background === undefined ? {} : { background: paint(slide.background) }),
+    ...(slide.shapes === undefined
+      ? {}
+      : {
+          shapes: slide.shapes.map((shape) => ({
+            ...shape,
+            fill: paint(shape.fill) ?? null,
+            content: shape.content.type === 'picture' ? { ...shape.content, media: place(shape.content.media) } : shape.content,
+          })),
+        }),
+  }));
+}
+
 /** Slides as a pptx PowerPoint opens and `readPresentation` reads back to the same slides. */
 function writeSlides(presentation: PptxInput, write: (writer: PptxWriter, json: string) => Uint8Array): Uint8Array {
   ready();
   const { widthEmu, heightEmu, slides, media, macroProject } = presentation;
   const writer = new PptxWriter();
   try {
-    for (const item of media ?? []) {
+    // The writer numbers the images by the order they are added; a shape names an item by its
+    // `index`, which need not be its place in the list, so the names are turned into places.
+    const places = new Map<number, number>();
+    (media ?? []).forEach((item, place) => {
       writer.addMedia(toBytes(item instanceof Uint8Array ? item : 'bytes' in item ? item.bytes : item));
-    }
+      const index = item instanceof Uint8Array || !('bytes' in item) ? place : item.index;
+      if (!places.has(index)) places.set(index, place);
+    });
     if (macroProject !== undefined) {
       call(() => writer.setMacroProject(macroProject));
     }
-    const json = JSON.stringify({ widthEmu, heightEmu, slides: slides ?? [] });
+    const json = JSON.stringify({ widthEmu, heightEmu, slides: slidesByMediaPlace(slides ?? [], places) });
     return call(() => write(writer, json));
   } finally {
     writer.free();

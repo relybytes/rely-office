@@ -324,7 +324,13 @@ from the layout or the master is marked `inherited`, so an editor can show it lo
 From JavaScript: `readPresentation(bytes, limits?)` returns `{ widthEmu, heightEmu, slides, media,
 truncated }`, the slides tagged by `type` like the tree's blocks, and `writePptx({ widthEmu,
 heightEmu, slides, media })` and `writeOdp(...)` write them; `convertToPptx(bytes)` reads a ppt, an
-odp or a pptx and writes it as a pptx in one call.
+odp or a pptx and writes it as a pptx in one call. A picture, a picture fill or a background names
+its image by `MediaItem.index`, which need not be the item's place in `media` (shared slides leave
+gaps); bare bytes in `media` are named by their place.
+
+A `roundRect` with the default corners reads as a rounded rectangle, which is written back as the
+same preset; one with other corners reads as its path. An odp's `draw:transform` angle is written
+in full and read to the micro degree, so whole-degree rotations read back whole.
 
 ## Writing an odp
 

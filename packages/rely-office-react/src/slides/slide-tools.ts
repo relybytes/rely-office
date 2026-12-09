@@ -261,6 +261,14 @@ export function pastedShapes(shapes: SlideShape[], offset: number, slide: { widt
   });
 }
 
+/** Whether two images hold the same bytes, so a pasted picture can reuse the one already there. */
+function sameBytes(first: Uint8Array, second: Uint8Array): boolean {
+  if (first === second) return true;
+  if (first.length !== second.length) return false;
+  for (let index = 0; index < first.length; index += 1) if (first[index] !== second[index]) return false;
+  return true;
+}
+
 /**
  * A slide with shapes added and the presentation's images they need: an image from another
  * presentation joins this one's media under a new index.
@@ -272,7 +280,7 @@ export function withPastedShapes(presentation: Presentation, slideIndex: number,
     if (remap.has(index)) return remap.get(index)!;
     const source = copied.media.find((item) => item.index === index);
     const same = presentation.media.find((item) => item.index === index);
-    if (!source || (same && same.bytes.length === source.bytes.length && same.contentType === source.contentType)) {
+    if (!source || (same && same.contentType === source.contentType && sameBytes(same.bytes, source.bytes))) {
       remap.set(index, index);
       return index;
     }
@@ -348,43 +356,117 @@ export function newTableShape(frame: Frame, rows: number, columns: number): Slid
   };
 }
 
-/** A table with a row added after one, its cells as empty as the row's were filled. */
-export function withTableRow(table: SlideTable, after: number): SlideTable {
-  const template = table.rows[Math.min(Math.max(after, 0), table.rows.length - 1)];
-  const row = {
-    heightEmu: template.heightEmu,
-    cells: template.cells.map((cell) => ({ ...cell, body: { ...cell.body, paragraphs: emptyBody().paragraphs }, colSpan: 1, rowSpan: 1, covered: false })),
-  };
-  return { ...table, rows: [...table.rows.slice(0, after + 1), row, ...table.rows.slice(after + 1)] };
+/** A cell of a table. */
+type TableCell = SlideTable['rows'][number]['cells'][number];
+
+/** A merged cell: where it starts and how many rows and columns it spans. */
+interface Merge {
+  row: number;
+  column: number;
+  rowSpan: number;
+  colSpan: number;
 }
 
-/** A table with a column added after one. */
+/** The merged cells of a table, those spanning more than one row or column. */
+function tableMerges(table: SlideTable): Merge[] {
+  const merges: Merge[] = [];
+  table.rows.forEach((row, rowIndex) =>
+    row.cells.forEach((cell, column) => {
+      if (cell.covered) return;
+      const rowSpan = Math.max(1, cell.rowSpan);
+      const colSpan = Math.max(1, cell.colSpan);
+      if (rowSpan > 1 || colSpan > 1) merges.push({ row: rowIndex, column, rowSpan, colSpan });
+    }),
+  );
+  return merges;
+}
+
+/** A cell emptied of its text and merge, to fill a new row or column. */
+function emptiedCell(cell: TableCell): TableCell {
+  return { ...cell, body: { ...cell.body, paragraphs: emptyBody().paragraphs }, colSpan: 1, rowSpan: 1, covered: false };
+}
+
+/**
+ * A table with a row added after one, its cells as empty as the row's were filled. A row added
+ * inside a vertical merge joins it, as in PowerPoint.
+ */
+export function withTableRow(table: SlideTable, after: number): SlideTable {
+  const template = table.rows[Math.min(Math.max(after, 0), table.rows.length - 1)];
+  const inside = tableMerges(table).filter((merge) => merge.row <= after && merge.row + merge.rowSpan - 1 > after);
+  const row = {
+    heightEmu: template.heightEmu,
+    cells: template.cells.map((cell, column) => ({
+      ...emptiedCell(cell),
+      covered: inside.some((merge) => column >= merge.column && column < merge.column + merge.colSpan),
+    })),
+  };
+  const rows = table.rows.map((each, rowIndex) => {
+    const grown = inside.filter((merge) => merge.row === rowIndex);
+    if (grown.length === 0) return each;
+    return { ...each, cells: each.cells.map((cell, column) => (grown.some((merge) => merge.column === column) ? { ...cell, rowSpan: cell.rowSpan + 1 } : cell)) };
+  });
+  return { ...table, rows: [...rows.slice(0, after + 1), row, ...rows.slice(after + 1)] };
+}
+
+/** A table with a column added after one. A column added inside a horizontal merge joins it. */
 export function withTableColumn(table: SlideTable, after: number): SlideTable {
   const width = table.columnWidthsEmu[Math.min(Math.max(after, 0), table.columnWidthsEmu.length - 1)];
+  const inside = tableMerges(table).filter((merge) => merge.column <= after && merge.column + merge.colSpan - 1 > after);
   return {
     ...table,
     columnWidthsEmu: [...table.columnWidthsEmu.slice(0, after + 1), width, ...table.columnWidthsEmu.slice(after + 1)],
-    rows: table.rows.map((row) => {
+    rows: table.rows.map((row, rowIndex) => {
       const template = row.cells[Math.min(Math.max(after, 0), row.cells.length - 1)];
-      const cell = { ...template, body: { ...template.body, paragraphs: emptyBody().paragraphs }, colSpan: 1, rowSpan: 1, covered: false };
-      return { ...row, cells: [...row.cells.slice(0, after + 1), cell, ...row.cells.slice(after + 1)] };
+      const cell = { ...emptiedCell(template), covered: inside.some((merge) => rowIndex >= merge.row && rowIndex < merge.row + merge.rowSpan) };
+      const cells = row.cells.map((each, column) =>
+        inside.some((merge) => merge.row === rowIndex && merge.column === column) ? { ...each, colSpan: each.colSpan + 1 } : each,
+      );
+      return { ...row, cells: [...cells.slice(0, after + 1), cell, ...cells.slice(after + 1)] };
     }),
   };
 }
 
-/** A table without a row; the last one stays. */
+/**
+ * A table without a row; the last one stays. A merge that spans the row gets one row shorter;
+ * one that starts on it moves its text to the row below.
+ */
 export function withoutTableRow(table: SlideTable, row: number): SlideTable {
   if (table.rows.length <= 1) return table;
-  return { ...table, rows: table.rows.filter((_, index) => index !== row) };
+  const merges = tableMerges(table).filter((merge) => merge.rowSpan > 1 && merge.row <= row && merge.row + merge.rowSpan - 1 >= row);
+  const rows = table.rows.map((each, rowIndex) => ({
+    ...each,
+    cells: each.cells.map((cell, column) => {
+      const merge = merges.find((candidate) => candidate.column === column);
+      if (!merge) return cell;
+      // The anchor gets one row shorter where it stays; where its row goes, the cell below takes its place.
+      if (merge.row === rowIndex && rowIndex !== row) return { ...cell, rowSpan: cell.rowSpan - 1 };
+      if (merge.row === row && rowIndex === row + 1) return { ...table.rows[row].cells[column], rowSpan: merge.rowSpan - 1, covered: false };
+      return cell;
+    }),
+  }));
+  return { ...table, rows: rows.filter((_, index) => index !== row) };
 }
 
-/** A table without a column; the last one stays. */
+/**
+ * A table without a column; the last one stays. A merge that spans the column gets one column
+ * narrower; one that starts on it moves its text to the column on the right.
+ */
 export function withoutTableColumn(table: SlideTable, column: number): SlideTable {
   if (table.columnWidthsEmu.length <= 1) return table;
+  const merges = tableMerges(table).filter((merge) => merge.colSpan > 1 && merge.column <= column && merge.column + merge.colSpan - 1 >= column);
   return {
     ...table,
     columnWidthsEmu: table.columnWidthsEmu.filter((_, index) => index !== column),
-    rows: table.rows.map((row) => ({ ...row, cells: row.cells.filter((_, index) => index !== column) })),
+    rows: table.rows.map((row, rowIndex) => {
+      const cells = row.cells.map((cell, columnIndex) => {
+        const merge = merges.find((candidate) => candidate.row === rowIndex);
+        if (!merge) return cell;
+        if (merge.column === columnIndex && columnIndex !== column) return { ...cell, colSpan: cell.colSpan - 1 };
+        if (merge.column === column && columnIndex === column + 1) return { ...row.cells[column], colSpan: merge.colSpan - 1, covered: false };
+        return cell;
+      });
+      return { ...row, cells: cells.filter((_, index) => index !== column) };
+    }),
   };
 }
 

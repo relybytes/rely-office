@@ -367,7 +367,15 @@ export const SlideEditor = forwardRef(function SlideEditor(
   const updateTable = (change: (table: SlideTable) => SlideTable) => {
     if (primary === null) return;
     updateSlide((current) =>
-      withShape(current, primary, (target) => (target.content.type === 'table' ? { ...target, content: { type: 'table', ...change(target.content) } } : target)),
+      withShape(current, primary, (target) => {
+        if (target.content.type !== 'table') return target;
+        const table = change(target.content);
+        // The frame grows and shrinks with the rows and columns, as a PowerPoint table does.
+        const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+        const width = target.frame.width + sum(table.columnWidthsEmu) - sum(target.content.columnWidthsEmu);
+        const height = target.frame.height + sum(table.rows.map((row) => row.heightEmu)) - sum(target.content.rows.map((row) => row.heightEmu));
+        return { ...target, frame: { ...target.frame, width: Math.max(1, width), height: Math.max(1, height) }, content: { type: 'table', ...table } };
+      }),
     );
   };
 
