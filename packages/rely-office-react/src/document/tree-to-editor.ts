@@ -139,7 +139,7 @@ function mapBlock(block: Block, context: MappingContext): JSONContent[] {
       return [
         {
           type: 'codeBlock',
-          attrs: { language: null },
+          attrs: { language: block.language ?? null },
           ...(block.text.length > 0 ? { content: [{ type: 'text', text: block.text }] } : {}),
         },
       ];

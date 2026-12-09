@@ -176,8 +176,16 @@ function mapNode(node: JSONContent, context: WalkContext): Block[] {
       return flattenList(node, 0, allocateListId(node, context), []);
     case 'blockquote':
       return [{ type: 'blockquote', blocks: mapNodes(node.content, context) }];
-    case 'codeBlock':
-      return [{ type: 'codeBlock', text: plainText(node) }];
+    case 'codeBlock': {
+      const language = node.attrs?.language;
+      return [
+        {
+          type: 'codeBlock',
+          text: plainText(node),
+          ...(typeof language === 'string' && language.trim() !== '' ? { language: language.trim() } : {}),
+        },
+      ];
+    }
     case 'horizontalRule':
       return [{ type: 'horizontalRule' }];
     case 'table': {
