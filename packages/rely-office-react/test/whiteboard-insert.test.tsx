@@ -644,13 +644,27 @@ describe('drops and the insertion API (P1.5)', () => {
 
   it('refuses a drop past the limit of 100 images with the notice', async () => {
     const media: BoardMediaFile[] = Array.from({ length: 100 }, (_, index) => ({ path: `media/${index.toString(16).padStart(64, '0')}.png`, bytes: png(index) }));
+    const objects: BoardImage[] = media.map((item, index) => ({ id: `i${index}`, type: 'image', x: index * 10, y: 0, width: 10, height: 10, media: item.path }));
     const ref = createRef<WhiteboardEditorHandle>();
-    const view = render(<WhiteboardEditor ref={ref} board={{ board: { formatVersion: '1.0' }, media }} viewMode="edit" />);
+    const view = render(<WhiteboardEditor ref={ref} board={{ board: { formatVersion: '1.0', objects }, media }} viewMode="edit" />);
     const stage = view.container.querySelector('.rely-board-stage')!;
     dragEvent('drop', stage, [300, 300], dataTransfer({ files: [droppedFile(png(200))] }));
     await wait(50);
     expect(screen.getByRole('alert').textContent).toBe(L.imageLimit);
-    expect(objectsOf(ref)).toHaveLength(0);
+    expect(objectsOf(ref)).toHaveLength(100);
+  });
+
+  it('images deleted from the board do not count against the image limit', async () => {
+    // The bytes of 100 images the board no longer shows, kept for an undo.
+    const media: BoardMediaFile[] = Array.from({ length: 100 }, (_, index) => ({ path: `media/${index.toString(16).padStart(64, '0')}.png`, bytes: png(index) }));
+    const ref = createRef<WhiteboardEditorHandle>();
+    render(<WhiteboardEditor ref={ref} board={{ board: { formatVersion: '1.0' }, media }} viewMode="edit" />);
+    let result: Awaited<ReturnType<WhiteboardEditorHandle['insertImage']>> | undefined;
+    await act(async () => {
+      result = await ref.current!.insertImage(png(200));
+    });
+    expect(result!.ok).toBe(true);
+    expect(ofType<BoardImage>(ref, 'image')).toHaveLength(1);
   });
 
   it('drops text as notes, and lets the host claim a drop first', () => {

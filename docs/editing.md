@@ -310,8 +310,8 @@ and layout and every shape on the slide itself:
 | a `Path` geometry | `a:custGeom` in the shape's own size, each path with its fill and stroke switches |
 | fill, line, rotation | `a:solidFill`, `a:gradFill` with its stops and its angle or centre, `a:blipFill` stretched or tiled with the image stored once; `a:ln` with its width, `rot` on `a:xfrm` |
 | `Text` | a `p:txBody` with its insets, anchor and wrapping; each paragraph's level, alignment, indents, line spacing, spacing and bullet or numbering; runs with size, bold, italic, underline, strike, colour and font, line breaks as `a:br` |
-| `Picture` | `p:pic` with the image stored once in `ppt/media/`, EMF and WMF included; an image PowerPoint does not show (unknown bytes) is left out |
-| `Table` | a `graphicFrame` holding an `a:tbl` with column widths, row heights, cell text and fills, `gridSpan`, `rowSpan`, and `hMerge` on a covered cell |
+| `Picture` | `p:pic` with the image stored once in `ppt/media/`, EMF and WMF included; its `crop` as `a:srcRect`, its mirroring as `flipH` and `flipV` and its `alt` as the `descr` of `p:cNvPr`, read back the same; an odp keeps the crop as `fo:clip`, the mirroring as `style:mirror` and the description as `svg:desc`; an image PowerPoint does not show (unknown bytes) is left out |
+| `Table` | a `graphicFrame` holding an `a:tbl` with column widths, row heights, cell text and fills, `gridSpan`, `rowSpan`, and `hMerge` on a covered cell; an odp writes a covered cell with its style, so its fill is back when the merge is undone |
 | `notes` | a notes slide over a notes master, the text in its body placeholder |
 | `hidden` | `show="0"` on the slide |
 | `transition` | `p:transition` with its effect, direction, speed, `advClick` and `advTm` |
@@ -480,7 +480,9 @@ after row 1 goes, still reading "this cell". A rule's formula must parse; a shee
 - a date in the locale's order (`27/10/2026` in Italian, `10/27/2026` in English, `-` works as
   well as `/`), an ISO date (`2026-10-27`), either with a time after it, or a time alone (`14:30`,
   `14:30:15`) is its serial number; a two-digit year is 2000 to 2029 for `00` to `29` and 1930 to
-  1999 otherwise, as Excel reads it, and an impossible date (`31/02/2026`) stays text;
+  1999 otherwise, as Excel reads it, and an impossible date (`31/02/2026`) stays text; a day and
+  a month without the year (`27/10`, `1-2` in Italian, `10/27` in English) is a date of the year
+  of `set_today`, shown `dd-mmm` as Excel shows it, and stays text while no day is set;
 - `TRUE` and `FALSE`, or `VERO` and `FALSO`, are booleans;
 - an empty text clears the cell, keeping its format.
 
@@ -853,7 +855,9 @@ its cells hold now, so a chart follows an edit; the drawing is kept until the wo
 change of a chart included. Every chart is drawn, the ones no spec describes too, by the same SVG
 drawer that draws a chart in a rendered page. `Workbook::pictures_in(sheet, locale)` writes the
 numbers of the axes and labels as the locale writes them, `0,5` or `0.5`; `pictures` writes them
-in Italian.
+in Italian. Each drawing carries the crop, rotation and mirroring of its picture (`a:srcRect`,
+`a:xfrm`), which the grid draws as Excel does; `SheetGrid` also draws the pictures and charts
+anchored in frozen rows or columns in their frozen pane.
 
 ### A sheet put back
 
@@ -994,8 +998,13 @@ digits such as `000-0000` as `number:embedded-text`, all read back the same, fro
 files too), merges, column widths and row
 heights, conditional formats and validations as LibreOffice writes them, the defined names and the
 comments. Each picture is written as an image and each chart a spec describes as a chart object
-reading the same cells, both in a frame anchored to their cell; a chart no spec describes is
-written as the picture it is drawn as. A sheet read from an ods gets the same drawing a sheet of an
+reading the same cells, both in a frame anchored to their cell, its offset from the cell's corner;
+a chart no spec describes is written as the picture it is drawn as. A cropped or mirrored picture
+gets a graphic style with `fo:clip` and `style:mirror`; a rotation is not written. The content
+carries `table:calculation-settings` with wildcards on and regular expressions off, so LibreOffice
+matches the criteria of `SUMIF`, `COUNTIF`, `VLOOKUP` and `MATCH` as Excel and the engine do.
+Reading an ods, a frame in a cell keeps its offset inside the cell, and a frame placed on the sheet
+(`table:shapes`) is anchored in the cell it starts in, so an xlsx saved from it names that cell. A sheet read from an ods gets the same drawing a sheet of an
 xlsx carries, built from its pictures and charts, so they are edited the same way and an xlsx saved
 from it keeps them as charts. Pivot tables are written as data pilot tables. An xls is always saved
 as xlsx.

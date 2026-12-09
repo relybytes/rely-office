@@ -7,6 +7,27 @@ below 1.0, a minor version may change the API.
 
 ### Fixed
 
+- Slides: the crop of a picture (`a:srcRect`, `fo:clip`, a filled picture placeholder's
+  included), its mirroring (`flipH`, `style:mirror`) and its description (`descr`) are read, shown
+  and saved instead of the whole image stretched unmirrored.
+- Slides: a picture keeps its proportions when a corner is dragged, as in PowerPoint, and Shift
+  keeps any shape's.
+- Slides: the same image inserted or pasted again is stored once.
+- Slides: a table cell a merge covers keeps its fill through an odp.
+- Whiteboards: images deleted from the board no longer count against the limit of 100 images and
+  20 MB, and an image over 2 MB copied to another board keeps its bytes.
+- Sheets: a picture or chart anchored in a cell of an ods keeps its offset inside the cell, and one
+  placed on the sheet stays where it was instead of jumping to A1; an xlsx saved from it anchors
+  it in the cell it starts in.
+- Sheets: an ods tells LibreOffice to match criteria with wildcards and without regular
+  expressions, so `SUMIF(A1:A5;"a*";B1:B5)` and `VLOOKUP("b?";...)` give there what they give in
+  Excel and in the engine.
+- Sheets: pictures and charts anchored in frozen rows or columns are drawn in the frozen pane
+  instead of hidden behind it.
+- Sheets: a cropped, rotated or mirrored picture is drawn cropped, rotated and mirrored, and an
+  ods keeps its crop and mirroring.
+- Sheets: a day and a month typed without the year (`27/10`) is a date of the current year, as in
+  Excel, once the workbook knows today's date.
 - Documents: a collaborator who joins while the document is being seeded keeps its pictures, so
   its save no longer drops every image it shows.
 - Documents: the crop, rotation and mirroring of a picture (`a:srcRect`, `a:xfrm rot`, `flipH`,

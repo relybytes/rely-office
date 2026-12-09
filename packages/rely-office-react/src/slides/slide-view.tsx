@@ -284,7 +284,13 @@ export function ShapeView({
         <TextBodyView body={content} scale={scale} editable={editingText} onCommit={onCommitText} />
       ) : null}
       {content.type === 'picture' && media.has(content.media) ? (
-        <img className="rely-slide-picture" src={media.get(content.media)} alt="" draggable={false} />
+        <img
+          className="rely-slide-picture"
+          src={media.get(content.media)}
+          alt={content.alt ?? ''}
+          draggable={false}
+          style={slidePictureStyle(content)}
+        />
       ) : null}
       {content.type === 'table' ? (
         <TableView
@@ -348,4 +354,38 @@ export function SlideView({
       ))}
     </div>
   );
+}
+
+/**
+ * How a cropped or mirrored picture fills its frame, as PowerPoint draws it: the whole image
+ * stretched so the part the crop keeps fills the frame, the rest clipped, then mirrored. The
+ * offsets and sizes are shares of the frame.
+ */
+export function slidePictureStyle(content: {
+  crop?: [number, number, number, number];
+  flipHorizontal?: boolean;
+  flipVertical?: boolean;
+}): CSSProperties | undefined {
+  const flipped = content.flipHorizontal || content.flipVertical;
+  if (!content.crop && !flipped) return undefined;
+  const [left, top, right, bottom] = (content.crop ?? [0, 0, 0, 0]).map((side) => side / 1_000);
+  const keptWidth = Math.max(1, 100 - left - right);
+  const keptHeight = Math.max(1, 100 - top - bottom);
+  const share = (value: number) => `${Math.round(value * 1000) / 1000}%`;
+  return {
+    position: 'absolute',
+    maxWidth: 'none',
+    left: share((-left / keptWidth) * 100),
+    top: share((-top / keptHeight) * 100),
+    width: share((100 / keptWidth) * 100),
+    height: share((100 / keptHeight) * 100),
+    // The part kept, in shares of the image; the frame is mirrored about its own centre.
+    clipPath: `inset(${share(top)} ${share(right)} ${share(bottom)} ${share(left)})`,
+    ...(flipped
+      ? {
+          transform: `scale(${content.flipHorizontal ? -1 : 1}, ${content.flipVertical ? -1 : 1})`,
+          transformOrigin: `${share(left + keptWidth / 2)} ${share(top + keptHeight / 2)}`,
+        }
+      : {}),
+  };
 }

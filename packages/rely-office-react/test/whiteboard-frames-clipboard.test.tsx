@@ -136,3 +136,28 @@ describe('whiteboard onChange', () => {
     expect(((onChange.mock.lastCall![0] as BoardJson).objects![0] as BoardNote).x).toBeGreaterThan(0);
   });
 });
+
+describe('images copied between boards', () => {
+  test('an image over 2 MB, under the limit of a board image, is copied with its bytes', () => {
+    const big = new Uint8Array(3 * 1024 * 1024);
+    big.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const path = `media/${'a'.repeat(64)}.png`;
+    const board: BoardJson = { formatVersion: '1.0', objects: [{ id: 'p', type: 'image', x: 0, y: 0, width: 200, height: 100, media: path }] };
+    const ref = createRef<WhiteboardEditorHandle>();
+    const view = render(<WhiteboardEditor ref={ref} board={{ board, media: [{ path, bytes: big }] }} viewMode="edit" />);
+    const root = view.container.querySelector('.rely-whiteboard-editor') as HTMLElement;
+    const svg = view.container.querySelector('svg.rely-board-canvas') as SVGSVGElement;
+    root.focus();
+    click(svg, [100, 50]);
+    const clip = clipboard();
+    fireEvent.copy(root, clip.event);
+    const copied = JSON.parse(clip.data.get(BOARD_CLIPBOARD_TYPE)!) as { media: { path: string }[] };
+    expect(copied.media.map((item) => item.path)).toEqual([path]);
+    view.unmount();
+
+    const other = open({ formatVersion: '1.0' });
+    other.root.focus();
+    fireEvent.paste(other.root, clip.event);
+    expect(other.ref.current!.media().map((item) => item.bytes.length)).toEqual([big.length]);
+  });
+});

@@ -349,3 +349,56 @@ describe('transitions, animations and the show', () => {
     expect(screen.queryByRole('dialog', { name: 'Slide show' })).toBeNull();
   });
 });
+
+describe('SlideEditor, pictures', () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  function withPicture(content: Partial<{ crop: [number, number, number, number]; flipHorizontal: boolean; alt: string }> = {}) {
+    const deck: Presentation = {
+      widthEmu: WIDTH,
+      heightEmu: HEIGHT,
+      truncated: false,
+      media: [{ index: 0, contentType: 'image/png', bytes: PNG }],
+      slides: [
+        {
+          shapes: [
+            {
+              frame: { x: 1_000_000, y: 1_000_000, width: 4_000_000, height: 3_000_000 },
+              rotation: 0,
+              geometry: { type: 'rectangle' },
+              fill: null,
+              line: null,
+              content: { type: 'picture', media: 0, ...content },
+            },
+          ],
+        },
+      ],
+    };
+    const ref = createRef<SlideEditorHandle>();
+    const view = render(<SlideEditor ref={ref} presentation={deck} />);
+    const canvas = screen.getByRole('group', { name: 'Slide' });
+    return { ref, canvas, view };
+  }
+
+  test('a picture keeps its proportions when a corner is dragged', () => {
+    const { ref, canvas } = withPicture();
+    fireEvent.pointerDown(within(canvas).getByRole('button', { name: 'Shape 1' }), { button: 0 });
+    fireEvent.pointerUp(window);
+    const handle = within(canvas).getByLabelText('Resize bottomRight');
+    fireEvent.pointerDown(handle, { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(window, { clientX: 200, clientY: 20 });
+    fireEvent.pointerUp(window);
+    const { frame } = current(ref).slides[0].shapes![0];
+    expect(frame.width / frame.height).toBeCloseTo(4 / 3, 2);
+    expect(frame.width).toBeGreaterThan(4_000_000);
+  });
+
+  test('a cropped and mirrored picture is drawn cropped and mirrored, with its description', () => {
+    const { view } = withPicture({ crop: [25_000, 0, 10_000, 0], flipHorizontal: true, alt: 'Logo' });
+    const image = view.container.querySelector('img.rely-slide-picture') as HTMLImageElement;
+    expect(image.alt).toBe('Logo');
+    // The 65% kept fills the frame: the whole image is 100 / 65 of it, moved 25 / 65 left.
+    expect(image.style.width).toBe('153.846%');
+    expect(image.style.left).toBe('-38.462%');
+    expect(image.style.transform).toBe('scale(-1, 1)');
+  });
+});
