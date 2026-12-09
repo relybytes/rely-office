@@ -113,7 +113,7 @@ export function extractText(
   limits?: Limits,
 ): ExtractedText;
 
-/** The sheets of a spreadsheet (xlsx, xls, ods, csv, tsv) as tables of displayed values. */
+/** The sheets of a spreadsheet (xlsx, xls, Excel 2003 XML, ods, csv, tsv) as tables of displayed values. */
 export function readSheets(bytes: DocumentBytes, fileName?: string, limits?: Limits): Workbook;
 
 /**
@@ -131,7 +131,7 @@ export function readDocumentTree(
 ): DocumentTree;
 
 /**
- * A document (docx, xlsx, xls, ods, csv, tsv, pptx, odt, odp, doc, ppt) typeset through Typst
+ * A document (docx, xlsx, xls, Excel 2003 XML, ods, csv, tsv, pptx, odt, odp, doc, ppt) typeset through Typst
  * with the fonts of the package, to PDF and PNG. The typesetter loads on the first call.
  */
 export function render(bytes: DocumentBytes, fileName?: string, options?: RenderOptions): Rendered;
@@ -198,7 +198,10 @@ export function writeOdp(presentation: PptxInput): Uint8Array;
 /** A new workbook with one empty sheet, Foglio1. */
 export function createSheet(options?: SheetOptions): SheetDocument;
 
-/** A workbook opened from xlsx, xls, ods, csv or tsv; a CSV is read in the locale. */
+/**
+ * A workbook opened from xlsx, xls, Excel 2003 XML, ods, csv or tsv; a CSV is read in the locale.
+ * Excel 2003 XML is read only: `save` writes it as an xlsx.
+ */
 export function openSheet(bytes: DocumentBytes, fileName?: string, options?: SheetOptions): SheetDocument;
 
 /** A `.rboard` read strictly: `INVALID_BOARD`, `UNSUPPORTED_VERSION`, `TOO_LARGE`. */

@@ -143,6 +143,48 @@ test('reads sheets', () => {
   assert.equal(workbook.date1904, false);
 });
 
+test('reads an Excel 2003 XML workbook and saves it as xlsx', () => {
+  const xml = Buffer.from(
+    '<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>' +
+      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
+      '<Styles><Style ss:ID="date"><NumberFormat ss:Format="Short Date"/></Style></Styles>' +
+      '<Worksheet ss:Name="Conti"><Table>' +
+      '<Row><Cell><Data ss:Type="Number">2</Data></Cell><Cell><Data ss:Type="Number">3</Data></Cell>' +
+      '<Cell ss:Formula="=RC[-2]+RC[-1]"><Data ss:Type="Number">5</Data></Cell></Row>' +
+      '<Row><Cell ss:StyleID="date"><Data ss:Type="DateTime">2026-10-27T00:00:00.000</Data></Cell></Row>' +
+      '</Table></Worksheet></Workbook>',
+  );
+  assert.equal(office.detectFormat(xml, 'conti.xls'), 'xmlss');
+  const workbook = office.readSheets(xml, 'conti.xls');
+  assert.equal(workbook.format, 'xmlss');
+  assert.equal(workbook.date1904, false);
+  assert.deepEqual(workbook.sheets[0].rows, [
+    ['2', '3', '5'],
+    ['10/27/2026', '', ''],
+  ]);
+  assert.match(office.extractText(xml).text, /^Conti\n2\t3\t5\n/);
+  const sheet = office.openSheet(xml, 'conti.xls', { locale: 'en' });
+  try {
+    assert.equal(sheet.input(0, 0, 2), '=A1+B1');
+    sheet.setInput(0, 0, 0, '10');
+    assert.equal(sheet.cells(0, { top: 0, left: 2, bottom: 0, right: 2 })[0].display, '13');
+    const saved = sheet.save();
+    assert.equal(office.detectFormat(saved), 'xlsx');
+    assert.equal(office.readSheets(saved, 'conti.xlsx').sheets[0].rows[0][2], '13');
+  } finally {
+    sheet.free();
+  }
+});
+
+test('keeps the language of a code block', () => {
+  const tree = office.readDocumentTree(Buffer.from('```rust\nfn a() {}\n```\n'), undefined, undefined, 'nota.md');
+  assert.deepEqual(tree.blocks, [{ type: 'codeBlock', text: 'fn a() {}', language: 'rust' }]);
+  const markdown = office.writeMarkdown(tree);
+  assert.match(markdown, /^```rust\nfn a\(\) \{\}\n```/);
+  const html = office.writeHtml({ blocks: [{ type: 'codeBlock', text: 'x', language: '"><b>' }] });
+  assert.ok(html.includes('<pre><code>x</code></pre>'));
+});
+
 test('reads and keeps the 1904 date system of a workbook', () => {
   // An ods whose null date is 1 January 1904, as a workbook made on an early Mac counts.
   const ods = storedZip([
