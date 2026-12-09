@@ -92,6 +92,9 @@ below 1.0, a minor version may change the API.
   screen readers no longer announce them as toggle buttons.
 - Text: in a shared text, another client's edit no longer moves the local caret to the end of the
   text, and Ctrl+Z and Ctrl+Y work under React StrictMode (Next.js in development).
+- Text: a Windows-1252 file holding the bytes 0x81, 0x8D, 0x8F, 0x90 or 0x9D is saved back in
+  Windows-1252 byte for byte instead of being converted to UTF-8 with a warning.
+- Text: a U+FEFF right after the byte order mark is kept as text instead of being dropped.
 - Whiteboard: Enter, Space and Delete pressed on a button of the contents panel (or the vote, the
   timer, a hint) work the button instead of editing or deleting the canvas selection.
 - Whiteboard: F2 or Enter on a selected image or pen stroke no longer opens a text box that

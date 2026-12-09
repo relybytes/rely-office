@@ -47,7 +47,9 @@ export function dominantLineEnding(text: string): LineEnding {
 
 /**
  * The bytes of a plain text file as text: a byte order mark decides the encoding, valid UTF-8 is
- * UTF-8, and anything else is read as Windows-1252, which every byte decodes in.
+ * UTF-8, and anything else is read as Windows-1252, which every byte decodes in (the five bytes
+ * Windows-1252 leaves undefined, 0x81, 0x8D, 0x8F, 0x90 and 0x9D, become the control characters of
+ * the same number and are written back as those bytes).
  */
 export function readTextFile(bytes: Uint8Array): TextFile {
   let encoding: TextEncodingName;
@@ -72,7 +74,8 @@ export function readTextFile(bytes: Uint8Array): TextFile {
       encoding = 'windows-1252';
     }
   }
-  const raw = new TextDecoder(encoding).decode(body);
+  // The byte order mark is already off the body: a U+FEFF that follows it is text and stays.
+  const raw = new TextDecoder(encoding, { ignoreBOM: true }).decode(body);
   const lineEnding = dominantLineEnding(raw);
   return { text: raw.replace(/\r\n?/g, '\n'), encoding, byteOrderMark, lineEnding };
 }
@@ -84,12 +87,15 @@ const WINDOWS_1252_HIGH: Record<number, number> = {
   0x2122: 0x99, 0x0161: 0x9a, 0x203a: 0x9b, 0x0153: 0x9c, 0x017e: 0x9e, 0x0178: 0x9f,
 };
 
+/** The bytes Windows-1252 leaves undefined, read as the control character of the same number (WHATWG). */
+const WINDOWS_1252_UNDEFINED = new Set([0x81, 0x8d, 0x8f, 0x90, 0x9d]);
+
 function encodeWindows1252(text: string): { bytes: Uint8Array; lossy: boolean } {
   const bytes = new Uint8Array(text.length);
   let lossy = false;
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
-    if (code < 0x80 || (code >= 0xa0 && code <= 0xff)) {
+    if (code < 0x80 || (code >= 0xa0 && code <= 0xff) || WINDOWS_1252_UNDEFINED.has(code)) {
       bytes[index] = code;
     } else {
       const mapped = WINDOWS_1252_HIGH[code];

@@ -172,7 +172,11 @@ live room.
 `TextEditor` takes `collaboration: { text }`, a `Y.Text`: the file's own text is ignored, and what
 the others type appears as they type it, the caret moved through their changes (`shiftOffset`).
 `readTextFile` and `writeTextFile` keep the file's encoding (UTF-8, UTF-16 LE or BE,
-Windows-1252), its byte order mark and its dominant line ending across a save.
+Windows-1252), its byte order mark and its dominant line ending across a save. A file read and saved
+unchanged comes back byte for byte: a U+FEFF right after the byte order mark is text and stays, and
+the five bytes Windows-1252 leaves undefined (0x81, 0x8D, 0x8F, 0x90, 0x9D) are read as the control
+characters of the same number (as the WHATWG decoder does) and written back as those bytes. Only a
+character Windows-1252 cannot write turns the save into UTF-8, and the editor says so.
 
 ## Spreadsheets
 
