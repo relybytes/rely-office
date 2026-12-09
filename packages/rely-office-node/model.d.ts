@@ -136,15 +136,39 @@ export type Inline =
   | { type: 'hardBreak' }
   /**
    * `media` indexes `DocumentTree.media`; sizes are CSS pixels. A floating image has an
-   * `anchor`; one without stands in the line.
+   * `anchor`; one without stands in the line. `picture` keeps its crop, rotation and mirroring;
+   * `marks` the tracked insertion or deletion it belongs to.
    */
-  | { type: 'image'; media: number; alt?: string; width?: number; height?: number; anchor?: ImageAnchor }
+  | {
+      type: 'image';
+      media: number;
+      alt?: string;
+      width?: number;
+      height?: number;
+      anchor?: ImageAnchor;
+      picture?: PictureLook;
+      marks?: Mark[];
+    }
   /** A footnote or endnote: `note` indexes `DocumentTree.notes`. */
   | { type: 'noteReference'; note: number }
   /** A comment on a point rather than on text: `comment` indexes `DocumentTree.comments`. */
   | { type: 'commentAnchor'; comment: number }
   /** An equation in LaTeX, `\frac{a}{b}`; `display` sets it on a line of its own. */
   | { type: 'math'; latex: string; display: boolean };
+
+/**
+ * How a picture is drawn in its frame, as Word keeps it. `crop` is how much is cut from the
+ * left, top, right and bottom of the image in thousandths of a percent (`a:srcRect`);
+ * `rotation` turns it clockwise in 60,000ths of a degree; `extentEmu` is the size the file gave,
+ * written back while `width` and `height` are still that size in pixels.
+ */
+export interface PictureLook {
+  crop?: [number, number, number, number];
+  rotation?: number;
+  flipHorizontal?: boolean;
+  flipVertical?: boolean;
+  extentEmu?: [number, number];
+}
 
 /** What a floating image's position is measured from. */
 export type AnchorBase = 'page' | 'margin' | 'column' | 'paragraph' | 'line';
@@ -305,6 +329,19 @@ export interface ParagraphFormat {
   shading?: string;
 }
 
+/**
+ * How one level of a list numbers its items, as a Word file defines it: `format` is the
+ * `w:numFmt` (`decimal`, `lowerLetter`, `bullet`, ...), `text` the label with `%1` to `%9` for the
+ * numbers of the levels (the glyph of a bullet), `start` the number the item shows and `font` the
+ * font of the label. A list starts each level at the number of its first item.
+ */
+export interface ListNumbering {
+  format: string;
+  text: string;
+  start: number;
+  font?: string;
+}
+
 export type Block =
   | {
       type: 'heading';
@@ -324,6 +361,8 @@ export type Block =
       level: number;
       listId: number;
       content: Inline[];
+      /** How the item's level numbers its items, as the file defines it. */
+      numbering?: ListNumbering;
       format?: ParagraphFormat;
     }
   /**
@@ -440,11 +479,19 @@ export interface HeadersFooters {
   evenFooter?: Block[];
 }
 
-/** In twentieths of a point; margins top, right, bottom, left. */
+/**
+ * In twentieths of a point; margins top, right, bottom, left. A page of several text columns
+ * gives their number and the gap between them; the header and footer distances from the edge
+ * are given when they are not Word's default.
+ */
 export interface PageSize {
   widthTwips: number;
   heightTwips: number;
   marginsTwips: [number, number, number, number];
+  columns?: number;
+  columnGapTwips?: number;
+  headerDistanceTwips?: number;
+  footerDistanceTwips?: number;
 }
 
 /**
@@ -1082,6 +1129,8 @@ export interface SheetPicture {
   /** A chart is `image/svg+xml`, drawn from the values the file held when it was opened. */
   contentType: string;
   description: string | null;
+  /** The crop, rotation and mirroring of a picture, when it has any. */
+  picture?: PictureLook;
 }
 
 export type ComparisonOperator =
