@@ -77,7 +77,7 @@ structures.
 | `listItem` | `ordered`, `level` (0 outermost), `listId`, `content`, `numbering`, `format` | a paragraph with numbering, from the paragraph or its style; `numFmt` `bullet` is unordered, any other format ordered, `none` is no list |
 | `table` | `rows`: `{ header, cells: { colSpan, rowSpan, blocks, fill?, borders?, verticalAlign? }[] }[]`, `columnWidthsTwips`, `borders`, `cellMarginsTwips` | `w:tbl`; `tblHeader` marks a header row, `gridSpan` the columns, a `vMerge` continuation folds into the cell above; the looks are [below](#the-looks-of-tables-and-paragraphs) |
 | `blockquote` | `blocks` | quote styles; consecutive quote paragraphs share one blockquote |
-| `codeBlock` | `text` | code styles; consecutive code paragraphs are the lines of one block |
+| `codeBlock` | `text`, `language` | code styles; consecutive code paragraphs are the lines of one block. `language` comes from a Markdown fence or an HTML class (see [the language of a code block](editing.md#the-language-of-a-code-block)) and is absent from a docx, a doc and an odt, which have no place for it |
 | `horizontalRule` | | an empty paragraph with a VML rule, a bottom border, or a horizontal line style |
 
 `align` is `left`, `center`, `right` or `justify`, from the paragraph or its style, and absent

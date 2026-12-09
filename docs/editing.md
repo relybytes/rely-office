@@ -395,6 +395,28 @@ together (`MAX_HTML_FONT_FACE_BYTES`, `MAX_HTML_FONT_BYTES`); past them a family
 its stack. Text is escaped in both, and a link that is
 not to the web or to mail is written as text.
 
+### The language of a code block
+
+A `codeBlock` keeps the language its code is written in, `language` in the tree (`Option<String>`
+in Rust, `language?: string` in TypeScript, left out of the JSON when there is none):
+
+| Source | Read from | Written as |
+| --- | --- | --- |
+| Markdown | the info string of a fenced block, ` ```rust ` or `~~~rust`; an indented block has none | the fence followed by the language, ` ```rust ` |
+| HTML | `class="language-rust"` or `class="lang-rust"` on the `code` inside a `pre`, else on the `pre` | `<pre><code class="language-rust">`, the class escaped |
+| document editor | the `language` attribute of TipTap's `codeBlock` node | the same attribute |
+| docx, doc, odt | nothing: the formats have no place for it | nothing: a code block is its `Code` or `Preformatted Text` paragraphs |
+| PDF and PNG | | Typst's `raw` with `lang`, which colours a language it knows |
+
+One function, `code_language` in `rely-office-core`, cleans every language read and every
+language written: it keeps the first word of the info string or class and only when it is 1 to 32
+characters, each a letter, a digit or one of `_ + # . -` (`rust`, `c++`, `c#`, `objective-c`).
+Anything else (`{.python}`, a quote, a backtick, an angle bracket, a longer word) is no language,
+so a language can never close a fence or leave an attribute. Two code paragraphs in a row join
+into one block only when their languages are the same, or both absent. Tested in
+`document/markdown/tests.rs`, `document/html/tests.rs`, `document/convert.rs` and the editor's
+`mapping.test.ts`.
+
 ## Writing a pptx
 
 `write_pptx(&Presentation) -> Vec<u8>` writes the slide model `read_presentation` gives, from a
