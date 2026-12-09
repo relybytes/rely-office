@@ -574,7 +574,7 @@ impl Workbook {
         typed: &str,
         locale: Locale,
     ) -> Result<(), EditError> {
-        let input = Input::parse_typed(typed, locale)?;
+        let input = Input::parse_typed_on(typed, locale, self.today)?;
         self.put(sheet, cell, input)?;
         self.recalculate();
         Ok(())
@@ -593,7 +593,9 @@ impl Workbook {
     ) -> Result<(), EditError> {
         let parsed = inputs
             .iter()
-            .map(|(cell, typed)| Input::parse_typed(typed, locale).map(|input| (*cell, input)))
+            .map(|(cell, typed)| {
+                Input::parse_typed_on(typed, locale, self.today).map(|input| (*cell, input))
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let backup = self
             .sheets
