@@ -13,7 +13,7 @@ use crate::anchors::move_drawing_anchors;
 use crate::charts::rewrite_chart_formulas;
 use crate::formula::{CellAddress, Expr, RangeAddress};
 use crate::model::{DefinedName, EditError, Sheet};
-use crate::rules::rewrite_rule_formulas;
+use crate::rules::{anchor_of, format_formulas, rewrite_rule_formula, rewrite_rule_formulas};
 use crate::value::{ErrorKind, Input};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,12 +142,81 @@ impl Shift {
         }
     }
 
+    /// The index, of the span `first..=last`, that lands first once the span moves: the first
+    /// one that is not deleted, or after a move whichever end comes first.
+    fn first_kept(self, first: u32, last: u32) -> Option<u32> {
+        match self {
+            Self::InsertRows { .. } | Self::InsertColumns { .. } => Some(first),
+            Self::DeleteRows { at, count } | Self::DeleteColumns { at, count } => {
+                let end = at.saturating_add(count);
+                let kept = if (at..end).contains(&first) {
+                    end
+                } else {
+                    first
+                };
+                (kept <= last).then_some(kept)
+            }
+            Self::MoveRows { from, count, to } | Self::MoveColumns { from, count, to } => {
+                if moved_index(first, from, count, to) <= moved_index(last, from, count, to) {
+                    Some(first)
+                } else {
+                    Some(last)
+                }
+            }
+        }
+    }
+
     fn cell(self, cell: CellRef) -> Option<CellRef> {
         if self.rows() {
             Some(CellRef::new(self.index(cell.row)?, cell.column))
         } else {
             Some(CellRef::new(cell.row, self.index(cell.column)?))
         }
+    }
+}
+
+/// The offset from the first cell of a rule's ranges to the cell that becomes their first once
+/// they move; `None` when no range is left.
+fn anchor_offset(ranges: &[CellRange], shift: Shift) -> Option<(i64, i64)> {
+    let anchor = anchor_of(ranges);
+    let kept = ranges.iter().find_map(|range| {
+        if shift.rows() {
+            let row = shift.first_kept(range.first_row, range.last_row)?;
+            Some(CellRef::new(row, range.first_column))
+        } else {
+            let column = shift.first_kept(range.first_column, range.last_column)?;
+            Some(CellRef::new(range.first_row, column))
+        }
+    })?;
+    Some((
+        i64::from(kept.row) - i64::from(anchor.row),
+        i64::from(kept.column) - i64::from(anchor.column),
+    ))
+}
+
+/// Write the formulas of the sheet's rules for the cell that becomes the first of their ranges
+/// once they move, as a spreadsheet keeps them relative to that cell: deleting the first row of
+/// a format whose rule reads `A1>5` leaves a rule that still reads "this cell".
+fn reanchor_rules(sheet: &mut Sheet, shift: Shift) {
+    let reanchor = |ranges: &[CellRange], formulas: Vec<&mut String>| {
+        let Some((rows, columns)) = anchor_offset(ranges, shift) else {
+            return;
+        };
+        if (rows, columns) == (0, 0) {
+            return;
+        }
+        for formula in formulas {
+            rewrite_rule_formula(formula, &mut |expression: &Expr| {
+                offset_relative(expression, rows, columns)
+            });
+        }
+    };
+    for format in &mut sheet.conditional_formats {
+        let ranges = format.ranges.clone();
+        reanchor(&ranges, format_formulas(format));
+    }
+    for validation in &mut sheet.validations {
+        reanchor(&validation.ranges, validation.formulas.iter_mut().collect());
     }
 }
 
@@ -309,6 +378,7 @@ pub(crate) fn shift(
         .filter_map(|(cell, content)| shift.cell(cell).map(|cell| (cell, content)))
         .collect();
     sheets[target].cells = moved;
+    reanchor_rules(&mut sheets[target], shift);
     move_looks(&mut sheets[target], shift);
     sheets[target].comments = std::mem::take(&mut sheets[target].comments)
         .into_iter()

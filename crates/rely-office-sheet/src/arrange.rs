@@ -80,8 +80,42 @@ impl AutoFilter {
     }
 }
 
+/// A text folded for collation: lower case, with the accented Latin letters read as their base
+/// letter, so `èlite` sorts between `Elena` and `falco` as Excel and `LibreOffice` put it.
+fn collation_key(text: &str) -> String {
+    let mut folded = String::with_capacity(text.len());
+    for character in text.chars().flat_map(char::to_lowercase) {
+        let base = match character {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
+            'æ' => "ae",
+            'ç' | 'ć' | 'č' => "c",
+            'ď' | 'đ' => "d",
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => "e",
+            'ğ' => "g",
+            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' | 'ı' => "i",
+            'ł' | 'ľ' | 'ĺ' => "l",
+            'ñ' | 'ń' | 'ň' => "n",
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => "o",
+            'œ' => "oe",
+            'ŕ' | 'ř' => "r",
+            'ß' => "ss",
+            'ś' | 'š' | 'ş' => "s",
+            'ť' | 'ţ' => "t",
+            'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' | 'ų' => "u",
+            'ý' | 'ÿ' => "y",
+            'ź' | 'ż' | 'ž' => "z",
+            other => {
+                folded.push(other);
+                continue;
+            }
+        };
+        folded.push_str(base);
+    }
+    folded
+}
+
 /// The order of two values as a sort puts them in ascending order: numbers, then text without
-/// regard to case, then booleans, then errors.
+/// regard to case or accents, then booleans, then errors.
 pub(crate) fn compare_values(first: &Value, second: &Value) -> Ordering {
     let class = |value: &Value| match value {
         Value::Number(_) => 0,
@@ -92,9 +126,9 @@ pub(crate) fn compare_values(first: &Value, second: &Value) -> Ordering {
     };
     match (first, second) {
         (Value::Number(first), Value::Number(second)) => first.total_cmp(second),
-        (Value::Text(first), Value::Text(second)) => first
-            .to_lowercase()
-            .cmp(&second.to_lowercase())
+        (Value::Text(first), Value::Text(second)) => collation_key(first)
+            .cmp(&collation_key(second))
+            .then_with(|| first.to_lowercase().cmp(&second.to_lowercase()))
             .then_with(|| first.cmp(second)),
         (Value::Bool(first), Value::Bool(second)) => first.cmp(second),
         _ => class(first).cmp(&class(second)),
@@ -127,6 +161,14 @@ fn corners(from: (CellRef, CellRef)) -> CellRange {
         last_row: start.row.max(end.row),
         last_column: start.column.max(end.column),
     }
+}
+
+/// Whether two ranges share a cell.
+fn overlaps(first: &CellRange, second: &CellRange) -> bool {
+    first.first_row <= second.last_row
+        && second.first_row <= first.last_row
+        && first.first_column <= second.last_column
+        && second.first_column <= first.last_column
 }
 
 /// Put back the rows a filter hid, at the heights they had.
@@ -163,13 +205,14 @@ impl Workbook {
     }
 
     /// Sort the rows of a rectangle by its columns, each key a column of the sheet within the
-    /// rectangle. The cells move with their look; a formula that moves keeps pointing where its
-    /// relative references point from its new place, as Excel moves it.
+    /// rectangle. The cells move with their look and their notes; a formula that moves keeps
+    /// pointing where its relative references point from its new place, as Excel moves it.
     ///
     /// # Errors
     ///
     /// [`EditError::NoSuchSheet`], [`EditError::OutOfBounds`] for a key outside the rectangle,
-    /// no key or more than [`MAX_SORT_KEYS`].
+    /// no key or more than [`MAX_SORT_KEYS`], or rows to sort that hold merged cells, which
+    /// Excel refuses to sort as well.
     pub fn sort_range(
         &mut self,
         sheet: usize,
@@ -195,14 +238,22 @@ impl Workbook {
         if first >= range.last_row {
             return Ok(());
         }
-        // Only the rows with something in them take part; the empty ones keep the bottom.
         let source = &self.sheets[sheet];
+        let sorted = CellRange {
+            first_row: first,
+            ..range
+        };
+        if source.merges.iter().any(|merge| overlaps(merge, &sorted)) {
+            return Err(EditError::OutOfBounds);
+        }
+        // Only the rows with something in them take part; the empty ones keep the bottom.
         let mut rows: BTreeSet<u32> = BTreeSet::new();
         for row in first..=range.last_row {
             let start = CellRef::new(row, range.first_column);
             let end = CellRef::new(row, range.last_column);
             if source.cells.range(start..=end).next().is_some()
                 || source.styles.range(start..=end).next().is_some()
+                || source.comments.range(start..=end).next().is_some()
             {
                 rows.insert(row);
             }
@@ -222,6 +273,7 @@ impl Workbook {
         let target = &mut self.sheets[sheet];
         let mut moved_cells: Vec<(CellRef, Cell)> = Vec::new();
         let mut moved_styles: Vec<(CellRef, u32)> = Vec::new();
+        let mut moved_comments = Vec::new();
         for (place, (row, _)) in order.iter().enumerate() {
             let new_row = first + u32::try_from(place).map_err(|_| EditError::OutOfBounds)?;
             let offset = i64::from(new_row) - i64::from(*row);
@@ -245,6 +297,9 @@ impl Workbook {
             for (cell, style) in target.styles.range(start..=end) {
                 moved_styles.push((CellRef::new(new_row, cell.column), *style));
             }
+            for (cell, comment) in target.comments.range(start..=end) {
+                moved_comments.push((CellRef::new(new_row, cell.column), comment.clone()));
+            }
         }
         let inside = |cell: &CellRef| {
             (first..=range.last_row).contains(&cell.row)
@@ -252,8 +307,10 @@ impl Workbook {
         };
         target.cells.retain(|cell, _| !inside(cell));
         target.styles.retain(|cell, _| !inside(cell));
+        target.comments.retain(|cell, _| !inside(cell));
         target.cells.extend(moved_cells);
         target.styles.extend(moved_styles);
+        target.comments.extend(moved_comments);
         self.recalculate();
         Ok(())
     }

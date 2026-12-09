@@ -416,14 +416,19 @@ Each sheet holds its conditional formats and data validations (`sheet_rules` in
   contains, starts or ends with, duplicates and unique values, blanks, errors and date periods,
   each with its differential look (font, fill, borders, number format) and its stop flag.
 - `conditional_looks(sheet)` computes the look each cell takes from the current values, rules in
-  priority order, so an editor draws what Excel draws.
+  priority order, so an editor draws what Excel draws. Most rules are checked inside the sheet's
+  used area only; a blanks rule and a formula rule, which can hold on an empty cell, cover their
+  whole range, except along a whole row or column, where they stop with the used area.
 - `set_validations(sheet, validations)` replaces the validations: whole and decimal numbers, a
   list (inline or from a range), dates, times, text length or a formula, with the input and error
   messages and their style. `validation_at`, `is_valid`, `invalid_cells` and `validation_items`
   (the items a list offers) answer an editor checking a cell.
 
 Ranges move with inserted and deleted rows and columns, and the formulas of rules follow the cells
-they read, sheets renamed and removed included. A rule's formula must parse; a sheet holds at most
+they read, sheets renamed and removed included. A rule's relative references count from the first
+cell of its ranges, as Excel keeps them, so when that cell's row or column is deleted the formula
+is written again for the cell that becomes the first: `A1>5` on `A1:A3` stays `A1>5` on `A1:A2`
+after row 1 goes, still reading "this cell". A rule's formula must parse; a sheet holds at most
 10,000 formats and 10,000 validations (`MAX_RULES`).
 
 ### Typing
@@ -636,7 +641,10 @@ a large workbook keeps fewer steps rather than its size a hundred times over.
 A workbook edited together cannot undo with copies, since a copy would also undo what the others
 wrote. It undoes with a `Region` instead: the cells, looks, merges and comments of one rectangle
 as they were (`Workbook::region`, at most `MAX_REGION_CELLS`, 200,000 cells), put back by
-`Workbook::restore_region`. The WebAssembly document adds what the shared grid needs around it:
+`Workbook::restore_region`. A region keeps every merge that touches its rectangle, whole even where
+it reaches past it, and putting it back drops the merges that touch the rectangle or one of the
+region's merges first: undoing an edit of a merged cell, an unmerge through part of a merge or a
+merge over another brings those merges back. The WebAssembly document adds what the shared grid needs around it:
 `setHistoryEnabled(false)` turns the snapshot history off, `checkpoint` and `rollback` keep the
 workbook as the room last agreed it, and `setLocale` applies another client's input in the locale
 it was typed in. See [collaboration.md](collaboration.md).
@@ -644,9 +652,12 @@ it was typed in. See [collaboration.md](collaboration.md).
 ### Sorting, filtering, freezing and filling
 
 - `sort_range(sheet, window, keys, has_header)` orders the rows of a rectangle by up to 64 keys,
-  each a column and a direction: numbers before text (without case) before booleans before
+  each a column and a direction: numbers before text (without case, an accented Latin letter
+  with its base letter, so `èlite` comes between `Elena` and `falco`) before booleans before
   errors, blank cells last in either direction, equal rows in the order they had. The cells move
-  with their looks, and a formula that moves points from its new row, as Excel moves it.
+  with their looks and their notes, and a formula that moves points from its new row, as Excel
+  moves it. Rows to sort that hold merged cells are refused (`OutOfBounds`), as Excel refuses
+  them.
 - `set_auto_filter(sheet, window)` puts filter buttons on the first row of a rectangle;
   `set_filter_column(sheet, column, shown)` chooses the values a column shows, and the rows whose
   value is left out are hidden, each keeping the height it had to come back to. `filter_choices`
@@ -657,10 +668,15 @@ it was typed in. See [collaboration.md](collaboration.md).
   frozen pane.
 - `fill_range(sheet, source, target)` is the fill handle: the target holds the source and reaches
   past it on one side, and each row or column of the source makes its own series. Numbers follow
-  their least-squares trend (`1, 3` gives `5, 7`), a single date counts days, a text ending in a
-  number counts on keeping its zeros (`Lotto 08`, `Lotto 09`), whatever character comes before the
-  number (`Tavolo n°3`, `Città2`, a non-breaking space), month and weekday names in Italian
-  and English follow the calendar in the case they were written, formulas move their relative
+  their least-squares trend (`1, 3` gives `5, 7`), a single date counts days, dates on the same
+  day of their months a whole number of months apart go on by months (`1 Jan, 1 Mar` gives
+  `1 May, 1 Jul`; a day past the end of a shorter month stays on its last day, as `EDATE`), a text
+  ending in a number counts on keeping its zeros (`Lotto 08`, `Lotto 09`), whatever character
+  comes before the number (`Tavolo n°3`, `Città2`, a non-breaking space), quarters wrap after the
+  fourth (`Q3`, `Qtr3`, `Quarter 3` go on with 4, 1, 2), an English ordinal takes the right suffix
+  (`1st Period` gives `2nd Period`, `3rd Period`), month and weekday names in Italian and English
+  follow the calendar in the case they were written (the first list that holds every source name
+  wins, so `Mar` alone is Italian but `Jan, Feb` is English), formulas move their relative
   references, and anything else repeats with its look. It is one step of the history.
 
 ### Comments
@@ -828,7 +844,9 @@ sheet's tab what a spreadsheet's tab menu offers:
   the names that belong to the sheet. The parts of its drawing and pivot tables get names no other
   sheet uses (as `restore_sheet` renames them) and its pivot caches new ids. The copy's formulas
   name the sheets the original's named; a copy of a hidden sheet is shown, and its macro code name
-  is left out. The caller gives the name: `SheetGrid` uses `copyOfSheet(name, number)`, "Copia di
+  is left out. The copy's formulas, rules, charts and own names that named the sheet itself name
+  the copy, as Excel copies a sheet (`=Sheet1!B1` on the copy reads the copy's B1); those that
+  name other sheets keep them. The caller gives the name: `SheetGrid` uses `copyOfSheet(name, number)`, "Copia di
   Foglio1", cut to 31 characters and numbered until no sheet has it.
 - `move_sheet(from, to)` moves a sheet so it ends at index `to`; the others close the gap, the
   names that belong to each sheet follow it, and formulas, which name sheets by name, are

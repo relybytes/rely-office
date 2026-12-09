@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::edit::rename_references;
 use crate::model::{EditError, MAX_SHEETS, Workbook};
 use crate::snapshot::freshen_parts;
 
@@ -20,7 +21,9 @@ impl Workbook {
     /// Copy a sheet, named `name`, just after it, and return the copy's index. The copy has the
     /// sheet's cells, looks, sizes, merges, rules, validations, comments, filter, frozen panes,
     /// tab colour, pictures, charts and pivot tables, and its own copy of the names that belong
-    /// to the sheet; its formulas name the sheets theirs named. A hidden sheet's copy is shown.
+    /// to the sheet. Its formulas, rules, charts and names that named the sheet itself name the
+    /// copy, as Excel copies a sheet; those naming other sheets keep them. A hidden sheet's
+    /// copy is shown.
     ///
     /// # Errors
     ///
@@ -50,12 +53,19 @@ impl Workbook {
         }
         freshen_parts(&mut copy, self);
         let index = sheet + 1;
-        let own: Vec<_> = self
+        let mut own: Vec<_> = self
             .names
             .iter()
             .filter(|defined| defined.sheet == Some(sheet))
             .cloned()
             .collect();
+        let source_name = source.name.clone();
+        rename_references(
+            std::slice::from_mut(&mut copy),
+            &mut own,
+            &source_name,
+            name,
+        );
         for defined in &mut self.names {
             if let Some(scope) = &mut defined.sheet
                 && *scope >= index

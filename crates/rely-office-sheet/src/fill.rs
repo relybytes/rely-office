@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The fill handle: dragging a selection over its neighbours continues it as a spreadsheet does.
-//! Numbers follow their trend, a date goes on a day at a time, a text ending in a number counts
-//! on, month and weekday names follow the calendar, formulas move their relative references and
-//! anything else repeats.
+//! Numbers follow their trend, a date goes on a day at a time (or a month at a time when the
+//! source dates fall on the same day of their months), a text ending in a number counts on
+//! (quarters wrap after the fourth, ordinals keep a right suffix), month and weekday names follow
+//! the calendar, formulas move their relative references and anything else repeats.
 
 use std::collections::BTreeMap;
 
 use crate::address::{CellRef, MAX_COLUMNS, MAX_ROWS};
+use crate::dates::{date_from_serial, serial_from_date};
 use crate::model::{Cell, EditError, NumberFormat, Workbook};
 use crate::value::Input;
 
@@ -86,6 +88,13 @@ enum Direction {
 enum Series {
     /// A straight line through the numbers: the value at a step counted from the first.
     Trend { start: f64, step: f64 },
+    /// Dates on the same day of their months, a fixed number of months apart.
+    Months {
+        year: i64,
+        month: i64,
+        day: i64,
+        step: i64,
+    },
     /// A text before and after a whole number that counts on.
     Counter {
         prefix: String,
@@ -93,6 +102,11 @@ enum Series {
         start: i64,
         step: i64,
         width: usize,
+        /// An English ordinal suffix (`st`, `nd`, `rd`, `th`) follows the number, written in
+        /// capitals when true.
+        ordinal: Option<bool>,
+        /// The counter runs from 1 to this and starts again, as quarters do.
+        wrap: Option<i64>,
     },
     /// The names of a list, from an index of it.
     Names {
@@ -135,8 +149,19 @@ fn cased(name: &str, case: NameCase) -> String {
     }
 }
 
-/// A text split around its last whole number: `Lotto 07` is `("Lotto ", 7, "", 2)`.
-fn split_counter(text: &str) -> Option<(String, i64, String, usize)> {
+/// A text split around its last whole number.
+struct Split {
+    prefix: String,
+    number: i64,
+    suffix: String,
+    width: usize,
+    /// The number is followed by an English ordinal suffix, in capitals when true.
+    ordinal: Option<bool>,
+}
+
+/// A text split around its last whole number: `Lotto 07` is `"Lotto "`, 7, `""` and 2 digits,
+/// and the ordinal suffix of `1st Period` is set apart from the rest (` Period`).
+fn split_counter(text: &str) -> Option<Split> {
     // The digits are ASCII, so `end` and `start` both sit on character boundaries whatever
     // precedes the number (`n°3`, `Città2`, a non-breaking space).
     let end = text.rfind(|character: char| character.is_ascii_digit())? + 1;
@@ -147,22 +172,105 @@ fn split_counter(text: &str) -> Option<(String, i64, String, usize)> {
     if digits.len() > 15 {
         return None;
     }
-    Some((
-        text[..start].to_owned(),
-        digits.parse().ok()?,
-        text[end..].to_owned(),
-        digits.len(),
-    ))
+    let rest = &text[end..];
+    let ordinal = ordinal_suffix(rest);
+    Some(Split {
+        prefix: text[..start].to_owned(),
+        number: digits.parse().ok()?,
+        suffix: if ordinal.is_some() {
+            rest[2..].to_owned()
+        } else {
+            rest.to_owned()
+        },
+        width: digits.len(),
+        ordinal,
+    })
 }
 
-/// The list and index of a month or weekday name; the first list that knows it wins.
-fn find_name(text: &str) -> Option<(usize, i64)> {
+/// Whether a text right after a number starts with an English ordinal suffix that ends there or
+/// before a non-letter, and whether it is in capitals.
+fn ordinal_suffix(rest: &str) -> Option<bool> {
+    let head = rest.get(..2)?;
+    if rest[2..].chars().next().is_some_and(char::is_alphabetic) {
+        return None;
+    }
+    matches!(
+        head.to_ascii_lowercase().as_str(),
+        "st" | "nd" | "rd" | "th"
+    )
+    .then(|| head.chars().all(|character| character.is_ascii_uppercase()))
+}
+
+/// The English ordinal suffix of a number: 1st, 2nd, 3rd, 4th, 11th, 21st.
+fn ordinal_of(value: i64) -> &'static str {
+    let value = value.unsigned_abs();
+    if (11..=13).contains(&(value % 100)) {
+        return "th";
+    }
+    match value % 10 {
+        1 => "st",
+        2 => "nd",
+        3 => "rd",
+        _ => "th",
+    }
+}
+
+/// Whether the text before a counter names a quarter (`Q3`, `Qtr3`, `Quarter 3`), whose number
+/// wraps after the fourth.
+fn is_quarter(prefix: &str) -> bool {
+    matches!(
+        prefix.trim_end().to_lowercase().as_str(),
+        "q" | "qtr" | "qtr." | "quarter"
+    )
+}
+
+/// The index of a month or weekday name in one list.
+fn name_index(list: usize, text: &str) -> Option<i64> {
     let lower = text.trim().to_lowercase();
-    NAME_LISTS.iter().enumerate().find_map(|(list, names)| {
-        names
+    NAME_LISTS[list]
+        .iter()
+        .position(|name| *name == lower)
+        .and_then(|index| i64::try_from(index).ok())
+}
+
+/// The list holding every one of the names and their indexes in it: the first list that knows
+/// them all wins, so `Mar` alone is Italian but `Jan, Mar` is English.
+fn find_names(texts: &[&str]) -> Option<(usize, Vec<i64>)> {
+    (0..NAME_LISTS.len()).find_map(|list| {
+        texts
             .iter()
-            .position(|name| *name == lower)
-            .map(|index| (list, i64::try_from(index).unwrap_or(0)))
+            .map(|text| name_index(list, text))
+            .collect::<Option<Vec<_>>>()
+            .map(|indexes| (list, indexes))
+    })
+}
+
+/// The month series of dates on the same day of their months, a fixed whole number of months
+/// apart, as `1 Jan, 1 Mar`; `None` for other dates.
+fn month_series(numbers: &[f64]) -> Option<Series> {
+    let dates = numbers
+        .iter()
+        .map(|number| {
+            if number.fract() == 0.0 {
+                date_from_serial(*number)
+            } else {
+                None
+            }
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let months = |(year, month, _): (i64, i64, i64)| year * 12 + month;
+    let (year, month, day) = *dates.first()?;
+    let step = months(*dates.get(1)?) - months(dates[0]);
+    let regular = step != 0
+        && dates.iter().all(|date| date.2 == day)
+        && dates
+            .windows(2)
+            .all(|pair| months(pair[1]) - months(pair[0]) == step);
+    regular.then_some(Series::Months {
+        year,
+        month,
+        day,
+        step,
     })
 }
 
@@ -193,6 +301,14 @@ fn series_of(cells: &[Option<&Cell>]) -> Series {
                 Series::Repeat
             };
         }
+        let dated = cells.iter().all(|cell| {
+            cell.is_some_and(|cell| {
+                matches!(cell.format, NumberFormat::Date | NumberFormat::DateTime)
+            })
+        });
+        if dated && let Some(months) = month_series(&numbers) {
+            return months;
+        }
         let (start, step) = trend(&numbers);
         return Series::Trend { start, step };
     }
@@ -206,19 +322,14 @@ fn series_of(cells: &[Option<&Cell>]) -> Series {
     let Some(texts) = texts else {
         return Series::Repeat;
     };
-    if let Some(found) = texts
-        .iter()
-        .map(|text| find_name(text))
-        .collect::<Option<Vec<_>>>()
-        && found.iter().all(|(list, _)| *list == found[0].0)
-    {
-        let step = match found.as_slice() {
-            [.., before, last] => last.1 - before.1,
+    if let Some((list, indexes)) = find_names(&texts) {
+        let step = match indexes.as_slice() {
+            [.., before, last] => last - before,
             _ => 1,
         };
         return Series::Names {
-            list: found[0].0,
-            start: found[0].1,
+            list,
+            start: indexes[0],
             step,
             case: name_case(texts[0]),
         };
@@ -227,20 +338,29 @@ fn series_of(cells: &[Option<&Cell>]) -> Series {
         .iter()
         .map(|text| split_counter(text))
         .collect::<Option<Vec<_>>>()
-        && split
-            .iter()
-            .all(|(prefix, _, suffix, _)| *prefix == split[0].0 && *suffix == split[0].2)
+        && split.iter().all(|part| {
+            part.prefix == split[0].prefix
+                && part.suffix == split[0].suffix
+                && part.ordinal.is_some() == split[0].ordinal.is_some()
+        })
     {
+        let first = &split[0];
         let step = match split.as_slice() {
-            [.., before, last] => last.1 - before.1,
+            [.., before, last] => last.number - before.number,
             _ => 1,
         };
+        let wrap = (is_quarter(&first.prefix)
+            && first.ordinal.is_none()
+            && split.iter().all(|part| (1..=4).contains(&part.number)))
+        .then_some(4);
         return Series::Counter {
-            prefix: split[0].0.clone(),
-            suffix: split[0].2.clone(),
-            start: split[0].1,
+            prefix: first.prefix.clone(),
+            suffix: first.suffix.clone(),
+            start: first.number,
             step,
-            width: split[0].3,
+            width: first.width,
+            ordinal: first.ordinal,
+            wrap,
         };
     }
     Series::Repeat
@@ -277,20 +397,44 @@ fn series_input(series: &Series, step: i64) -> Option<Input> {
             let rounded = (value * 1e9).round() / 1e9;
             Some(Input::Number(rounded))
         }
+        Series::Months {
+            year,
+            month,
+            day,
+            step: increment,
+        } => {
+            let months = month.checked_add(increment.checked_mul(step)?)?;
+            // A day past the end of a shorter month stays on its last day, as EDATE does.
+            let first = serial_from_date(*year, months, 1)?;
+            let next = serial_from_date(*year, months + 1, 1)?;
+            #[expect(clippy::cast_precision_loss, reason = "a day of a month is small")]
+            let serial = first + (*day as f64 - 1.0).min(next - first - 1.0);
+            Some(Input::Number(serial))
+        }
         Series::Counter {
             prefix,
             suffix,
             start,
             step: increment,
             width,
+            ordinal,
+            wrap,
         } => {
-            let value = start.checked_add(increment.checked_mul(step)?)?;
+            let mut value = start.checked_add(increment.checked_mul(step)?)?;
+            if let Some(length) = wrap {
+                value = (value - 1).rem_euclid(*length) + 1;
+            }
             let digits = if value < 0 {
                 format!("-{:0width$}", value.unsigned_abs())
             } else {
                 format!("{value:0width$}")
             };
-            Some(Input::Text(format!("{prefix}{digits}{suffix}")))
+            let ordinal = match ordinal {
+                Some(true) => ordinal_of(value).to_uppercase(),
+                Some(false) => ordinal_of(value).to_owned(),
+                None => String::new(),
+            };
+            Some(Input::Text(format!("{prefix}{digits}{ordinal}{suffix}")))
         }
         Series::Names {
             list,

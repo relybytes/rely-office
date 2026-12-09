@@ -402,6 +402,42 @@ impl Default for Workbook {
     }
 }
 
+/// Whether two ranges share a cell.
+fn overlaps(first: &CellRange, second: &CellRange) -> bool {
+    first.first_row <= second.last_row
+        && second.first_row <= first.last_row
+        && first.first_column <= second.last_column
+        && second.first_column <= first.last_column
+}
+
+/// The merges lying all inside the rectangle `top, left, bottom, right`, moved by an offset of rows
+/// and columns; those that would leave the grid are left out.
+fn copied_merges(
+    merges: &[CellRange],
+    (top, left, bottom, right): (u32, u32, u32, u32),
+    (rows, columns): (i64, i64),
+) -> Vec<CellRange> {
+    let moved = |index: u32, offset: i64| u32::try_from(i64::from(index) + offset).ok();
+    merges
+        .iter()
+        .filter(|merge| {
+            merge.first_row >= top
+                && merge.last_row <= bottom
+                && merge.first_column >= left
+                && merge.last_column <= right
+        })
+        .filter_map(|merge| {
+            Some(CellRange {
+                first_row: moved(merge.first_row, rows)?,
+                last_row: moved(merge.last_row, rows)?,
+                first_column: moved(merge.first_column, columns)?,
+                last_column: moved(merge.last_column, columns)?,
+            })
+        })
+        .filter(|merge| merge.last_row < MAX_ROWS && merge.last_column < MAX_COLUMNS)
+        .collect()
+}
+
 impl Workbook {
     /// A workbook with one empty sheet, `Foglio1`.
     #[must_use]
@@ -893,7 +929,9 @@ impl Workbook {
     }
 
     /// Copy the cells of a rectangle so its top-left corner lands on `to`, formulas adjusted as
-    /// a paste adjusts them: relative references move with the cell, absolute ones stay.
+    /// a paste adjusts them: relative references move with the cell, absolute ones stay. The
+    /// merged ranges inside the rectangle are merged again where they land, and the merges the
+    /// target rectangle touched before are undone, as Excel pastes merged cells.
     ///
     /// # Errors
     ///
@@ -995,8 +1033,38 @@ impl Workbook {
                 target.styles.insert(cell, style);
             }
         }
+        self.paste_merges(sheet, (top, left, bottom, right), target_sheet, to);
         self.recalculate();
         Ok(())
+    }
+
+    /// Merge again where they land the merges lying all inside a copied rectangle, undoing the
+    /// merges of the target the paste lands on first.
+    fn paste_merges(
+        &mut self,
+        sheet: usize,
+        (top, left, bottom, right): (u32, u32, u32, u32),
+        target_sheet: usize,
+        to: CellRef,
+    ) {
+        let offset = (
+            i64::from(to.row) - i64::from(top),
+            i64::from(to.column) - i64::from(left),
+        );
+        let copies = copied_merges(
+            &self.sheets[sheet].merges,
+            (top, left, bottom, right),
+            offset,
+        );
+        let landing = CellRange {
+            first_row: to.row,
+            first_column: to.column,
+            last_row: to.row.saturating_add(bottom - top),
+            last_column: to.column.saturating_add(right - left),
+        };
+        let merges = &mut self.sheets[target_sheet].merges;
+        merges.retain(|merge| !overlaps(merge, &landing));
+        merges.extend(copies);
     }
 
     /// Empty every cell of a rectangle.

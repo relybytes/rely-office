@@ -39,6 +39,27 @@ below 1.0, a minor version may change the API.
   deeper indent.
 - Sheets: a CSV field starting with `'` keeps its apostrophe.
 - Sheets: a new English workbook names its first sheet `Sheet1` instead of `Foglio1`.
+- Spreadsheet: the fill handle continues two English month abbreviations (`Jan, Feb` gives
+  `Mar, Apr`, `Jan, Apr` gives `Jul, Oct`) instead of repeating them, steps by months from dates
+  on the same day of their months (`1 Jan, 1 Mar` gives `1 May, 1 Jul`), wraps quarters after the
+  fourth (`Q3` gives `Q4, Q1, Q2`) and writes the right ordinal suffix (`1st Period` gives
+  `2nd Period`, `3rd Period`).
+- Spreadsheet: sorting puts accented letters with their base letter (`èlite` between `Elena` and
+  `falco`, not after `z`), moves notes with their rows, and refuses rows that hold merged cells,
+  as Excel does, instead of sorting the cells under a merge that stays put.
+- Spreadsheet: copying a range brings the merges inside it, and undoes the merges it lands on.
+- Spreadsheet: deleting the first row or column of a conditional format or validation keeps its
+  rule formula relative to the new first cell instead of turning it into `#REF!`.
+- Spreadsheet: a blanks rule (and a formula rule) shades the empty cells of its range past the
+  sheet's used area.
+- Spreadsheet: a duplicated sheet's formulas, charts and own names that read the sheet itself read
+  the copy, as in Excel, instead of the original.
+- Spreadsheet, shared: undoing typing into or clearing a merged cell, an unmerge through part of a
+  merge, or a merge over another merge brings the merges back instead of leaving the cells
+  unmerged. A `Region` now carries every merge that touches its rectangle.
+- Spreadsheet, shared: choosing the values a filter column shows is one undo step (it used to have
+  none, so Ctrl+Z removed the whole filter), and undoing the removal of a filter filters its rows
+  again.
 - React: with a context menu open, Ctrl+S, Ctrl+D and Ctrl+R no longer reach the browser (Save
   page as, bookmark, reload losing unsaved work); Ctrl+S calls the host's `onSaveShortcut`, in
   every editor.
