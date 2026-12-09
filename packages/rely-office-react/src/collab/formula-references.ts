@@ -368,6 +368,31 @@ export function shiftFormula(formula: string, shift: ReferenceShift, target: Ref
   });
 }
 
+/**
+ * A formula moved by an offset, as a paste moves it and as the workbook writes a rule again for
+ * another first cell: relative rows and columns follow, whatever sheet they name, absolute ones
+ * stay, and a reference pushed off the grid becomes `#REF!`.
+ */
+export function offsetFormula(formula: string, rows: number, columns: number): string {
+  if (rows === 0 && columns === 0) return formula;
+  const moved = (coordinate: Coordinate | null, by: number, limit: number): Coordinate | null | undefined => {
+    if (!coordinate || coordinate.absolute || by === 0) return coordinate;
+    const index = coordinate.index + by;
+    return index >= 0 && index < limit ? { ...coordinate, index } : undefined;
+  };
+  const endpoint = (point: Endpoint): Endpoint | undefined => {
+    const row = moved(point.row, rows, MAX_ROWS);
+    const column = moved(point.column, columns, MAX_COLUMNS);
+    return row === undefined || column === undefined ? undefined : { row, column };
+  };
+  return rewriteReferences(formula, (reference) => {
+    const start = endpoint(reference.start);
+    const end = reference.end ? endpoint(reference.end) : null;
+    if (start === undefined || end === undefined) return '#REF!';
+    return { ...reference, start, end };
+  });
+}
+
 /** A formula whose references to a sheet name it by its new name. */
 export function renameFormulaSheet(formula: string, from: string, to: string): string {
   return rewriteReferences(formula, (reference) => {
