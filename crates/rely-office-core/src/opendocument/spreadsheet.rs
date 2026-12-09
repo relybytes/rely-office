@@ -330,8 +330,19 @@ impl LayoutReader<'_, '_, '_> {
         self.columns(table, &mut build, &mut column);
         self.rows(table, &mut build);
         if let Some(shapes) = table.child(TABLE, "shapes") {
+            let first = build.layout.drawings.len();
             for frame in shapes.elements() {
-                self.drawing(frame, (0, 0), &mut build.layout, true);
+                self.drawing(frame, (0, 0), &mut build.layout);
+            }
+            // A frame placed on the sheet is anchored in the cell it starts in, as Excel and
+            // LibreOffice anchor one, its offset inside that cell.
+            for index in first..build.layout.drawings.len() {
+                let (row, column, offset) =
+                    cell_at(&build.layout, build.layout.drawings[index].offset_emu);
+                let drawing = &mut build.layout.drawings[index];
+                drawing.row = row;
+                drawing.column = column;
+                drawing.offset_emu = offset;
             }
         }
         build.layout.conditional_formats =
@@ -630,7 +641,7 @@ impl LayoutReader<'_, '_, '_> {
                 });
             }
             for frame in cell.elements() {
-                self.drawing(frame, (index, column), &mut build.layout, false);
+                self.drawing(frame, (index, column), &mut build.layout);
             }
             column += repeated;
         }
@@ -734,13 +745,7 @@ impl LayoutReader<'_, '_, '_> {
 
     /// A `draw:frame` with a picture or a chart, placed at its anchor cell, or on the sheet when
     /// it stands in `table:shapes`.
-    fn drawing(
-        &mut self,
-        frame: &Element,
-        (row, column): (u32, u32),
-        layout: &mut SheetLayout,
-        on_sheet: bool,
-    ) {
+    fn drawing(&mut self, frame: &Element, (row, column): (u32, u32), layout: &mut SheetLayout) {
         if !frame.is(DRAW, "frame") || layout.drawings.len() >= MAX_DRAWINGS {
             return;
         }
@@ -764,13 +769,8 @@ impl LayoutReader<'_, '_, '_> {
         if width_emu <= 0 || height_emu <= 0 {
             return;
         }
-        // A frame in a cell keeps its offset from the sheet's corner; only one on the sheet
-        // places itself by it.
-        let offset_emu = if on_sheet {
-            (length("x").max(0), length("y").max(0))
-        } else {
-            (0, 0)
-        };
+        // A frame in a cell is placed from the cell's corner, one on the sheet from the sheet's.
+        let offset_emu = (length("x").max(0), length("y").max(0));
         let drawn = if let Some(href) = frame
             .child(DRAW, "object")
             .and_then(|object| object.attribute(XLINK, "href"))
@@ -812,6 +812,7 @@ impl LayoutReader<'_, '_, '_> {
             bytes,
             description,
             chart,
+            picture: crate::PictureLook::default(),
         });
     }
 
@@ -851,6 +852,55 @@ fn repeat(element: &Element, name: &str) -> u32 {
         .and_then(|count| count.parse::<u32>().ok())
         .unwrap_or(1)
         .max(1)
+}
+
+/// The cell a point of the sheet, in EMU from its corner, falls in, and the point's offset
+/// inside it: the columns and rows before it walked with their widths and heights.
+fn cell_at(layout: &SheetLayout, (x, y): (i64, i64)) -> (u32, u32, (i64, i64)) {
+    let points_emu = |points: f64| {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a column or row of a sheet"
+        )]
+        let emu = (points * EMU_PER_POINT).round() as i64;
+        emu
+    };
+    let column_emu = |column: u32| {
+        let width = usize::try_from(column)
+            .ok()
+            .and_then(|slot| layout.column_widths.get(slot).copied().flatten())
+            .or(layout.default_column_width)
+            .unwrap_or(2_176);
+        points_emu((f64::from(width) + WIDTH_PADDING) / 256.0 * DIGIT_PIXELS * POINTS_PER_PIXEL)
+    };
+    let row_emu = |row: u32| {
+        let twips = layout
+            .row_heights
+            .get(&row)
+            .copied()
+            .or(layout.default_row_height)
+            .unwrap_or(256);
+        points_emu(f64::from(twips) / 20.0)
+    };
+    let (mut column, mut x) = (0, x);
+    while column < MAX_COLUMNS - 1 {
+        let width = column_emu(column);
+        if width > 0 && x < width {
+            break;
+        }
+        x -= width;
+        column += 1;
+    }
+    let (mut row, mut y) = (0, y);
+    while row < 1_048_575 {
+        let height = row_emu(row);
+        if height > 0 && y < height {
+            break;
+        }
+        y -= height;
+        row += 1;
+    }
+    (row, column, (x.max(0), y.max(0)))
 }
 
 /// A column width in points as Excel's 256ths of a character, the inverse of how it prints one.
