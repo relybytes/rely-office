@@ -3,6 +3,7 @@
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Editor, type JSONContent } from '@tiptap/core';
+import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { createRef } from 'react';
 import type { Block, DocumentTree } from '../model.js';
 import { DocumentEditor, type DocumentEditorHandle } from './document-editor.js';
@@ -132,6 +133,21 @@ describe('task lists', () => {
       ]);
     } finally {
       editor.destroy();
+    }
+  });
+
+  it('are left to the host when it brings its own TaskList and TaskItem', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const hostItem = TaskItem.configure({ nested: false });
+      const extensions = createRelyDocumentExtensions({ extensions: [TaskList, hostItem] });
+      expect(extensions.filter((extension) => extension.name === 'taskList')).toEqual([TaskList]);
+      expect(extensions.filter((extension) => extension.name === 'taskItem')).toEqual([hostItem]);
+      const editor = new Editor({ extensions, content: '<p></p>' });
+      editor.destroy();
+      expect(warn.mock.calls.map((call) => String(call[0])).filter((text) => text.includes('Duplicate'))).toEqual([]);
+    } finally {
+      warn.mockRestore();
     }
   });
 
