@@ -594,8 +594,22 @@ export class SheetCollaboration {
         return extent ? [{ method: 'setFrozen', args: [sheet, extent.frozenRows, extent.frozenColumns], locale }] : [];
       }
       case 'setAutoFilter': {
+        // The buttons come back with the values each column showed, which hides those rows again.
         const filter = summary()?.autoFilter;
-        return [{ method: 'setAutoFilter', args: [sheet, filter ? { top: filter.top, left: filter.left, bottom: filter.bottom, right: filter.right } : null], locale }];
+        return [
+          { method: 'setAutoFilter', args: [sheet, filter ? { top: filter.top, left: filter.left, bottom: filter.bottom, right: filter.right } : null], locale },
+          ...(filter?.columns ?? []).map(({ column, shown }): SheetOperation => ({
+            method: 'setFilterColumn',
+            args: [sheet, column, shown],
+            locale,
+          })),
+        ];
+      }
+      case 'setFilterColumn': {
+        const filter = summary()?.autoFilter;
+        if (!filter) return [];
+        const shown = filter.columns.find(({ column }) => column === args[1])?.shown ?? null;
+        return [{ method: 'setFilterColumn', args: [sheet, args[1], shown], locale }];
       }
       case 'setConditionalFormats':
         return [{ method: 'setConditionalFormats', args: [sheet, this.sheet.conditionalFormats(sheet)], locale }];

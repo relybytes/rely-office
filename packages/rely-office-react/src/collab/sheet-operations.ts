@@ -17,7 +17,7 @@ import type {
   ScaleValue,
   SheetRegion,
 } from '../model.js';
-import { movedIndex, removeFormulaSheet, renameFormulaSheet, shiftFormula } from './formula-references.js';
+import { movedIndex, offsetFormula, removeFormulaSheet, renameFormulaSheet, shiftFormula } from './formula-references.js';
 
 /** The calls of a `SheetDocument` that change it, and so travel between clients. */
 export const SHEET_MUTATORS = [
@@ -274,11 +274,61 @@ function shiftRanges(ranges: CellRange[], shift: Shift): CellRange[] {
   });
 }
 
-/** Conditional formats or validations moved past a shift; those left with no cells go. */
+/**
+ * The index of the span `first..last` that lands first once it moves, as the workbook finds it:
+ * the first one not deleted, or past a move whichever end comes first.
+ */
+function firstKept(first: number, last: number, shift: Shift): number | null {
+  if (shift.to !== undefined) {
+    return movedIndex(first, shift.at, shift.count, shift.to) <= movedIndex(last, shift.at, shift.count, shift.to) ? first : last;
+  }
+  if (shift.inserted) return first;
+  const kept = first >= shift.at && first < shift.at + shift.count ? shift.at + shift.count : first;
+  return kept <= last ? kept : null;
+}
+
+/**
+ * The offset from the first cell of a rule's ranges to the cell that becomes their first once
+ * they move, by rows and columns; null when no range is left.
+ */
+function anchorOffset(ranges: CellRange[], shift: Shift): [number, number] | null {
+  const anchor = ranges[0];
+  if (!anchor) return null;
+  for (const range of ranges) {
+    if (shift.axis === 'row') {
+      const row = firstKept(range.firstRow, range.lastRow, shift);
+      if (row !== null) return [row - anchor.firstRow, range.firstColumn - anchor.firstColumn];
+    } else {
+      const column = firstKept(range.firstColumn, range.lastColumn, shift);
+      if (column !== null) return [range.firstRow - anchor.firstRow, column - anchor.firstColumn];
+    }
+  }
+  return null;
+}
+
+/**
+ * A rule's formulas written again for the cell that becomes the first of its ranges, as the
+ * workbook keeps a rule's relative references counted from that cell.
+ */
+function reanchored<T extends { ranges: CellRange[] }>(item: T, shift: Shift): T {
+  const offset = anchorOffset(item.ranges, shift);
+  if (!offset || (offset[0] === 0 && offset[1] === 0)) return item;
+  const map = (formula: string) => offsetFormula(formula, offset[0], offset[1]);
+  const rule = item as unknown as Partial<ConditionalFormat & DataValidation>;
+  if (rule.rules) {
+    return { ...item, rules: rule.rules.map((each) => ({ ...each, condition: mapCondition(each.condition, map) })) };
+  }
+  return rule.formulas ? { ...item, formulas: rule.formulas.map(map) } : item;
+}
+
+/**
+ * Conditional formats or validations moved past a shift; those left with no cells go, and the
+ * formulas of the others are written for their new first cell.
+ */
 function shiftRuleRanges<T extends { ranges: CellRange[] }>(items: T[], shift: Shift): T[] {
   return items.flatMap((item) => {
     const ranges = shiftRanges(item.ranges, shift);
-    return ranges.length === 0 ? [] : [{ ...item, ranges }];
+    return ranges.length === 0 ? [] : [{ ...reanchored(item, shift), ranges }];
   });
 }
 

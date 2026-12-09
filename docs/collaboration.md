@@ -223,7 +223,11 @@ same calls with the edits shared, and the binding itself as `SheetGrid`'s `colla
   own history is turned off (`setHistoryEnabled(false)`), since a snapshot of the whole workbook
   would also undo what the others wrote; instead, before each edit, the binding keeps the
   rectangle it touches (`region` / `restoreRegion`, at most 200,000 cells, `MAX_REGION_CELLS`) and
-  undoes by putting it back as a new operation. An edit larger than that cannot be undone.
+  undoes by putting it back as a new operation. An edit larger than that cannot be undone. A
+  region keeps whole the merges that touch it, so undoing an edit of a merged cell merges it
+  again. The filter undoes with calls instead: `setFilterColumn` puts back the values the column
+  showed, and a `setAutoFilter` puts back the filter it replaced or removed with a
+  `setFilterColumn` for each of its filtered columns, which hides those rows again.
 - Undoing a deletion of rows or columns inserts them again, puts back what they held, and puts
   back what the deletion broke elsewhere: the formulas of every sheet, the rules and validations,
   the defined names and the charts whose references it cut to `#REF!` or shrank, as they were
