@@ -274,7 +274,15 @@ export function DocumentToolbar({
     setMatchCase(caseSensitive);
     editor.commands.setSearch(text, caseSensitive);
   };
-  const styleValue = state.heading > 0 ? String(state.heading) : (state.format?.style ?? '0');
+  // A named style wins over the heading level: Word's Title is read as a top heading that keeps
+  // its style, and the select names it Title, as Word's style gallery does.
+  const namedStyle = state.format?.style;
+  const styleValue =
+    namedStyle && NAMED_STYLES.some(([style]) => style === namedStyle)
+      ? namedStyle
+      : state.heading > 0
+        ? String(state.heading)
+        : (namedStyle ?? '0');
   const sizePoints = /^(\d+(?:\.\d+)?)pt$/.exec(state.fontSize)?.[1] ?? '';
   const spacing = state.format?.lineSpacing?.rule === 'auto' ? String(state.format.lineSpacing.value) : '';
   const families = pickerFamilies(
