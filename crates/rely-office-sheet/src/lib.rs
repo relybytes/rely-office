@@ -9,7 +9,8 @@
 //! are parsed into expression trees, which is how inserting and deleting rows and columns,
 //! renaming sheets and pasting move their references the way a spreadsheet does.
 //!
-//! [`read_spreadsheet`] opens xlsx, xls, ods, csv and tsv; [`write_xlsx`] saves as xlsx with the
+//! [`read_spreadsheet`] opens xlsx, xls, Excel 2003 XML, ods, csv and tsv; [`write_xlsx`] saves as
+//! xlsx with the
 //! computed values cached next to each formula, [`write_ods`] as ods and [`write_csv`] one sheet
 //! as delimited text.
 
@@ -36,6 +37,8 @@ mod pivots;
 mod region;
 mod rules;
 mod snapshot;
+#[cfg(test)]
+mod spreadsheet_xml_tests;
 mod styling;
 mod tabs;
 mod value;
