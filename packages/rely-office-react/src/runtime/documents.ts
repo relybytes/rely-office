@@ -87,7 +87,12 @@ export function readSheets(bytes: DocumentBytes, fileName?: string, limits?: Lim
   ) as Workbook;
 }
 
-/** A docx, doc or odt as the neutral document tree, with the bytes of its images and objects. */
+/**
+ * A docx, doc or odt, or with `fileName` a Markdown file (`.md`, `.markdown`) or an HTML page, as
+ * the neutral document tree, with the bytes of its images and objects. Markdown and HTML carry no
+ * signature, so their name tells them (an HTML page that starts with its doctype or `<html>` is
+ * known without it).
+ */
 export function readDocumentTree(
   bytes: DocumentBytes,
   limits?: Limits,

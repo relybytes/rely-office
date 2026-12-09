@@ -397,7 +397,8 @@ impl DocumentTreeHandle {
     }
 }
 
-/// Read a docx or an odt as a [`DocumentTreeHandle`].
+/// Read a docx, a doc or an odt, or with `file_name` a Markdown file or an HTML page, as a
+/// [`DocumentTreeHandle`].
 ///
 /// # Errors
 ///
