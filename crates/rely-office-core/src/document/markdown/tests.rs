@@ -251,3 +251,42 @@ fn keeps_two_lists_apart_and_writes_what_markdown_lacks_as_html() {
         .collect();
     assert_eq!(ids, [1, 2]);
 }
+
+#[test]
+fn writes_task_items_back_as_task_list_markers() {
+    let source = "- [ ] da fare\n  - [x] fatto **bene**\n- normale\n";
+    let tree = read(source);
+    let written = write_markdown(&tree);
+    assert_eq!(written, source);
+    assert_eq!(read(&written).blocks, tree.blocks);
+}
+
+#[test]
+fn writes_a_ballot_box_only_at_the_start_of_a_list_item_as_a_task() {
+    let item = |content: Vec<Inline>| Block::ListItem {
+        numbering: None,
+        ordered: false,
+        level: 0,
+        list_id: 1,
+        content,
+        look: ParagraphLook::default(),
+    };
+    let tree = DocumentTree {
+        blocks: vec![
+            item(vec![
+                text("☑ ", Vec::new()),
+                text("fatto", vec![Mark::Bold]),
+            ]),
+            item(vec![text("☐ ", Vec::new())]),
+            item(vec![text("non ☐ compito", Vec::new())]),
+            item(vec![text("☐", Vec::new())]),
+            paragraph_of(vec![text("☐ paragrafo", Vec::new())]),
+        ],
+        ..DocumentTree::default()
+    };
+    let written = write_markdown(&tree);
+    assert_eq!(
+        written,
+        "- [x] **fatto**\n- [ ] \n- non ☐ compito\n- ☐\n\n☐ paragrafo\n"
+    );
+}

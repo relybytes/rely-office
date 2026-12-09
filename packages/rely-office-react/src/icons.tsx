@@ -88,6 +88,7 @@ const PATHS = {
   numberedList: (
     <path d="M4 5 L5.5 4 V9 M4 9 H7 M4 14.5 a1.5 1.5 0 0 1 3 0 c0 1.2 -3 2 -3 3.5 h3 M10 6 H20 M10 12 H20 M10 18 H20" />
   ),
+  taskList: <path d="M3.5 4.5 H8.5 V9.5 H3.5 Z M4.5 16.5 L6 18 L8.5 15 M11 7 H20 M11 17 H20" />,
   outdent: <path d="M4 5 H20 M11 10 H20 M11 14 H20 M4 19 H20 M8 9 L5 12 L8 15" />,
   indent: <path d="M4 5 H20 M11 10 H20 M11 14 H20 M4 19 H20 M4 9 L7 12 L4 15" />,
   quote: (

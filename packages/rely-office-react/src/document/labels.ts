@@ -27,6 +27,8 @@ export interface DocumentEditorLabels {
   alignJustify: string;
   bulletList: string;
   orderedList: string;
+  /** The toolbar's checklist button. */
+  taskList: string;
   indent: string;
   outdent: string;
   quote: string;
@@ -148,6 +150,9 @@ export interface DocumentEditorLabels {
   deleteImage: string;
   /** The alternative text of an image, read out in its place. */
   editAltText: string;
+  /** The context menu's entries that tick and untick the task item at the caret. */
+  markTaskDone: string;
+  markTaskNotDone: string;
   altText: string;
   apply: string;
   cancel: string;
@@ -176,6 +181,7 @@ export const ENGLISH_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   alignJustify: 'Justify',
   bulletList: 'Bulleted list',
   orderedList: 'Numbered list',
+  taskList: 'Checklist',
   indent: 'Increase indent',
   outdent: 'Decrease indent',
   quote: 'Quote',
@@ -283,6 +289,8 @@ export const ENGLISH_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   insertColumnRight: 'Insert column right',
   deleteImage: 'Delete image',
   editAltText: 'Edit alt text',
+  markTaskDone: 'Mark as done',
+  markTaskNotDone: 'Mark as not done',
   altText: 'Alt text',
   apply: 'Apply',
   cancel: 'Cancel',
@@ -311,6 +319,7 @@ export const ITALIAN_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   alignJustify: 'Giustifica',
   bulletList: 'Elenco puntato',
   orderedList: 'Elenco numerato',
+  taskList: 'Elenco di controllo',
   indent: 'Aumenta rientro',
   outdent: 'Riduci rientro',
   quote: 'Citazione',
@@ -418,6 +427,8 @@ export const ITALIAN_DOCUMENT_EDITOR_LABELS: DocumentEditorLabels = {
   insertColumnRight: 'Inserisci colonna a destra',
   deleteImage: 'Elimina immagine',
   editAltText: 'Modifica testo alternativo',
+  markTaskDone: 'Segna come completato',
+  markTaskNotDone: 'Segna come da completare',
   altText: 'Testo alternativo',
   apply: 'Applica',
   cancel: 'Annulla',

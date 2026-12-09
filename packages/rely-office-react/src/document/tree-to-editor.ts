@@ -98,7 +98,7 @@ function mapTopLevelBlocks(
         items.push(blocks[index] as ListItemBlock);
         index += 1;
       }
-      nodes.push(mapList(items, context, !started.has(block.listId)));
+      nodes.push(...mapList(items, context, !started.has(block.listId)));
       started.add(block.listId);
     } else {
       nodes.push(...mapBlock(block, context));
@@ -132,7 +132,7 @@ function mapBlock(block: Block, context: MappingContext): JSONContent[] {
         ),
       ];
     case 'listItem':
-      return [mapList([block], context)];
+      return mapList([block], context);
     case 'blockquote':
       return [{ type: 'blockquote', content: mapBlocks(block.blocks, context) }];
     case 'codeBlock':
@@ -202,40 +202,78 @@ function textBlock(
   return content.length > 0 ? { type, attrs, content } : { type, attrs };
 }
 
+/** The glyphs a task item's text starts with in the tree: open and done. */
+export const TASK_OPEN = '☐ ';
+export const TASK_DONE = '☑ ';
+
+/**
+ * Whether a list item of the tree is a task (a bulleted item whose text starts with "☐ " or
+ * "☑ ", as the Markdown reader writes `- [ ]` and `- [x]`): its `checked` state and its content
+ * without the glyph; null for any other item.
+ */
+export function taskOfListItem(item: ListItemBlock): { checked: boolean; content: Inline[] } | null {
+  if (item.ordered) return null;
+  const first = item.content[0];
+  if (first?.type !== 'text') return null;
+  const glyph = first.text.startsWith(TASK_OPEN) ? TASK_OPEN : first.text.startsWith(TASK_DONE) ? TASK_DONE : null;
+  if (glyph === null) return null;
+  const rest = first.text.slice(glyph.length);
+  return {
+    checked: glyph === TASK_DONE,
+    content: rest.length > 0 ? [{ ...first, text: rest }, ...item.content.slice(1)] : item.content.slice(1),
+  };
+}
+
 /**
  * Flat list items, one list of the tree, as nested lists: an item one level deeper than the one
  * before goes into a list inside that item; a level with no item above it to nest in is taken
- * as the deepest one that has.
+ * as the deepest one that has. A task item goes into a task list: where tasks and other items
+ * of one level meet, the level goes on in a new list of the other kind, with the same `listId`
+ * at the top, so the tree gets one list back.
  */
-function mapList(items: ListItemBlock[], context: MappingContext, first = true): JSONContent {
-  const listNode = (ordered: boolean, listId: number | null, start = 1): JSONContent => ({
-    type: ordered ? 'orderedList' : 'bulletList',
-    attrs: ordered ? { start, listId } : { listId },
+function mapList(items: ListItemBlock[], context: MappingContext, first = true): JSONContent[] {
+  const listNode = (type: string, listId: number | null, start = 1): JSONContent => ({
+    type,
+    attrs: type === 'orderedList' ? { start, listId } : { listId },
     content: [],
   });
+  const kindOf = (item: ListItemBlock, task: boolean): string =>
+    task ? 'taskList' : item.ordered ? 'orderedList' : 'bulletList';
   // The first part of a list shows the number its first item has in the file; a part after a
   // paragraph between goes on from there.
-  const root = listNode(items[0].ordered, items[0].listId, first ? (items[0].numbering?.start ?? 1) : 1);
+  const firstTask = taskOfListItem(items[0]) !== null;
+  const root = listNode(kindOf(items[0], firstTask), items[0].listId, first ? (items[0].numbering?.start ?? 1) : 1);
+  const roots: JSONContent[] = [root];
   const stack: JSONContent[] = [root];
   for (const item of items) {
+    const task = taskOfListItem(item);
     const top = stack[stack.length - 1];
     const deepest = top.content!.length === 0 ? stack.length - 1 : stack.length;
     const level = Math.max(0, Math.min(item.level, deepest));
     while (stack.length > level + 1) stack.pop();
+    const parentItem = (depth: number): JSONContent => {
+      const parent = stack[depth];
+      return parent.content![parent.content!.length - 1];
+    };
     if (level === stack.length) {
-      const parent = stack[stack.length - 1];
-      const lastItem = parent.content![parent.content!.length - 1];
-      const nested = listNode(item.ordered, null, item.numbering?.start ?? 1);
-      lastItem.content!.push(nested);
+      const nested = listNode(kindOf(item, task !== null), null, item.numbering?.start ?? 1);
+      parentItem(level - 1).content!.push(nested);
       stack.push(nested);
+    } else if ((stack[level].type === 'taskList') !== (task !== null) && stack[level].content!.length > 0) {
+      // Tasks and other items cannot share a list: the level goes on in a list of the other kind.
+      const split = listNode(kindOf(item, task !== null), level === 0 ? item.listId : null, 1);
+      if (level === 0) roots.push(split);
+      else parentItem(level - 1).content!.push(split);
+      stack[level] = split;
     }
-    stack[stack.length - 1].content!.push({
-      type: 'listItem',
-      attrs: { numbering: item.numbering ?? null },
-      content: [textBlock('paragraph', { align: null, format: item.format ?? null }, item.content, context)],
-    });
+    const paragraph = textBlock('paragraph', { align: null, format: item.format ?? null }, task?.content ?? item.content, context);
+    stack[stack.length - 1].content!.push(
+      task === null
+        ? { type: 'listItem', attrs: { numbering: item.numbering ?? null }, content: [paragraph] }
+        : { type: 'taskItem', attrs: { checked: task.checked, numbering: item.numbering ?? null }, content: [paragraph] },
+    );
   }
-  return root;
+  return roots;
 }
 
 function mapInlines(inlines: Inline[], context: MappingContext): JSONContent[] {

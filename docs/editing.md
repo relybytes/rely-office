@@ -230,6 +230,20 @@ Tested in `src/document/editor-fixes.test.tsx` and `test/document-editor-regress
   another list interrupts, stay one numbering instance, so a list that counted `1. 2.` before a
   paragraph goes on with `3.` after it, as in the file that was opened. A list made in the editor
   has no id and gets a new one, so it counts from one.
+- **Checklists**: the editor has task lists (`taskList` of `taskItem`, TipTap's `TaskList` and
+  `TaskItem` from `@tiptap/extension-list`, nested allowed), whose items carry a boolean
+  `checked`; hosts that store the editor's JSON keep these names. The toolbar's Checklist button
+  toggles one, "[ ] " or "[x] " typed at the start of a paragraph makes one (Ctrl+Shift+9 too),
+  Increase and Decrease indent nest a task as they nest a list item, and the context menu ticks
+  and unticks the task at the caret (Mark as done, Mark as not done). The tree has no task item:
+  a task is a bulleted `listItem` whose text starts with "☐ " (open) or "☑ " (done), what the
+  Markdown reader gives for `- [ ]` and `- [x]`. `documentTreeToEditor` opens such an item as a
+  task item, the glyph taken off its text; where tasks and other items of one level meet, the
+  level goes on in a list of the other kind, the top one with the same `listId`, so
+  `editorToDocumentTree` gives the tree one list back, the glyph in front of each task's text. A
+  numbered item, or a glyph that is not followed by a space at the start, stays text.
+  `write_markdown` writes an item whose text starts with "☐ " or "☑ " as `- [ ]` or `- [x]`, so a
+  Markdown file round trips; a docx and an odt keep the glyph as the item's first character.
 - **The Text style select** names the named style before the heading level: Word's Title, which
   the reader keeps as a top heading with the `title` style, reads Title, not Heading 1.
 - **The line after the last block**: the editor keeps an empty paragraph after a last list, table
@@ -274,7 +288,8 @@ name) with CommonMark and its common extensions, and an HTML page (by its name o
 `<html>` at its start):
 
 - **Markdown** (through `pulldown-cmark`): headings, paragraphs, emphasis, strong, strike,
-  inline code and code blocks, block quotes, nested lists and task lists (`☑`, `☐`), tables,
+  inline code and code blocks, block quotes, nested lists and task lists (an item's text starting
+  with `☐ ` or `☑ `, which `write_markdown` writes back as `[ ]` and `[x]`), tables,
   links, footnotes, inline and display math (`$…$`, `$$…$$`), and the inline HTML
   a Markdown file uses for what it has no syntax for (`<u>`, `<sup>`, `<sub>`, `<mark>`, `<br>`).
   An image written as a `data:` URL is kept as an image; one on the web stays a link, since

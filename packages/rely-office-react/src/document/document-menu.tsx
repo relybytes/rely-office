@@ -149,6 +149,16 @@ export function documentMenuItems(context: DocumentMenuContext): ContextMenuItem
     items.push({ id: 'addComment', label: labels.addComment, separator: !onLink && !link, disabled: empty, run: onComment });
   }
 
+  if (editor.isActive('taskItem')) {
+    const done = editor.getAttributes('taskItem').checked === true;
+    items.push({
+      id: 'toggleTask',
+      label: done ? labels.markTaskNotDone : labels.markTaskDone,
+      separator: true,
+      run: () => chain().updateAttributes('taskItem', { checked: !done }).run(),
+    });
+  }
+
   if (editor.isActive('table')) {
     const can = editor.can();
     items.push(

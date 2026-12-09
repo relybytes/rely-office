@@ -16,6 +16,20 @@ below 1.0, a minor version may change the API.
   `@tiptap/extension-collaboration` 3.33 emits `contentError` instead of deleting content that
   does not fit the schema; see docs/collaboration.md.
 
+### Added
+
+- Documents: checklists in `DocumentEditor` and `createRelyDocumentExtensions`, as TipTap's
+  `taskList` and `taskItem` nodes (attribute `checked`, nested allowed): a toolbar button,
+  "[ ] " and "[x] " typed at the start of a paragraph, and Mark as done or not done in the context
+  menu. In the document tree a task is a bulleted list item whose text starts with "☐ " or "☑ ",
+  as a Markdown `- [ ]` and `- [x]` are read, so a task list opened from Markdown shows as a
+  checklist. `@tiptap/extension-list` is a new optional peer dependency (StarterKit already
+  installs it, but a strict package manager such as pnpm does not let the package import it
+  unless the application lists it).
+- Markdown: a list item whose text starts with "☐ " or "☑ " is written as `- [ ]` or `- [x]`,
+  so a task list read from Markdown and saved again stays a task list. A docx and an odt keep the
+  glyph as text.
+
 ### Fixed
 
 - Documents: a change of a table's lines or cell margins redraws the table in place with TipTap

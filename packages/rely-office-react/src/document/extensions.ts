@@ -3,6 +3,7 @@
 
 import { Extension, Mark, Node, mergeAttributes, type AnyExtension } from '@tiptap/core';
 import Image from '@tiptap/extension-image';
+import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
@@ -100,7 +101,7 @@ export const RelyListIdentity = Extension.create({
   addGlobalAttributes() {
     return [
       {
-        types: ['bulletList', 'orderedList'],
+        types: ['bulletList', 'orderedList', 'taskList'],
         attributes: {
           listId: {
             default: null,
@@ -115,7 +116,7 @@ export const RelyListIdentity = Extension.create({
       },
       {
         // How the item's level numbers its items in the file it came from, kept for the save.
-        types: ['listItem'],
+        types: ['listItem', 'taskItem'],
         attributes: {
           numbering: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
         },
@@ -735,6 +736,11 @@ export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptio
     RelyTrailingParagraph,
     RelyAlignment,
     RelyListIdentity,
+    // A checklist: `taskList` of `taskItem`s with a boolean `checked`, nested allowed. "[ ] " or
+    // "[x] " at the start of a paragraph makes one. The tree has no task item: it is a list item
+    // whose text starts with "☐ " or "☑ ", as the Markdown reader writes `- [ ]` and `- [x]`.
+    TaskList,
+    TaskItem.configure({ nested: true }),
     RelyImage,
     RelyPastedImages.configure(options.pastedImages ?? {}),
     RelyWordPaste,

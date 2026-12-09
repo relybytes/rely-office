@@ -173,6 +173,7 @@ nothing is left. The labels of each editor's menus are in its `labels.ts`, in It
 | Editor | Where | Entries |
 | --- | --- | --- |
 | Document (`document-menu.tsx`) | text | Cut, Copy, Paste, Paste as plain text, Select all, Format painter, Clear formatting, Insert link (with a toolbar), Add comment |
+| | a task item at the caret | Mark as done or Mark as not done |
 | | a link at the caret | Open link, Copy link address, Edit link (the toolbar's field), Remove link |
 | | a table | Insert row above or below, Insert column left or right, Delete row, Delete column, Merge cells, Split cell, Delete table |
 | | an image | Cut, Copy, Edit alt text (a small dialog), Delete image |

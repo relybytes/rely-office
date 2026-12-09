@@ -301,6 +301,38 @@
   margin-bottom: 0.2em;
 }
 
+/* A checklist: a box before each item, its text beside it. */
+:is(.rely-document-content, .rely-blocks-content) ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0.2em;
+}
+
+:is(.rely-document-content, .rely-blocks-content) ul[data-type='taskList'] ul[data-type='taskList'] {
+  padding-left: 1.4em;
+}
+
+:is(.rely-document-content, .rely-blocks-content) li[data-checked] {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+}
+
+:is(.rely-document-content, .rely-blocks-content) li[data-checked] > label {
+  flex: none;
+  margin-top: 0.15em;
+  user-select: none;
+}
+
+:is(.rely-document-content, .rely-blocks-content) li[data-checked] > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+:is(.rely-document-content, .rely-blocks-content) li[data-checked='true'] > div > p {
+  color: var(--rely-muted, inherit);
+  text-decoration: line-through;
+}
+
 :is(.rely-document-content, .rely-blocks-content) hr {
   margin: 1em 0;
   border: 0;
