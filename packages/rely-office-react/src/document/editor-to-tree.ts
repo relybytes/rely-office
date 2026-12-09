@@ -169,6 +169,7 @@ function mapNode(node: JSONContent, context: WalkContext): Block[] {
     }
     case 'bulletList':
     case 'orderedList':
+    case 'taskList':
       return flattenList(node, 0, allocateListId(node, context), []);
     case 'blockquote':
       return [{ type: 'blockquote', blocks: mapNodes(node.content, context) }];
@@ -256,19 +257,36 @@ function listNumbering(value: unknown): ListNumbering | null {
   return { format, text, start, ...(typeof font === 'string' ? { font } : {}) };
 }
 
+const LIST_TYPES: ReadonlySet<string> = new Set(['bulletList', 'orderedList', 'taskList']);
+
+/**
+ * The text a task item's content starts with in the tree, "☐ " or "☑ ", joined to its first run
+ * when that run has no marks, as the Markdown reader gives `- [ ] text`.
+ */
+function withTaskGlyph(content: Inline[], checked: boolean): Inline[] {
+  const glyph = checked ? '☑ ' : '☐ ';
+  const first = content[0];
+  if (first?.type === 'text' && (first.marks ?? []).length === 0 && first.field === undefined) {
+    return [{ ...first, text: glyph + first.text }, ...content.slice(1)];
+  }
+  return [{ type: 'text', text: glyph }, ...content];
+}
+
 /**
  * Nested lists as the flat items of one list. An item's first paragraph is the item; the
  * paragraphs after it join it on a new line, since a list item of the tree holds one paragraph.
+ * A task item is a bulleted item whose text starts with "☐ " (open) or "☑ " (done).
  */
 function flattenList(list: JSONContent, level: number, listId: number, out: Block[]): Block[] {
   const ordered = list.type === 'orderedList';
+  const tasks = list.type === 'taskList';
   for (const item of list.content ?? []) {
     const content: Inline[] = [];
     const nested: JSONContent[] = [];
     let started = false;
     let format: ReturnType<typeof cleanFormat> = null;
     for (const child of item.content ?? []) {
-      if (child.type === 'bulletList' || child.type === 'orderedList') {
+      if (child.type !== undefined && LIST_TYPES.has(child.type)) {
         nested.push(child);
         continue;
       }
@@ -283,7 +301,7 @@ function flattenList(list: JSONContent, level: number, listId: number, out: Bloc
       ordered,
       level,
       listId,
-      content,
+      content: tasks && item.type === 'taskItem' ? withTaskGlyph(content, item.attrs?.checked === true) : content,
       ...(numbering === null ? {} : { numbering }),
       ...(format === null ? {} : { format }),
     });

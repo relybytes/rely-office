@@ -69,6 +69,29 @@ test('a Markdown file and an HTML page open in the editor and are saved in their
   expect(writeHtml({ blocks: BLOCKS, media: [PNG] }, 'Offerta')).toContain('colspan="2"');
 });
 
+test('a Markdown task list opens as a checklist and is saved as one', () => {
+  const source = '- [ ] Comprare il pane\n  - [x] Farina\n- Nota\n';
+  const opened = openDocument(new TextEncoder().encode(source), { fileName: 'lista.md' });
+  expect(opened.document.content.content?.[0]?.type).toBe('taskList');
+  const editor = new Editor({ extensions: createRelyDocumentExtensions(), content: opened.document.content });
+  editor.commands.command(({ tr, state }) => {
+    state.doc.descendants((node, position) => {
+      if (node.type.name === 'taskItem' && node.firstChild?.textContent === 'Comprare il pane') {
+        tr.setNodeAttribute(position, 'checked', true);
+      }
+    });
+    return true;
+  });
+  const edited = { ...opened.document, content: editor.getJSON() };
+  editor.destroy();
+  expect(new TextDecoder().decode(saveDocumentAs(edited, 'markdown'))).toBe(
+    '- [x] Comprare il pane\n  - [x] Farina\n- Nota\n',
+  );
+  // A docx keeps the box as the first character of the item's text.
+  const docx = readDocumentTree(saveDocumentAs(edited, 'docx'));
+  expect(docx.blocks[0]).toMatchObject({ type: 'listItem', content: [{ type: 'text', text: '☑ Comprare il pane' }] });
+});
+
 const RED = { style: 'single', widthEighths: 12, color: '#C00000' } as const;
 const LOOKS: Block[] = [
   {

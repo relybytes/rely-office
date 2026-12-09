@@ -259,7 +259,7 @@ describe('the document tree in the editor', () => {
 
     expect(tree.blocks).toEqual([
       { type: 'paragraph', content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }, { type: 'text', text: 'c' }] },
-      { type: 'paragraph', content: [{ type: 'text', text: 'compito' }] },
+      { type: 'listItem', ordered: false, level: 0, listId: 1, content: [{ type: 'text', text: '☐ compito' }] },
       { type: 'paragraph', content: [{ type: 'image', media: 0 }] },
     ]);
   });

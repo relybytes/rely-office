@@ -94,6 +94,7 @@
     "@tiptap/extension-collaboration": "^3.0.0",
     "@tiptap/extension-collaboration-caret": "^3.0.0",
     "@tiptap/extension-image": "^3.0.0",
+    "@tiptap/extension-list": "^3.0.0",
     "@tiptap/extension-table": "^3.0.0",
     "@tiptap/pm": "^3.0.0",
     "@tiptap/react": "^3.0.0",
@@ -113,6 +114,9 @@
       "optional": true
     },
     "@tiptap/extension-image": {
+      "optional": true
+    },
+    "@tiptap/extension-list": {
       "optional": true
     },
     "@tiptap/extension-table": {
@@ -147,6 +151,7 @@
     "@tiptap/extension-collaboration": "3.35.2",
     "@tiptap/extension-collaboration-caret": "3.35.2",
     "@tiptap/extension-image": "3.35.2",
+    "@tiptap/extension-list": "3.35.2",
     "@tiptap/extension-table": "3.35.2",
     "@tiptap/pm": "3.35.2",
     "@tiptap/react": "3.35.2",

@@ -149,6 +149,11 @@ function ImageLayout({
   );
 }
 
+/** The item type of the list at the selection: a task item in a checklist, a list item elsewhere. */
+function listItemType(editor: Editor): 'taskItem' | 'listItem' {
+  return editor.isActive('taskItem') ? 'taskItem' : 'listItem';
+}
+
 const ALIGNMENTS: [Alignment, keyof DocumentEditorLabels, IconName][] = [
   ['left', 'alignLeft', 'alignLeft'],
   ['center', 'alignCenter', 'alignCenter'],
@@ -226,6 +231,7 @@ export function DocumentToolbar({
       link: current.isActive('link'),
       bulletList: current.isActive('bulletList'),
       orderedList: current.isActive('orderedList'),
+      taskList: current.isActive('taskList'),
       blockquote: current.isActive('blockquote'),
       codeBlock: current.isActive('codeBlock'),
       table: current.isActive('table'),
@@ -243,8 +249,8 @@ export function DocumentToolbar({
       hasSelection: !current.state.selection.empty,
       canUndo: current.can().undo(),
       canRedo: current.can().redo(),
-      canSink: current.can().sinkListItem('listItem'),
-      canLift: current.can().liftListItem('listItem'),
+      canSink: current.can().sinkListItem(listItemType(current)),
+      canLift: current.can().liftListItem(listItemType(current)),
       image: current.isActive('image'),
       imageAttributes: current.isActive('image') ? current.getAttributes('image') : null,
       painter: formatPainterState(current.state).mode,
@@ -435,10 +441,13 @@ export function DocumentToolbar({
           <ToolButton label={labels.orderedList} active={state.orderedList} onClick={() => chain().toggleOrderedList().run()}>
             <Icon name="numberedList" />
           </ToolButton>
-          <ToolButton label={labels.outdent} disabled={!state.canLift} onClick={() => chain().liftListItem('listItem').run()}>
+          <ToolButton label={labels.taskList} active={state.taskList} onClick={() => chain().toggleTaskList().run()}>
+            <Icon name="taskList" />
+          </ToolButton>
+          <ToolButton label={labels.outdent} disabled={!state.canLift} onClick={() => chain().liftListItem(listItemType(editor)).run()}>
             <Icon name="outdent" />
           </ToolButton>
-          <ToolButton label={labels.indent} disabled={!state.canSink} onClick={() => chain().sinkListItem('listItem').run()}>
+          <ToolButton label={labels.indent} disabled={!state.canSink} onClick={() => chain().sinkListItem(listItemType(editor)).run()}>
             <Icon name="indent" />
           </ToolButton>
           <ToolButton label={labels.quote} active={state.blockquote} onClick={() => chain().toggleBlockquote().run()}>

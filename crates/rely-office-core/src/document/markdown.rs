@@ -9,6 +9,7 @@
 //! into the text as a `data:` address, so the file stands alone; an image of the file that
 //! points elsewhere is read as a link, since the reader fetches nothing.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
@@ -699,7 +700,10 @@ impl Writer<'_> {
                 };
                 marker_widths[level] = marker.len();
                 let indent: usize = marker_widths[..level].iter().sum();
-                let body = self.inlines(content);
+                // A task item, read from `- [ ]` or written by an editor, starts with a ballot
+                // box: it is written back as a task list marker, so the file round trips.
+                let (task, content) = task_marker(content);
+                let body = format!("{}{}", task.unwrap_or_default(), self.inlines(&content));
                 let mut lines = body.split('\n');
                 let _ = writeln!(
                     text,
@@ -1028,6 +1032,32 @@ fn close(mark: &Mark) -> String {
         Mark::Link { href } => format!("]({})", href.replace(' ', "%20").replace(')', "%29")),
         _ => String::new(),
     }
+}
+
+/// The task list marker a list item's text starts with (`☐ ` for an open task, `☑ ` for a done
+/// one, as the reader writes them) and the content without it; no marker and the content as it
+/// is otherwise.
+fn task_marker(content: &[Inline]) -> (Option<&'static str>, Cow<'_, [Inline]>) {
+    let Some(Inline::Text { text, marks, look }) = content.first() else {
+        return (None, Cow::Borrowed(content));
+    };
+    let (marker, rest) = if let Some(rest) = text.strip_prefix("☐ ") {
+        ("[ ] ", rest)
+    } else if let Some(rest) = text.strip_prefix("☑ ") {
+        ("[x] ", rest)
+    } else {
+        return (None, Cow::Borrowed(content));
+    };
+    let mut stripped = Vec::with_capacity(content.len());
+    if !rest.is_empty() {
+        stripped.push(Inline::Text {
+            text: rest.to_owned(),
+            marks: marks.clone(),
+            look: look.clone(),
+        });
+    }
+    stripped.extend_from_slice(&content[1..]);
+    (Some(marker), Cow::Owned(stripped))
 }
 
 /// Text with the characters Markdown reads as syntax escaped.

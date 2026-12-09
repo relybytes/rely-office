@@ -72,6 +72,7 @@ and TipTap's, plus these.
 | Ctrl+B, Ctrl+I, Ctrl+U | Bold, italic, underline. |
 | Ctrl+Shift+C, Ctrl+Shift+V | Copy and paste a formatting. With nothing copied by Ctrl+Shift+C (or once the format painter's brush is done), Ctrl+Shift+V is the browser's paste as plain text. |
 | Ctrl+F, Ctrl+H | Find and replace (with the toolbar shown). With the find box already open, the focus goes back to it, its text selected. |
+| "[ ] " or "[x] " at the start of a paragraph | Makes it an open or a done task of a checklist. Ctrl+Shift+9 toggles a checklist. |
 | Ctrl+K | Insert or edit a link: opens the toolbar's link field (with the toolbar shown). |
 | Enter, Shift+Enter in the find box | Next match, previous match. |
 | Escape | Closes the find box (from inside it) and the side panel when it floats over the page. |

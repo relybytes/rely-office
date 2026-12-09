@@ -29,7 +29,7 @@ the same model plus rendering to PDF and PNG, which this package leaves out: the
 
 ```sh
 npm install @relybytes/rely-office-react
-npm install react react-dom @tiptap/core @tiptap/pm @tiptap/react @tiptap/starter-kit @tiptap/extension-image @tiptap/extension-table
+npm install react react-dom @tiptap/core @tiptap/pm @tiptap/react @tiptap/starter-kit @tiptap/extension-image @tiptap/extension-list @tiptap/extension-table
 ```
 
 React 18 or later and TipTap 3 are peer dependencies, so an application that already has them
