@@ -411,14 +411,15 @@ impl Workbook {
             .range
             .last_row
             .min(target.extent().0.saturating_sub(1));
+        let mut shown = self.shown_formats();
         for row in filter.range.first_row + 1..=last {
             let cell = CellRef::new(row, absolute);
-            let key = self.display(sheet, cell, Locale::English);
+            let key = shown.display(sheet, cell, Locale::English);
             if seen.insert(key.clone()) {
                 choices.push((
                     self.value(sheet, cell),
                     key,
-                    self.display(sheet, cell, locale),
+                    shown.display(sheet, cell, locale),
                 ));
                 if choices.len() >= MAX_FILTER_CHOICES {
                     break;
@@ -455,10 +456,11 @@ impl Workbook {
             .last_row
             .min(self.sheets[sheet].extent().0.saturating_sub(1));
         let mut hidden = BTreeMap::new();
+        let mut formats = self.shown_formats();
         for row in filter.range.first_row + 1..=last {
             let shows = filter.columns.iter().all(|(column, shown)| {
                 let cell = CellRef::new(row, filter.range.first_column + column);
-                shown.contains(&self.display(sheet, cell, Locale::English))
+                shown.contains(&formats.display(sheet, cell, Locale::English))
             });
             if !shows {
                 hidden.insert(row, self.sheets[sheet].row_heights.get(&row).copied());

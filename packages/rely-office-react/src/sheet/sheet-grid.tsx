@@ -774,11 +774,17 @@ const SheetGridView = forwardRef(function SheetGridView(
   cellAtPointRef.current = cellAtPoint;
 
   // A drag of the fill handle by a pointer: the target follows at most once a frame, however
-  // many moves come, and the release fills wherever it happens; a cancelled pointer or a
-  // window losing the focus drops the drag.
-  const fillActive = filling !== null;
-  useEffect(() => {
-    if (!fillActive) return;
+  // many moves come, and the release fills the cell under the point where it happens, even when
+  // no move came before it; a cancelled pointer or a window losing the focus drops the drag. The
+  // window listeners go on in the pointerdown handler itself, so a release that comes before React
+  // has drawn the drag is still seen.
+  const fillListeners = useRef<(() => void) | null>(null);
+  const stopFillListeners = useCallback(() => {
+    fillListeners.current?.();
+    fillListeners.current = null;
+  }, []);
+  const startFillListeners = useCallback(() => {
+    stopFillListeners();
     let frame: number | null = null;
     let last: { x: number; y: number } | null = null;
     const aim = () => {
@@ -794,27 +800,34 @@ const SheetGridView = forwardRef(function SheetGridView(
       if (frame === null) frame = schedule(aim);
     };
     const up = (event: PointerEvent) => {
-      if (frame !== null) unschedule(frame);
-      frame = null;
-      if (last) {
-        last = { x: event.clientX, y: event.clientY };
-        aim();
-      }
+      stopFillListeners();
+      last = { x: event.clientX, y: event.clientY };
+      aim();
       endFillRef.current(true);
     };
-    const drop = () => endFillRef.current(false);
+    const drop = () => {
+      stopFillListeners();
+      endFillRef.current(false);
+    };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', drop);
     window.addEventListener('blur', drop);
-    return () => {
+    fillListeners.current = () => {
       if (frame !== null) unschedule(frame);
+      frame = null;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', drop);
       window.removeEventListener('blur', drop);
     };
-  }, [fillActive, aimFill]);
+  }, [aimFill, stopFillListeners]);
+  // A drag ended another way (Escape, a mouse release) or a grid going away takes the listeners off.
+  const fillActive = filling !== null;
+  useEffect(() => {
+    if (!fillActive) stopFillListeners();
+  }, [fillActive, stopFillListeners]);
+  useEffect(() => stopFillListeners, [stopFillListeners]);
 
   useEffect(() => {
     if (!resizing) return;
@@ -2512,6 +2525,7 @@ const SheetGridView = forwardRef(function SheetGridView(
               event.currentTarget.setPointerCapture?.(event.pointerId);
               fillingRef.current = { source: selected, target: selected };
               setFilling(fillingRef.current);
+              startFillListeners();
             }}
             onMouseDown={(event) => {
               event.preventDefault();

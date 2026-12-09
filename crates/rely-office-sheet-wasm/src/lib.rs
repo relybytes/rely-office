@@ -690,6 +690,9 @@ impl SheetDocument {
             }
         }
         let mut cells = Vec::with_capacity(positions.len());
+        // A formula with no format of its own shows the one its operands give it, worked out
+        // once for every cell of the window.
+        let mut shown = self.workbook.shown_formats();
         for position in positions {
             let value = self.workbook.value(sheet, position);
             let style = self.workbook.style_id(sheet, position);
@@ -710,7 +713,7 @@ impl SheetDocument {
                     .cell(position)
                     .map(|cell| cell.input.text_in(self.locale))
                     .unwrap_or_default(),
-                display: self.workbook.display(sheet, position, self.locale),
+                display: shown.display(sheet, position, self.locale),
                 kind: match value {
                     Value::Empty => "empty",
                     Value::Number(_) => "number",

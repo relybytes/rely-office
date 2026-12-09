@@ -1273,6 +1273,20 @@
   cursor: crosshair;
 }
 
+/* The visible square stays small; an invisible margin around it takes the pointer, so a drag
+   that starts a few pixels off the square still fills instead of selecting a range. */
+.rely-sheet-fill-handle::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+@media (pointer: coarse) {
+  .rely-sheet-fill-handle::before {
+    inset: -7px;
+  }
+}
+
 .rely-sheet-fill-target {
   position: absolute;
   box-sizing: border-box;

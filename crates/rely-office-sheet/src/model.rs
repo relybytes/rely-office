@@ -550,11 +550,12 @@ impl Workbook {
         }
     }
 
-    /// A cell's value as the locale shows it, with the cell's number format.
+    /// A cell's value as the locale shows it, with the cell's number format or, for a formula
+    /// cell with none of its own, the format its operands give it, as Excel infers it: `=F2+1`
+    /// with a date in `F2` shows a date. [`Workbook::shown_formats`] shows many cells at once.
     #[must_use]
     pub fn display(&self, sheet: usize, cell: CellRef, locale: Locale) -> String {
-        let (format, code) = self.shown_format(sheet, cell);
-        crate::display::display(&self.value(sheet, cell), format, code, locale)
+        self.shown_formats().display(sheet, cell, locale)
     }
 
     /// Type into a cell, as an editor does: `=` starts a formula, a number in the locale's
