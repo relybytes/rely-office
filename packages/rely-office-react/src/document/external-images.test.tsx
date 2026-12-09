@@ -141,6 +141,25 @@ describe('images the host keeps', () => {
     }
   });
 
+  it('lose the address a pasted one comes with, keeping only the ref', async () => {
+    const resolve = () => Promise.resolve('https://cdn.example/a');
+    const fetch = vi.fn();
+    const editor = new Editor({
+      extensions: createRelyDocumentExtensions({ externalImages: { resolve }, pastedImages: { fetch } }),
+      content: '<p></p>',
+    });
+    try {
+      editor.commands.insertContent('<p><img src="https://evil.example/t.png" data-ref="r1" alt="x"></p>');
+      await new Promise((done) => setTimeout(done, 0));
+      expect(images(editor.state.doc)).toMatchObject([{ ref: 'r1', src: null, media: null, alt: 'x' }]);
+      expect(editor.getHTML()).not.toContain('evil.example');
+      expect(editor.getHTML()).toContain('data-ref="r1"');
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('come from pasted HTML through the fetch and the host upload', async () => {
     const editor = new Editor({
       extensions: createRelyDocumentExtensions({

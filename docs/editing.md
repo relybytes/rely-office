@@ -165,8 +165,9 @@ interface ExternalImages {
   and its bytes, as a `File` named after its alternative text, go through `upload` the same way
   (`AdoptedImage.ref`). Without `upload` both go through `onImageFile` into `document.media`.
 - **Pasting a ref.** With `externalImages`, a pasted image that names a `ref` and no media item
-  is kept as it is (`pastedImages.keepRefs`, set by `createRelyDocumentExtensions`), so a copy
-  inside the document keeps its image. A `ref` can thus come from any HTML: `resolve` checks it
+  is kept by its `ref` (`pastedImages.keepRefs`, set by `createRelyDocumentExtensions`), so a copy
+  inside the document keeps its image. Its `src` is dropped, even when the HTML carries one, so
+  no address from outside the document reaches the stored JSON or HTML. A `ref` can thus come from any HTML: `resolve` checks it
   is one of the host's own and that the viewer may see it. Without `externalImages` such an image
   is treated as any pasted image (fetched by its source, or left as its alternative text).
 - **The tree.** The document tree has no reference images: `editorToDocumentTree` (and so

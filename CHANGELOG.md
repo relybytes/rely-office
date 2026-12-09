@@ -45,7 +45,8 @@ below 1.0, a minor version may change the API.
   or dropped, and an image fetched from pasted HTML, is uploaded and inserted as `{ ref }` with
   no bytes; a null upload inserts nothing. `editorToDocumentTree` writes such an image as its
   alternative text (or nothing) instead of dropping it silently. `AdoptedImage` takes an
-  optional `ref` and `PastedImagesOptions` a `keepRefs` flag.
+  optional `ref` and `PastedImagesOptions` a `keepRefs` flag; a pasted image kept by its `ref`
+  loses any `src` it came with.
 - Markdown: a list item whose text starts with "☐ " or "☑ " is written as `- [ ]` or `- [x]`,
   so a task list read from Markdown and saved again stays a task list. A docx and an odt keep the
   glyph as text.

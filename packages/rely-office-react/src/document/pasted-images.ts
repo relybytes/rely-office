@@ -60,8 +60,9 @@ export interface PastedImagesOptions {
    */
   isKnownMedia: ((index: number, src: string) => boolean) | null;
   /**
-   * Keep a pasted image that names a `ref` and no media item as it is: the host resolves it (see
-   * `ExternalImages`), and checks the `ref` is one of its own. False by default, when such an
+   * Keep a pasted image that names a `ref` and no media item: the host resolves it (see
+   * `ExternalImages`), and checks the `ref` is one of its own. Its `src` is dropped, so no address
+   * from outside the document stays in it, whatever the HTML gave. False by default, when such an
    * image is adopted from its source like any other; `createRelyDocumentExtensions` sets it when
    * it is given `externalImages`.
    */
@@ -317,12 +318,19 @@ export const RelyPastedImages = Extension.create<PastedImagesOptions>({
     let nextId = 1;
     let view: EditorView | null = null;
 
+    /** An image kept by its `ref` (`keepRefs`), which the host draws: its `src` is never kept. */
+    const keptByRef = (node: ProseMirrorNode): boolean =>
+      node.type.name === 'image' &&
+      options.keepRefs &&
+      typeof node.attrs.media !== 'number' &&
+      cleanImageRef(node.attrs.ref) !== null;
+
     const needsWork = (node: ProseMirrorNode): boolean => {
       if (node.type.name !== 'image') return false;
       const src = textAttr(node, 'src');
       const media: unknown = node.attrs.media;
       if (typeof media === 'number') return !options.isKnownMedia?.(media, src);
-      if (options.keepRefs && cleanImageRef(node.attrs.ref) !== null) return false;
+      if (keptByRef(node)) return false;
       return options.adopt !== null || !isTrustedDataUrl(src, options.maxBytes);
     };
 
@@ -424,14 +432,20 @@ export const RelyPastedImages = Extension.create<PastedImagesOptions>({
           );
           if (local.length === 0) return null;
           const found = new Map<number, ProseMirrorNode>();
+          const unsourced = new Map<number, ProseMirrorNode>();
           for (const { from, to } of changedRanges(local)) {
             newState.doc.nodesBetween(Math.max(0, from), Math.min(to, newState.doc.content.size), (node, pos) => {
               if (needsWork(node)) found.set(pos, node);
+              else if (keptByRef(node) && textAttr(node, 'src') !== '') unsourced.set(pos, node);
               return true;
             });
           }
-          if (found.size === 0) return null;
+          if (found.size === 0 && unsourced.size === 0) return null;
           const tr = newState.tr;
+          // An image kept by its `ref` loses the address it came with; the size of the document
+          // does not change, so the positions found stay valid for the deletions below.
+          for (const [pos, node] of unsourced) tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: null });
+          if (found.size === 0) return tr;
           const removed: { id: number; node: ProseMirrorNode; pos: number; step: number }[] = [];
           for (const pos of [...found.keys()].sort((first, second) => second - first)) {
             const node = found.get(pos)!;
