@@ -61,7 +61,8 @@ pub(crate) fn shown_image_size(
 
 /// The width and height of a PNG, JPEG, GIF or BMP image in pixels, from its header; `None` for
 /// any other format or a header cut short.
-pub(crate) fn image_pixel_size(bytes: &[u8]) -> Option<(u32, u32)> {
+#[must_use]
+pub fn image_pixel_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let be16 = |at: usize| {
         Some(u32::from(u16::from_be_bytes(
             bytes.get(at..at + 2)?.try_into().ok()?,

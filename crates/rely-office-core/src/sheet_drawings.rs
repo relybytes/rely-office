@@ -50,6 +50,8 @@ pub struct SheetDrawing {
     /// What the chart is, for one an editor can change; `None` for a picture or a chart it
     /// cannot.
     pub chart: Option<crate::chart_spec::ChartSpec>,
+    /// The crop, rotation and mirroring of a picture (`a:srcRect`, `a:xfrm`).
+    pub picture: crate::PictureLook,
 }
 
 /// A part of a package kept as the file had it, to be written back unchanged.
@@ -658,6 +660,7 @@ pub(crate) fn sheet_drawings(
         if width_emu <= 0 || height_emu <= 0 {
             continue;
         }
+        let look = crate::document::picture_look(anchor.child(XDR, "pic"));
         let drawn = if let Some(picture) = anchor.child(XDR, "pic") {
             picture_of(package, picture, &relationships, limits, budget)
                 .map(|(content_type, bytes, description)| (content_type, bytes, description, None))
@@ -698,6 +701,7 @@ pub(crate) fn sheet_drawings(
                 bytes,
                 description,
                 chart,
+                picture: look,
             });
         }
     }

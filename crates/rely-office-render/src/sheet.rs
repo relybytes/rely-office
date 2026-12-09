@@ -1029,6 +1029,7 @@ mod tests {
             bytes: vec![u8::try_from(row).unwrap()],
             description: None,
             chart: None,
+            picture: rely_office_core::PictureLook::default(),
         };
         let mut drawn = sheet("Vendite", &[&["a"]]);
         drawn.layout.row_heights.insert(9, 0);

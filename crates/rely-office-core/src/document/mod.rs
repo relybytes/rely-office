@@ -43,13 +43,14 @@ pub use format::{LineSpacingFormat, NamedStyle, ParagraphFormat};
 pub use html::{read_html_tree, write_html};
 pub use look::{LabelSuffix, LineSpacing, ListLabel, PageField, ParagraphLook, RunLook, TableLook};
 pub use markdown::{read_markdown_tree, write_markdown};
+pub use media::image_pixel_size;
+pub(crate) use media::shown_image_size;
 pub use media::sniff_image_type;
-pub(crate) use media::{image_pixel_size, shown_image_size};
 pub use objects::EmbeddedObject;
 pub use write::write_docx;
 pub(crate) use write::{escape as escape_xml, image_extension, zip_members};
 
-pub(crate) use convert::{plain_text, push_block, smart_art_drawing, smart_art_svg};
+pub(crate) use convert::{picture_look, plain_text, push_block, smart_art_drawing, smart_art_svg};
 pub(crate) use numbering::{bullet_character, bullet_label, format_number, number_label};
 
 const MAIN_PART: &str = "word/document.xml";
