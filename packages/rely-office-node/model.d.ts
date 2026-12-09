@@ -719,7 +719,18 @@ export interface SlideTable {
 export type ShapeContent =
   | { type: 'none' }
   | ({ type: 'text' } & TextBody)
-  | { type: 'picture'; media: number }
+  /**
+   * `crop` cuts the image's left, top, right and bottom, in thousandths of a percent; the picture
+   * can be mirrored; `alt` describes it for accessibility.
+   */
+  | {
+      type: 'picture';
+      media: number;
+      crop?: [number, number, number, number];
+      flipHorizontal?: boolean;
+      flipVertical?: boolean;
+      alt?: string;
+    }
   | ({ type: 'table' } & SlideTable);
 
 export interface SlideShape {

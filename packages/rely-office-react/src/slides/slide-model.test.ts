@@ -104,6 +104,15 @@ describe('frames', () => {
     });
     expect(resizedFrame(frame, 'bottomLeft', 50_000, 0)).toEqual({ ...frame, x: 1_050_000, width: 1_950_000 });
   });
+
+  test('a corner drag that keeps the proportions follows the side that moved the most', () => {
+    // A 2:1 frame dragged far right and a little down stays 2:1.
+    const resized = resizedFrame(frame, 'bottomRight', 2_000_000, 20_000, true);
+    expect(resized).toEqual({ ...frame, width: 4_000_000, height: 2_000_000 });
+    const shrunk = resizedFrame(frame, 'topLeft', 1_000_000, 0, true);
+    expect(shrunk.width / shrunk.height).toBeCloseTo(2);
+    expect(shrunk.x + shrunk.width).toBe(frame.x + frame.width);
+  });
 });
 
 describe('slides', () => {
@@ -172,5 +181,16 @@ describe('slides', () => {
 
     expect(index).toBe(4);
     expect(next.media[1]).toEqual({ index: 4, contentType: 'image/jpeg', bytes: new Uint8Array([1]) });
+  });
+
+  test('the same image inserted again is stored once', () => {
+    const presentation = { ...SIZE, slides: [], truncated: false, media: [{ index: 3, contentType: 'image/png', bytes: new Uint8Array([7, 8]) }] };
+
+    const same = withMedia(presentation, new Uint8Array([7, 8]), 'image/png');
+    const other = withMedia(presentation, new Uint8Array([7, 9]), 'image/png');
+
+    expect(same.index).toBe(3);
+    expect(same.presentation.media).toHaveLength(1);
+    expect(other.index).toBe(4);
   });
 });

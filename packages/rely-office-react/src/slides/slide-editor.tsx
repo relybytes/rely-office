@@ -438,7 +438,9 @@ export const SlideEditor = forwardRef(function SlideEditor(
       if (!current.moved && Math.abs(dx) + Math.abs(dy) < 2 / scale) return;
       current.moved = true;
       if (current.kind === 'resize') {
-        const frame = resizedFrame(current.original.frame, current.handle, dx, dy);
+        // A picture keeps its proportions, as PowerPoint locks them; Shift keeps any shape's.
+        const keepAspect = event.shiftKey || current.original.content.type === 'picture';
+        const frame = resizedFrame(current.original.frame, current.handle, dx, dy, keepAspect);
         updateSlide((each) => withShape(each, current.shape, () => withFrame(current.original, frame)), false);
         return;
       }

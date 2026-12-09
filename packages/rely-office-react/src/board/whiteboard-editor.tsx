@@ -57,7 +57,7 @@ import {
 import { alignOffsets, distributeOffsets, scaledPatch, shiftedPatch, type BoardAlignment, type BoardDistribution, type BoardOrderStep } from './board-arrange.js';
 import { BoardIcon, type BoardIconName } from './board-icons.js';
 import { Icon } from '../icons.js';
-import { BoardImageError, imageUrl, prepareBoardImage } from './board-images.js';
+import { BoardImageError, MAX_BOARD_IMAGE_BYTES, imageUrl, prepareBoardImage } from './board-images.js';
 import { BoardContextMenu, type BoardMenuItem } from './board-menu.js';
 import { pasteMenuItem } from '../menu/clipboard.js';
 import { deleteKeyHint, isCommand, keepBrowserKeys, typesCharacter } from '../keyboard.js';
@@ -1156,8 +1156,12 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (!canEdit) return { ok: false, reason: 'readOnly' };
     try {
       const image = await prepareBoardImage(bytes);
-      const total = shared.mediaFiles().reduce((sum, item) => sum + item.bytes.length, 0);
-      if (shared.mediaFiles().length >= 100 || total + image.bytes.length > 20 * 1024 * 1024) {
+      // Only the images the board still shows count: the bytes of a deleted one stay for its
+      // undo, but a save writes only the images objects name.
+      const shown = new Set((shared.read().objects ?? []).flatMap((object) => (object.type === 'image' ? [object.media] : [])));
+      const kept = shared.mediaFiles().filter((item) => shown.has(item.path) && item.path !== image.path);
+      const total = kept.reduce((sum, item) => sum + item.bytes.length, 0);
+      if (kept.length >= 100 || total + image.bytes.length > 20 * 1024 * 1024) {
         setNotice(labels.imageLimit);
         return { ok: false, reason: 'imageLimit' };
       }
@@ -2581,7 +2585,8 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     const paths = new Set(chosen.filter((object) => object.type === 'image').map((object) => (object as { media: string }).media));
     const media = [...paths].flatMap((path) => {
       const bytes = shared.mediaBytes(path);
-      if (!bytes || bytes.length > 2 * 1024 * 1024) return [];
+      // Every image a board takes is copied with its bytes, so it pastes whole into another board.
+      if (!bytes || bytes.length > MAX_BOARD_IMAGE_BYTES) return [];
       let binary = '';
       bytes.forEach((byte) => (binary += String.fromCharCode(byte)));
       return [{ path, base64: btoa(binary) }];

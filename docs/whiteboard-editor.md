@@ -205,6 +205,11 @@ around objects takes in those whose centre falls inside it (a resize also lets g
 outside), in the same undo step as the frame. While objects are dragged, the frame they would drop
 into gets an accent outline.
 
+An image is copied with its bytes up to the 5 MB a board image may have, so it pastes whole into
+another board. The limit of 100 images and 20 MB counts the images the board shows: the bytes of
+a deleted image stay in the room for its undo, but no save writes them, so they leave room for new
+ones.
+
 A frame carries its members: a move, an align, a duplicate (Ctrl+D) and a copy (Ctrl+C, Ctrl+X, the
 menu's Copy) take them with it, and their copies belong to the frame's copy. Objects added by a
 paste, a duplicate or a text drop whose centre lands in a frame join it, as a created or dropped

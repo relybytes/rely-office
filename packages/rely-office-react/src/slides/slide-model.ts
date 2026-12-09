@@ -133,11 +133,18 @@ export function movedFrame(frame: Frame, dx: number, dy: number, presentation: P
 export type ResizeHandle = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
 
 /** A frame resized by dragging a corner, never smaller than `MINIMUM_SHAPE_EMU`. */
-export function resizedFrame(frame: Frame, handle: ResizeHandle, dx: number, dy: number): Frame {
+export function resizedFrame(frame: Frame, handle: ResizeHandle, dx: number, dy: number, keepAspect = false): Frame {
   const left = handle === 'topLeft' || handle === 'bottomLeft';
   const top = handle === 'topLeft' || handle === 'topRight';
-  const width = Math.max(MINIMUM_SHAPE_EMU, frame.width + (left ? -dx : dx));
-  const height = Math.max(MINIMUM_SHAPE_EMU, frame.height + (top ? -dy : dy));
+  let width = Math.max(MINIMUM_SHAPE_EMU, frame.width + (left ? -dx : dx));
+  let height = Math.max(MINIMUM_SHAPE_EMU, frame.height + (top ? -dy : dy));
+  // A corner dragged with the proportions kept follows the side that moved the most, as in
+  // PowerPoint.
+  if (keepAspect && frame.width > 0 && frame.height > 0) {
+    const scale = Math.max(width / frame.width, height / frame.height);
+    width = Math.max(MINIMUM_SHAPE_EMU, frame.width * scale);
+    height = Math.max(MINIMUM_SHAPE_EMU, frame.height * scale);
+  }
   return {
     x: Math.round(left ? frame.x + frame.width - width : frame.x),
     y: Math.round(top ? frame.y + frame.height - height : frame.y),
@@ -224,6 +231,11 @@ export function withNotesText(slide: Slide, text: string): Slide {
 
 /** A presentation with an image added to its media; answers the index shapes name it by. */
 export function withMedia(presentation: Presentation, bytes: Uint8Array, contentType: string): { presentation: Presentation; index: number } {
+  // The same image inserted again is stored once, as PowerPoint stores it.
+  const same = presentation.media.find(
+    (item) => item.contentType === contentType && item.bytes.length === bytes.length && item.bytes.every((byte, at) => byte === bytes[at]),
+  );
+  if (same) return { presentation, index: same.index };
   const index = presentation.media.reduce((highest, item) => Math.max(highest, item.index + 1), 0);
   const item: MediaItem = { index, contentType, bytes };
   return { presentation: { ...presentation, media: [...presentation.media, item] }, index };
