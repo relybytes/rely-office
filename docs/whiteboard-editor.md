@@ -205,12 +205,18 @@ around objects takes in those whose centre falls inside it (a resize also lets g
 outside), in the same undo step as the frame. While objects are dragged, the frame they would drop
 into gets an accent outline.
 
+A frame carries its members: a move, an align, a duplicate (Ctrl+D) and a copy (Ctrl+C, Ctrl+X, the
+menu's Copy) take them with it, and their copies belong to the frame's copy. Objects added by a
+paste, a duplicate or a text drop whose centre lands in a frame join it, as a created or dropped
+object does.
+
 ## The host's API
 
 Props:
 
 | Prop | Does |
 | --- | --- |
+| `onChange(board)` | called after every change with the board as it is now; never for the board as it was opened, read only or not |
 | `insertItems` | entries added to the palette: `{ id, label, keywords?, icon?, run({ at, handle }) }` |
 | `onExternalDrop(event, at)` | sees every drop on the canvas first, with the board point; true claims it |
 | `singleKeyShortcuts` | false turns the one-character shortcuts off (true by default); the viewer's own choice in the shortcuts dialog wins |

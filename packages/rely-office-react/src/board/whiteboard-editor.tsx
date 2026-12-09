@@ -467,6 +467,11 @@ function newShared(initial: WhiteboardEditorProps['board']): SharedBoard {
   return shared;
 }
 
+/** The ids of objects that belong to no frame and could join one: not frames, not connectors. */
+function looseIds(objects: readonly BoardObject[]): string[] {
+  return objects.filter((object) => !object.frameId && object.type !== 'frame' && object.type !== 'connector').map((object) => object.id);
+}
+
 function laterMinor(version: string): boolean {
   const [major, minor] = version.split('.').map(Number);
   return major === 1 && (minor ?? 0) > 0;
@@ -755,7 +760,11 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   const selected = selection.map((id) => byId.get(id)).filter((object): object is BoardObject => object !== undefined);
   const selectedFrame = selected.length === 1 && selected[0]!.type === 'frame' ? (selected[0] as BoardFrame) : null;
 
+  // The board as it was opened is not a change: only a later board is reported.
+  const reportedBoard = useRef(board);
   useEffect(() => {
+    if (reportedBoard.current === board) return;
+    reportedBoard.current = board;
     props.onChange?.(board);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new board is news
   }, [board]);
@@ -975,6 +984,15 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     [byId, objects],
   );
 
+  /** Objects with the members of the frames among them, in board order: what a copy carries. */
+  const withMembers = useCallback(
+    (chosen: readonly BoardObject[]): BoardObject[] => {
+      const carried = moveSet(chosen.map((object) => object.id));
+      return objects.filter((object) => carried.has(object.id));
+    },
+    [moveSet, objects],
+  );
+
   /** After a drop: an object whose centre is inside a frame belongs to it, outside to none. */
   const settleFrames = useCallback(
     (ids: Iterable<string>, carried: ReadonlySet<string>) => {
@@ -1045,8 +1063,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
 
   const duplicate = useCallback(() => {
     if (!canEdit || selected.length === 0) return;
-    add(copiesOf(selected, [24, 24]));
-  }, [add, canEdit, selected]);
+    // A frame is duplicated with its content; a copy that lands in a frame joins it.
+    const copies = copiesOf(withMembers(selected), [24, 24]);
+    add(copies, true, () => settleFrames(looseIds(copies), new Set()));
+  }, [add, canEdit, selected, settleFrames, withMembers]);
 
   /**
    * Objects moved each by its own offset, a frame's members with it, the connectors on them routed
@@ -1174,7 +1194,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       const { frameId: _none, ...rest } = object;
       return rest as BoardObject;
     });
-    const loose = placed.filter((object) => !object.frameId && object.type !== 'frame' && object.type !== 'connector').map((object) => object.id);
+    const loose = looseIds(placed);
     if (!add(placed, options.select !== false, () => settleFrames(loose, new Set()))) return { ok: false, reason: 'objectLimit' };
     return { ok: true, ids: placed.map((object) => object.id) };
   };
@@ -2573,8 +2593,9 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     pendingCopy.current = null;
     if (editing || selected.length === 0 || insideControls(event.target)) return;
     event.preventDefault();
-    const copy = clipboardOf(selected);
-    const text = selected.map(textOf).filter(Boolean).join('\n');
+    const chosen = withMembers(selected);
+    const copy = clipboardOf(chosen);
+    const text = chosen.map(textOf).filter(Boolean).join('\n');
     lastCopy.current = { copy, text };
     event.clipboardData.setData(BOARD_CLIPBOARD_TYPE, JSON.stringify(copy));
     event.clipboardData.setData('text/plain', text);
@@ -2583,13 +2604,20 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
   /** A copy for the context menu: kept for its Paste, its text put on the system clipboard when the browser allows. */
   const copyFromMenu = () => {
     if (selected.length === 0) return;
-    const text = selected.map(textOf).filter(Boolean).join('\n');
-    lastCopy.current = { copy: clipboardOf(selected), text };
+    const chosen = withMembers(selected);
+    const text = chosen.map(textOf).filter(Boolean).join('\n');
+    lastCopy.current = { copy: clipboardOf(chosen), text };
     try {
       void globalThis.navigator?.clipboard?.writeText?.(text)?.catch(() => undefined);
     } catch {
       // The board copy above is enough for a paste on a board.
     }
+  };
+
+  /** Notes or a text made from pasted or dropped text; one that lands in a frame joins it. */
+  const addPastedText = (text: string, at: BoardPoint) => {
+    const added = pastedText(text, at);
+    add(added, true, () => settleFrames(looseIds(added), new Set()));
   };
 
   /** Board objects copied, pasted with new ids, their box's corner at `at`; one step. */
@@ -2605,8 +2633,10 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       clean = [];
     }
     if (clean.length === 0) return;
-    // The images and the objects showing them travel in one change.
+    // The images and the objects showing them travel in one change; a loose object pasted in a frame joins it.
+    const loose = looseIds(clean);
     add(clean, true, () => {
+      settleFrames(loose, new Set());
       for (const item of copied.media) {
         try {
           const binary = atob(item.base64);
@@ -2644,7 +2674,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     reading.then(
       (text) => {
         if (own && text === own.text) pasteBoard(own.copy, at);
-        else if (text.trim()) add(pastedText(text, at));
+        else if (text.trim()) addPastedText(text, at);
       },
       fallback,
     );
@@ -2687,7 +2717,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     const text = plain || (html ? htmlText(html) : '');
     if (text.trim()) {
       event.preventDefault();
-      add(pastedText(text, at));
+      addPastedText(text, at);
     }
   };
 
@@ -3287,7 +3317,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     }
     const html = data.getData('text/html');
     const text = data.getData('text/plain') || (html ? htmlText(html) : '');
-    if (text.trim()) add(pastedText(text, at));
+    if (text.trim()) addPastedText(text, at);
   };
 
   // The object a drag of the selection would drop into: its frame lights up as a target.

@@ -95,6 +95,10 @@ below 1.0, a minor version may change the API.
 - Text: a Windows-1252 file holding the bytes 0x81, 0x8D, 0x8F, 0x90 or 0x9D is saved back in
   Windows-1252 byte for byte instead of being converted to UTF-8 with a warning.
 - Text: a U+FEFF right after the byte order mark is kept as text instead of being dropped.
+- Whiteboard: duplicating (Ctrl+D) or copying and pasting a frame brings its content along,
+  belonging to the new frame, instead of an empty frame over the original content.
+- Whiteboard: notes and objects pasted (or text dropped) inside a frame join it, as created ones do.
+- Whiteboard: `onChange` is no longer called when a board is opened, only after a change.
 - Whiteboard: Enter, Space and Delete pressed on a button of the contents panel (or the vote, the
   timer, a hint) work the button instead of editing or deleting the canvas selection.
 - Whiteboard: F2 or Enter on a selected image or pen stroke no longer opens a text box that
