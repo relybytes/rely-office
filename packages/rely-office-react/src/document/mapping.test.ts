@@ -220,7 +220,7 @@ describe('the document tree in the editor', () => {
     ]);
   });
 
-  test('a list with no id, or a second list with a taken one, gets a new id', () => {
+  test('a list with no id gets a new id, and lists apart with one id stay one list', () => {
     const tree = editorToDocumentTree({
       ...documentTreeToEditor({ ...richTree(), sections: undefined, blocks: [] }).document,
       content: {
@@ -234,7 +234,7 @@ describe('the document tree in the editor', () => {
       },
     });
 
-    expect(tree.blocks.filter((block) => block.type === 'listItem').map((block) => block.type === 'listItem' && block.listId)).toEqual([5, 6, 7]);
+    expect(tree.blocks.filter((block) => block.type === 'listItem').map((block) => block.type === 'listItem' && block.listId)).toEqual([5, 5, 6]);
   });
 
   test('a link to something other than the web or mail, and empty styles, are dropped', () => {

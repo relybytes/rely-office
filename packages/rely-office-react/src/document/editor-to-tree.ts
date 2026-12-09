@@ -53,7 +53,6 @@ interface WalkContext {
   /** Blocks written at the top level so far: where a section break falls. */
   sectionEnds: { section: number; endBlock: number }[];
   nextListId: number;
-  usedListIds: Set<number>;
 }
 
 /**
@@ -64,10 +63,9 @@ export function editorToDocumentTree(document: EditorDocument): DocumentTree {
   const context: WalkContext = {
     sectionEnds: [],
     nextListId: firstFreeListId(document.content),
-    usedListIds: new Set(),
   };
   const blocks: Block[] = [];
-  for (const node of document.content.content ?? []) {
+  for (const node of withoutTrailingParagraph(document.content.content ?? [])) {
     if (node.type === 'sectionBreak') {
       context.sectionEnds.push({ section: Number(node.attrs?.section ?? -1), endBlock: blocks.length });
       continue;
@@ -95,9 +93,27 @@ export function editorToDocumentTree(document: EditorDocument): DocumentTree {
   return compactMedia(compactComments(compactNotes(tree)));
 }
 
+/**
+ * The content without the empty paragraph the editor keeps after a last block that is not a
+ * paragraph (a list, a table, a heading), so there is always a line to type on below it. That
+ * paragraph is the editor's, not the document's: opening a file and saving it adds nothing.
+ */
+function withoutTrailingParagraph(nodes: JSONContent[]): JSONContent[] {
+  const last = nodes[nodes.length - 1];
+  const before = nodes[nodes.length - 2];
+  const empty =
+    last?.type === 'paragraph' &&
+    (last.content ?? []).length === 0 &&
+    last.attrs?.align == null &&
+    cleanFormat(last.attrs?.format as Record<string, unknown> | null | undefined) === null;
+  return empty && before !== undefined && before.type !== 'paragraph' && before.type !== 'sectionBreak'
+    ? nodes.slice(0, -1)
+    : nodes;
+}
+
 /** The content of an editor of blocks outside the body (a header, a note, a comment) as blocks. */
 export function editorContentToBlocks(content: JSONContent): Block[] {
-  const context: WalkContext = { sectionEnds: [], nextListId: firstFreeListId(content), usedListIds: new Set() };
+  const context: WalkContext = { sectionEnds: [], nextListId: firstFreeListId(content) };
   return mapNodes(content.content, context);
 }
 
@@ -216,16 +232,16 @@ function tableWidths(table: JSONContent): number[] | null {
   return widths.length > 0 ? widths : null;
 }
 
-/** A list keeps the `listId` it came with, unless an earlier list of the text already took it. */
+/**
+ * A list keeps the `listId` it came with, so lists apart in the text with the same id stay one
+ * list that goes on counting, as paragraphs of one `w:numId` do in Word; a list without one
+ * gets a new id.
+ */
 function allocateListId(node: JSONContent, context: WalkContext): number {
   const listId = node.attrs?.listId;
-  if (typeof listId === 'number' && !context.usedListIds.has(listId)) {
-    context.usedListIds.add(listId);
-    return listId;
-  }
+  if (typeof listId === 'number') return listId;
   const allocated = context.nextListId;
   context.nextListId += 1;
-  context.usedListIds.add(allocated);
   return allocated;
 }
 
