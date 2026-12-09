@@ -134,6 +134,17 @@ fn read_layouts(
     Ok(layouts)
 }
 
+/// A cell border's width in eighths of a point as the nearest of Excel's lines: hair (2),
+/// thin (4), medium (8) and thick (12), so `LibreOffice`'s 0.74pt thin line reads as thin.
+fn sheet_line_width(eighths: u32) -> u32 {
+    match eighths {
+        0..=2 => 2,
+        3..=8 => 4,
+        9..=16 => 8,
+        _ => 12,
+    }
+}
+
 /// The colour of a sheet's tab, `RRGGBB`, from the automatic table style its table names.
 fn table_tab_colour(content: &Element, style: &str) -> Option<String> {
     let properties = content
@@ -145,8 +156,11 @@ fn table_tab_colour(content: &Element, style: &str) -> Option<String> {
                 && element.attribute(STYLE, "name") == Some(style)
         })?
         .child(STYLE, "table-properties")?;
+    // ODF 1.3 names it `table:tab-color`; older files use the OpenOffice and LibreOffice
+    // extensions.
     let colour = properties
-        .attribute(Namespace::OdfTableOoo, "tab-color")
+        .attribute(Namespace::OdfTable, "tab-color")
+        .or_else(|| properties.attribute(Namespace::OdfTableOoo, "tab-color"))
         .or_else(|| properties.attribute(Namespace::LoExt, "tab-color"))?;
     crate::sheet_layout::tab_colour(colour)
 }
@@ -652,6 +666,10 @@ impl LayoutReader<'_, '_, '_> {
                 .or_else(|| cell_attribute(FO, "border"))
                 .map(border)
                 .filter(Border::is_visible)
+                .map(|found| Border {
+                    width_eighths: sheet_line_width(found.width_eighths),
+                    ..found
+                })
         };
         let (font, flags) = self.styles.text_look(Scope::Body, "table-cell", Some(name));
         let paragraph = properties("paragraph-properties");
@@ -665,7 +683,7 @@ impl LayoutReader<'_, '_, '_> {
                     clippy::cast_sign_loss,
                     reason = "clamped to the indent's range first"
                 )]
-                let steps = (points / crate::sheet_styles::INDENT_POINTS)
+                let steps = (points / crate::sheet_styles::ODF_INDENT_POINTS)
                     .round()
                     .clamp(0.0, f64::from(crate::sheet_styles::MAX_INDENT))
                     as u8;

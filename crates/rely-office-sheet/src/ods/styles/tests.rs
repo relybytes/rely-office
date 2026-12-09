@@ -42,9 +42,14 @@ fn turns_excel_codes_into_data_styles() {
         markup("#,##0.00"),
         r#"<number:number-style style:name="N1"><number:number number:decimal-places="2" number:min-decimal-places="2" number:min-integer-digits="1" number:grouping="true"/></number:number-style>"#
     );
+    // Each section is a style; the last maps the values the others are for to them.
     assert_eq!(
         markup("\"€\" 0.0#;[Red]-0.0"),
-        r#"<number:number-style style:name="N1"><number:text>€ </number:text><number:number number:decimal-places="2" number:min-decimal-places="1" number:min-integer-digits="1"/></number:number-style>"#
+        concat!(
+            r#"<number:number-style style:name="N1P0"><number:text>€ </number:text><number:number number:decimal-places="2" number:min-decimal-places="1" number:min-integer-digits="1"/></number:number-style>"#,
+            r#"<number:number-style style:name="N1"><number:text>-</number:text><number:number number:decimal-places="1" number:min-decimal-places="1" number:min-integer-digits="1"/>"#,
+            r#"<style:map style:condition="value()&gt;=0" style:apply-style-name="N1P0"/></number:number-style>"#
+        )
     );
     assert!(markup("0%").starts_with(
         r#"<number:percentage-style style:name="N1"><number:number number:decimal-places="0""#
@@ -119,12 +124,12 @@ fn writes_the_look_of_a_cell_and_of_a_rule() {
     for wanted in [
         r#"style:data-style-name="N1">"#,
         r##"fo:background-color="#fff2cc""##,
-        r#"fo:border-top="0.5pt dashed #000000""#,
+        r#"fo:border-top="0.74pt fine-dashed #000000""#,
         r#"fo:border-left="none""#,
-        r#"fo:border-right="1pt dotted #000000""#,
-        r#"fo:border-bottom="1pt solid #1f4e79""#,
+        r#"fo:border-right="1.75pt dotted #000000""#,
+        r#"fo:border-bottom="1.75pt solid #1f4e79""#,
         r#"fo:wrap-option="wrap" style:vertical-align="top" style:text-align-source="fix""#,
-        r#"<style:paragraph-properties fo:text-align="center" fo:margin-left="20pt"/>"#,
+        r#"<style:paragraph-properties fo:text-align="center" fo:margin-left="15pt"/>"#,
         r#"fo:font-family="Arial &amp; co" fo:font-size="10.5pt" fo:font-weight="bold" fo:font-style="italic""#,
         r##"style:text-line-through-style="solid" fo:color="#c00000""##,
     ] {

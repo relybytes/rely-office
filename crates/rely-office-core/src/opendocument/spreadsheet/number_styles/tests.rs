@@ -88,3 +88,38 @@ fn keeps_literal_text_bare_only_when_excel_shows_it_as_it_is() {
     assert_eq!(literal("kg"), "\"kg\"");
     assert_eq!(literal("\"x\""), "\"x\"");
 }
+
+#[test]
+fn reads_the_sections_elapsed_times_currencies_and_embedded_text_libreoffice_writes() {
+    let found = codes(concat!(
+        // #,##0;(#,##0): the positive style mapped from the main, negative one.
+        r#"<number:number-style style:name="S1P0"><number:number number:min-integer-digits="1" number:grouping="true"/></number:number-style>"#,
+        r#"<number:number-style style:name="S1"><number:text>(</number:text><number:number number:min-integer-digits="1" number:grouping="true"/>"#,
+        r#"<number:text>)</number:text><style:map style:condition="value()&gt;=0" style:apply-style-name="S1P0"/></number:number-style>"#,
+        // 0;-0;"zero"
+        r#"<number:number-style style:name="S2P0"><number:number number:min-integer-digits="1"/></number:number-style>"#,
+        r#"<number:number-style style:name="S2P1"><number:text>-</number:text><number:number number:min-integer-digits="1"/></number:number-style>"#,
+        r#"<number:number-style style:name="S2"><number:text>zero</number:text><style:map style:condition="value()&gt;0" style:apply-style-name="S2P0"/>"#,
+        r#"<style:map style:condition="value()&lt;0" style:apply-style-name="S2P1"/></number:number-style>"#,
+        // [>=1000]#,##0;0.00
+        r#"<number:number-style style:name="S3P0"><number:number number:min-integer-digits="1" number:grouping="true"/></number:number-style>"#,
+        r#"<number:number-style style:name="S3"><number:number number:decimal-places="2" number:min-integer-digits="1"/>"#,
+        r#"<style:map style:condition="value()&gt;=1000" style:apply-style-name="S3P0"/></number:number-style>"#,
+        r#"<number:time-style style:name="H" number:truncate-on-overflow="false"><number:hours/><number:text>:</number:text><number:minutes number:style="long"/></number:time-style>"#,
+        r#"<number:time-style style:name="M" number:truncate-on-overflow="false"><number:minutes number:style="long"/><number:text>:</number:text><number:seconds number:style="long"/></number:time-style>"#,
+        r#"<number:currency-style style:name="C"><number:currency-symbol number:language="it" number:country="IT">€</number:currency-symbol>"#,
+        r#"<number:text> </number:text><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/></number:currency-style>"#,
+        r#"<number:number-style style:name="Tel"><number:text>Tel. </number:text><number:number number:min-integer-digits="7">"#,
+        r#"<number:embedded-text number:position="4">-</number:embedded-text></number:number></number:number-style>"#,
+        r#"<number:number-style style:name="F"><number:fraction number:min-integer-digits="0" number:min-numerator-digits="1" number:denominator-value="8"/></number:number-style>"#,
+    ));
+    let code = |name: &str| found.get(name).map(String::as_str);
+    assert_eq!(code("S1"), Some("#,##0;(#,##0)"));
+    assert_eq!(code("S2"), Some("0;-0;\"zero\""));
+    assert_eq!(code("S3"), Some("[>=1000]#,##0;0.00"));
+    assert_eq!(code("H"), Some("[h]:mm"));
+    assert_eq!(code("M"), Some("[mm]:ss"));
+    assert_eq!(code("C"), Some("[$€-410] #,##0.00"));
+    assert_eq!(code("Tel"), Some("\"Tel. \"000-0000"));
+    assert_eq!(code("F"), Some("# ?/8"));
+}
