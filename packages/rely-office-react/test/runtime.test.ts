@@ -148,9 +148,98 @@ describe('sheets', () => {
     expect(readSheets(xlsx, 'conti.xlsx').sheets[0].rows[0]).toEqual(['10', '30']);
     const reopened = await openSheet(xlsx, 'conti.xlsx');
     expect(reopened.input(0, 0, 1)).toBe('=A1*3');
+    expect(reopened.date1904()).toBe(false);
     reopened.free();
   });
+
+  test('a workbook in the 1904 date system shows its dates from 1904 and keeps the system', async () => {
+    const ods = storedZip([
+      ['mimetype', 'application/vnd.oasis.opendocument.spreadsheet'],
+      [
+        'META-INF/manifest.xml',
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">' +
+          '<manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/>' +
+          '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>',
+      ],
+      [
+        'content.xml',
+        '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ' +
+          'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2">' +
+          '<office:body><office:spreadsheet><table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>' +
+          '<table:table table:name="Foglio1"><table:table-row><table:table-cell office:value-type="date" office:date-value="2026-10-27">' +
+          '<text:p>27/10/2026</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>',
+      ],
+    ]);
+    expect(readSheets(ods, 'mac.ods').date1904).toBe(true);
+    const sheet = await openSheet(ods, 'mac.ods', { locale: 'it' });
+    expect(sheet.date1904()).toBe(true);
+    // 27 October 2026 is 44860 from 1 January 1904, not 46322.
+    expect(sheet.input(0, 0, 0)).toBe('44860');
+    expect(sheet.cells(0, { top: 0, left: 0, bottom: 0, right: 0 })[0].display).toBe('27/10/2026');
+    sheet.setInput(0, 0, 1, '=ANNO(A1)');
+    expect(sheet.cells(0, { top: 0, left: 1, bottom: 0, right: 1 })[0].display).toBe('2026');
+    const xlsx = sheet.save();
+    sheet.free();
+    expect(readSheets(xlsx, 'mac.xlsx').date1904).toBe(true);
+  });
 });
+
+/** A zip of stored members, enough for a small OpenDocument package. */
+function storedZip(members: [string, string][]): Uint8Array {
+  const encoder = new TextEncoder();
+  const crc32 = (bytes: Uint8Array): number => {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit += 1) {
+        crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+      }
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+  const parts: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let offset = 0;
+  for (const [name, text] of members) {
+    const nameBytes = encoder.encode(name);
+    const data = encoder.encode(text);
+    const crc = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, data.length, true);
+    local.setUint32(22, data.length, true);
+    local.setUint16(26, nameBytes.length, true);
+    const central = new DataView(new ArrayBuffer(46));
+    central.setUint32(0, 0x02014b50, true);
+    central.setUint16(4, 20, true);
+    central.setUint16(6, 20, true);
+    central.setUint32(16, crc, true);
+    central.setUint32(20, data.length, true);
+    central.setUint32(24, data.length, true);
+    central.setUint16(28, nameBytes.length, true);
+    central.setUint32(42, offset, true);
+    parts.push(new Uint8Array(local.buffer), nameBytes, data);
+    centrals.push(new Uint8Array(central.buffer), nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const centralLength = centrals.reduce((total, part) => total + part.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, members.length, true);
+  end.setUint16(10, members.length, true);
+  end.setUint32(12, centralLength, true);
+  end.setUint32(16, offset, true);
+  const all = [...parts, ...centrals, new Uint8Array(end.buffer)];
+  const zip = new Uint8Array(all.reduce((total, part) => total + part.length, 0));
+  let at = 0;
+  for (const part of all) {
+    zip.set(part, at);
+    at += part.length;
+  }
+  return zip;
+}
 
 /** A CSV of one column with `cells` values. */
 function column(cells: number): Uint8Array {

@@ -527,6 +527,10 @@ class BrowserSheetDocument implements SheetDocument {
     return this.document.delimiter() ?? null;
   }
 
+  date1904(): boolean {
+    return this.document.date1904();
+  }
+
   macros(): 'none' | 'kept' | 'dropped' {
     return this.document.macros() as 'none' | 'kept' | 'dropped';
   }
