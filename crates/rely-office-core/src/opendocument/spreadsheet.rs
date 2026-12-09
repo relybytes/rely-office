@@ -18,9 +18,11 @@ use crate::archive::{ZipPackage, open_package, read_member_bytes, read_text_memb
 use crate::chart::{odf_chart_picture, odf_object_part};
 use crate::chart_spec::read_odf_chart_spec;
 use crate::document::{Border, sniff_image_type};
+use crate::number_format::DateSystem;
 use crate::sheet_layout::{AutoFilterLayout, CellRange, SheetLayout};
 use crate::sheet_rules::{DataValidation, DifferentialLook};
 use crate::sheet_styles::{CellBorders, CellFont, CellStyle, HorizontalAlignment};
+use crate::xml_text::attribute_value;
 use crate::xml_tree::{Element, Namespace, Node, parse_tree};
 use crate::{Limits, OfficeError, SheetDrawing};
 
@@ -49,6 +51,47 @@ const POINTS_PER_PIXEL: f64 = 0.75;
 const EMU_PER_POINT: f64 = 12_700.0;
 /// The largest offset or size a drawing keeps, a few pages.
 const MAX_EMU_LENGTH: f64 = 51_206_400.0 * 4.0;
+
+/// The date system an ods counts its date serials in, from the `table:date-value` of the
+/// `table:null-date` in its `table:calculation-settings`: 1 January 1904 is the 1904 system,
+/// anything else (the default is 30 December 1899) the 1900 one. A package it cannot read is in
+/// the 1900 system.
+#[must_use]
+pub fn read_ods_date_system(bytes: &[u8], limits: &Limits) -> DateSystem {
+    let Ok(mut package) = open_package(bytes) else {
+        return DateSystem::Excel1900;
+    };
+    let Ok(Some(content)) = read_text_member(&mut package, "content.xml", limits) else {
+        return DateSystem::Excel1900;
+    };
+    ods_null_date(&content).map_or(DateSystem::Excel1900, |date| {
+        DateSystem::from_1904_flag(date.trim().starts_with("1904-01-01"))
+    })
+}
+
+/// The `table:date-value` of the null date in `content.xml`, looked for before the first sheet,
+/// where the calculation settings stand.
+fn ods_null_date(content: &str) -> Option<String> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_str(content);
+    loop {
+        match reader.read_event().ok()? {
+            Event::Start(element) | Event::Empty(element) => match element.local_name().as_ref() {
+                "null-date" => {
+                    return element
+                        .attributes()
+                        .filter_map(Result::ok)
+                        .find(|attribute| attribute.key.local_name().as_ref() == "date-value")
+                        .and_then(|attribute| attribute_value(&attribute));
+                }
+                "table" => return None,
+                _ => {}
+            },
+            Event::Eof => return None,
+            _ => {}
+        }
+    }
+}
 
 /// The layout of each sheet of an ods by its name; a package it cannot read gives none, as the
 /// cells were read by then and print with the defaults.

@@ -1041,6 +1041,7 @@ mod tests {
         let workbook = Workbook {
             format: DocumentFormat::Xlsx,
             sheets: vec![drawn],
+            dates: rely_office_core::DateSystem::Excel1900,
         };
         let (source, files) = workbook_source(&workbook, &[], true);
         assert_eq!(
@@ -1090,6 +1091,7 @@ mod tests {
                 ),
                 sheet("Vuoto", &[]),
             ],
+            dates: rely_office_core::DateSystem::Excel1900,
         };
         let source = workbook_source(&workbook, &[], true).0;
         assert!(source.starts_with(
@@ -1128,6 +1130,7 @@ mod tests {
             &Workbook {
                 format: DocumentFormat::Xlsx,
                 sheets: vec![printed],
+                dates: rely_office_core::DateSystem::Excel1900,
             },
             &[],
             true,
@@ -1216,6 +1219,7 @@ mod tests {
             &Workbook {
                 format: DocumentFormat::Xlsx,
                 sheets: vec![printed],
+                dates: rely_office_core::DateSystem::Excel1900,
             },
             &[],
             true,
@@ -1239,6 +1243,7 @@ mod tests {
             &Workbook {
                 format: DocumentFormat::Xlsx,
                 sheets: vec![negative],
+                dates: rely_office_core::DateSystem::Excel1900,
             },
             &[],
             true,
