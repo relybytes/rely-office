@@ -7,6 +7,18 @@ below 1.0, a minor version may change the API.
 
 ### Added
 
+- Spreadsheets: Excel 2003 XML (SpreadsheetML, "XML Spreadsheet 2003") is read, never written.
+  `detect_format` tells it by its namespace in the first 4 KB, whatever the file's name
+  (`DocumentFormat::SpreadsheetXml`, `'xmlss'` in JavaScript), and a Word 2003 XML document is
+  not taken for one. `readSheets`, `extractText`, `render`, `openSheet` and `SheetGrid` open it:
+  typed values, dates in the 1900 or 1904 system, formulas turned from R1C1 into A1 notation and
+  computed again (a formula that cannot be turned keeps the cached value), styles with their
+  parents and Excel's named number formats, column widths, row heights, hidden rows, columns and
+  sheets, merges, comments, frozen panes, names and the page setup. Saving such a workbook writes
+  an xlsx. In Rust, `read_spreadsheet_xml`, `SpreadsheetXml`, `SpreadsheetXmlSheet`,
+  `SpreadsheetXmlCell`, `SpreadsheetXmlValue`, `MAX_XML_SHEETS`, `MAX_XML_CELLS` and
+  `excel_formula_from_r1c1` in `rely-office-core`; see docs/spreadsheet-xml.md.
+
 - Documents: a code block keeps its language. `Block::CodeBlock` has a `language: Option<String>`
   (`{ type: 'codeBlock'; text: string; language?: string }` in TypeScript, left out of the JSON
   when there is none), read from the info string of a Markdown fence and from a

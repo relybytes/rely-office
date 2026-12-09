@@ -11,8 +11,8 @@ rely-office edits in three ways, one per kind of document:
 - **Presentations** are edited as slides. `read_presentation` turns a pptx, an odp or a ppt into
   the slide model, serializable as JSON like the tree; `write_pptx` and `write_odp` write it back.
 - **Spreadsheets** are edited through `rely-office-sheet`, a workbook model with formulas that an
-  editor drives cell by cell, and that opens xlsx, xls, ods, csv and tsv and saves xlsx, ods and
-  csv.
+  editor drives cell by cell, and that opens xlsx, xls, Excel 2003 XML, ods, csv and tsv and saves
+  xlsx, ods and csv.
 
 The old binary formats are converted, not edited in place: a doc becomes a docx or an odt and a
 ppt a pptx or an odp through the same structures the new formats are read into, so nothing
@@ -1122,7 +1122,8 @@ refused with `OUT_OF_BOUNDS`.
 
 ### Opening and saving
 
-`read_spreadsheet(bytes, name, limits, locale)` opens xlsx, xls, ods, csv and tsv: every formula
+`read_spreadsheet(bytes, name, limits, locale)` opens xlsx, xls, Excel 2003 XML, ods, csv and tsv
+(Excel 2003 XML read only, see [spreadsheet-xml.md](spreadsheet-xml.md)): every formula
 and value, dates as dates, column widths and sheet names, and from an xlsx and an ods the cell
 styles, merged cells, row heights, conditional formats and validations. An ods's formulas are
 read from OpenFormula and its ISO dates and durations become serial numbers. A CSV holds values,

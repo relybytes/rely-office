@@ -234,13 +234,15 @@ comparison on every push.
 | xlsx, xlsm | yes | every sheet | pages with print settings, formats, rules, pictures and charts | `SheetGrid`, with names, threaded comments, charts and pivot tables | itself, ods, csv; macros kept, never run |
 | ods | yes | every sheet | pages | `SheetGrid` | itself, xlsx, csv |
 | xls | yes | every sheet | pages | `SheetGrid` | xlsx |
+| xml, Excel 2003 XML (SpreadsheetML) | yes, by its namespace | every sheet | pages with styles, merges and page setup | `SheetGrid`, formulas read from R1C1 | xlsx, ods, csv |
 | csv, tsv | by name | yes | pages | `SheetGrid` | itself, xlsx, ods |
 | pptx, pptm, odp | yes | slides and notes | slides with masters, fills, tables, pictures, charts and SmartArt | `SlideEditor`, with notes, transitions and animations | itself, pptx or odp; macros kept, never run |
 | ppt (97-2003) | yes | every text atom | slides | `SlideEditor` | pptx or odp |
 | txt | by name | yes | - | `TextEditor`, encoding, byte order mark and line ending kept | itself |
 | rboard (Rely Board) | yes | notes, shapes, text, frame titles, connector labels and image descriptions, in reading order | the board on one page, a page per frame or one frame, as PDF, PNG and SVG; emoji drawn with Noto Emoji | `WhiteboardEditor`, with frames, connectors, freehand, images, votes, a timer and reactions; at most 1,000 objects | itself |
 
-The old binary formats are read, never written: saving one gives its modern twin.
+The old binary formats and Excel 2003 XML are read, never written: saving one gives its modern
+twin.
 
 ## Roadmap
 
