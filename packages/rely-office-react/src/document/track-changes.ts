@@ -159,7 +159,9 @@ function currentFormatting(node: ProseMirrorNode): { type: string; attrs?: Recor
 
 /**
  * A deleted stretch as it goes back into the text, marked deleted: what was only a tracked
- * insertion goes for good, as Word drops an insertion its own author deletes.
+ * insertion goes for good, as Word drops an insertion its own author deletes. A picture, an
+ * equation or a note reference goes for good too: the document tree records a tracked deletion
+ * of text only, so one kept marked deleted would come back unmarked once the file is saved.
  */
 export function markDeleted(fragment: Fragment, deletion: Mark, schema: Schema): Fragment {
   const insertion = schema.marks.insertion;
@@ -170,7 +172,7 @@ export function markDeleted(fragment: Fragment, deletion: Mark, schema: Schema):
       if (schema.marks.deletion?.isInSet(node.marks)) nodes.push(node);
       else nodes.push(node.mark(deletion.addToSet(node.marks)));
     } else if (node.isInline) {
-      nodes.push(node);
+      if (node.type.name === 'hardBreak') nodes.push(node);
     } else {
       nodes.push(node.copy(markDeleted(node.content, deletion, schema)));
     }
