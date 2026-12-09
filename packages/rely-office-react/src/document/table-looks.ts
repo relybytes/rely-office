@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
 import { Extension } from '@tiptap/core';
-import { TableView } from '@tiptap/extension-table';
+import { TableView, updateColumns } from '@tiptap/extension-table';
 import { Mark, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { BorderLine, CellBorders, CellMargins, TableBorders, TableCell } from '../model.js';
 
@@ -174,8 +174,10 @@ export class RelyTableView extends TableView {
     // A change of the lines or the cell margins alone is drawn here, keeping the table's DOM:
     // TipTap's view builds a new table for any change of the table's attributes.
     if (sameButLooks(node, this.node)) {
-      // The columns are the cells' widths, which a change of the table's attributes leaves alone.
+      // The rows and cells may have changed too (typing, a new column, a resized one), so the
+      // columns are drawn again from the cells' widths, as TipTap's own update does.
       this.node = node;
+      updateColumns(node, this.colgroup, this.table, this.cellMinWidth);
       applyTableLooks(this.table, node);
       return true;
     }
