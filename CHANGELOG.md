@@ -3,6 +3,24 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## Unreleased
+
+### Changed
+
+- Collaboration: the optional peer `@tiptap/y-tiptap` now needs `^3.1.0`. Versions 3.0.10 to
+  3.0.12 are deprecated upstream and write top-level Yjs maps named
+  `__tiptap_position_migrations:*`, which a room that refuses unknown fields answers by closing
+  the socket with 4422, so a shared document stopped syncing. The package is built and tested
+  against TipTap 3.35.2 and `@tiptap/y-tiptap` 3.3.2. `@tiptap/y-tiptap` 3.3 reserves the
+  awareness field `lastSelection`, and with the editor option `enableContentCheck` on,
+  `@tiptap/extension-collaboration` 3.33 emits `contentError` instead of deleting content that
+  does not fit the schema; see docs/collaboration.md.
+
+### Fixed
+
+- Documents: a change of a table's lines or cell margins redraws the table in place with TipTap
+  3.35, whose table view otherwise builds a new table for any change of its attributes.
+
 ## 0.19.2
 
 ### Fixed
