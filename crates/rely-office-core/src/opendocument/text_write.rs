@@ -369,7 +369,7 @@ impl OdtWriter<'_> {
                 self.table(rows, &look.column_widths_twips, part, master)
             }
             Block::Blockquote { blocks } => self.blocks(blocks, part, Base::Quote, master),
-            Block::CodeBlock { text } => {
+            Block::CodeBlock { text, .. } => {
                 let style =
                     self.paragraph_style(part, Base::Code, None, &ParagraphLook::default(), master);
                 let mut xml = String::new();

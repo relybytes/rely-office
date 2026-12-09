@@ -910,3 +910,21 @@ fn draws_a_picture_behind_the_text_under_the_paragraphs_before_its_anchor() {
     assert_eq!(rendered.page_count, 1);
     assert!(rendered.pdf.unwrap().starts_with(b"%PDF-"));
 }
+
+#[test]
+fn colours_a_code_block_in_its_language() {
+    let markdown = b"```rust\nfn a() {}\n```\n\n```\nplain\n```\n";
+    let source = typst_source(markdown, Some("nota.md"), &render_limits()).unwrap();
+    assert!(
+        source
+            .source
+            .contains(r#"raw(block: true, lang: "rust", "fn a() {}")"#),
+        "{}",
+        source.source
+    );
+    assert!(source.source.contains(r#"raw(block: true, "plain")"#));
+    let rendered = RENDERER
+        .render(markdown, Some("nota.md"), &RenderRequest::default())
+        .unwrap();
+    assert_eq!(rendered.page_count, 1);
+}

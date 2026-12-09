@@ -104,7 +104,8 @@ fn reads_nested_lists_tasks_quotes_code_and_rules() {
         blocks: vec![paragraph_of(vec![text("citato", Vec::new())])]
     }));
     assert!(tree.blocks.contains(&Block::CodeBlock {
-        text: "fn a() {}".to_owned()
+        text: "fn a() {}".to_owned(),
+        language: Some("rust".to_owned()),
     }));
     assert_eq!(tree.blocks.last(), Some(&Block::HorizontalRule));
 }
@@ -289,4 +290,88 @@ fn writes_a_ballot_box_only_at_the_start_of_a_list_item_as_a_task() {
         written,
         "- [x] **fatto**\n- [ ] \n- non ☐ compito\n- ☐\n\n☐ paragrafo\n"
     );
+}
+
+fn code(text: &str, language: Option<&str>) -> Block {
+    Block::CodeBlock {
+        text: text.to_owned(),
+        language: language.map(str::to_owned),
+    }
+}
+
+#[test]
+fn reads_and_writes_the_language_of_a_fenced_code_block() {
+    let tree =
+        read("```rust\nfn a() {}\n```\n\n~~~c++ title=\"x\"\nint a;\n~~~\n\n    rientrato\n");
+    assert_eq!(
+        tree.blocks,
+        vec![
+            code("fn a() {}", Some("rust")),
+            code("int a;", Some("c++")),
+            code("rientrato", None),
+        ]
+    );
+    let written = write_markdown(&tree);
+    assert!(written.contains("```rust\nfn a() {}\n```"), "{written}");
+    assert!(written.contains("```c++\nint a;\n```"), "{written}");
+    assert!(written.contains("```\nrientrato\n```"), "{written}");
+    let again = read(&written);
+    assert_eq!(again.blocks, tree.blocks, "{written}");
+    assert_eq!(write_markdown(&again), written);
+}
+
+#[test]
+fn drops_a_hostile_or_overlong_code_language() {
+    let long = "a".repeat(33);
+    let source = format!(
+        "```{{.python}}\na\n```\n\n~~~<script>alert(1)</script>\nb\n~~~\n\n~~~a`b\nc\n~~~\n\n```{long}\nd\n```\n\n```{}\ne\n```\n",
+        "a".repeat(32)
+    );
+    let tree = read(&source);
+    assert_eq!(
+        tree.blocks,
+        vec![
+            code("a", None),
+            code("b", None),
+            code("c", None),
+            code("d", None),
+            code("e", Some(&"a".repeat(32))),
+        ]
+    );
+    // A language set on the tree by hand is cleaned again when written.
+    let tree = DocumentTree {
+        blocks: vec![
+            code("x", Some("js\n```\n# fuori")),
+            code("y", Some("a`b")),
+            code("z", Some("  ")),
+        ],
+        ..read("")
+    };
+    let written = write_markdown(&tree);
+    assert_eq!(written.matches("```").count(), 6, "{written}");
+    assert!(written.starts_with("```js\nx\n```"), "{written}");
+    assert!(!written.contains("# fuori"), "{written}");
+    assert!(!written.contains("a`b"), "{written}");
+}
+
+#[test]
+fn keeps_only_a_plain_first_word_as_the_code_language() {
+    assert_eq!(code_language("rust"), Some("rust".to_owned()));
+    assert_eq!(code_language("  rust ignore  "), Some("rust".to_owned()));
+    for kept in [
+        "c#",
+        "c++",
+        "objective-c",
+        "x86_64",
+        "f.sharp",
+        "a-b+c#d_e.f",
+    ] {
+        assert_eq!(code_language(kept).as_deref(), Some(kept));
+    }
+    for refused in [
+        "", "   ", "{.rust}", "a\"b", "<b>", "a`b", "é", "a/b", "a=b",
+    ] {
+        assert_eq!(code_language(refused), None, "{refused:?}");
+    }
+    assert_eq!(code_language(&"x".repeat(33)), None);
 }

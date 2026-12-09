@@ -14,12 +14,13 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use pulldown_cmark::{
-    Alignment as MarkdownAlignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd,
+    Alignment as MarkdownAlignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag,
+    TagEnd,
 };
 
 use super::{
     Alignment, Block, DocumentTree, Inline, Mark, Media, Note, NoteKind, TableCell, TableRow,
-    sniff_image_type,
+    code_language, sniff_image_type,
 };
 use crate::{Limits, OfficeError};
 
@@ -89,6 +90,8 @@ struct Reader {
     next_list_id: u32,
     table: Option<OpenTable>,
     code: Option<String>,
+    /// The language the fence of the code block being read names.
+    code_language: Option<String>,
     html: Option<String>,
     heading: Option<u8>,
     /// The address and alt text of an image being read.
@@ -109,6 +112,7 @@ impl Default for Reader {
             next_list_id: 1,
             table: None,
             code: None,
+            code_language: None,
             html: None,
             heading: None,
             image: None,
@@ -186,9 +190,13 @@ impl Reader {
                 self.flush_item();
                 self.containers.push(Container::Quote(Vec::new()));
             }
-            Tag::CodeBlock(_) => {
+            Tag::CodeBlock(kind) => {
                 self.flush_item();
                 self.code = Some(String::new());
+                self.code_language = match kind {
+                    CodeBlockKind::Fenced(info) => code_language(&info),
+                    CodeBlockKind::Indented => None,
+                };
             }
             Tag::HtmlBlock => {
                 self.flush_item();
@@ -302,7 +310,8 @@ impl Reader {
                 if text.ends_with('\n') {
                     text.pop();
                 }
-                self.blocks().push(Block::CodeBlock { text });
+                let language = self.code_language.take();
+                self.blocks().push(Block::CodeBlock { text, language });
             }
             TagEnd::HtmlBlock => {
                 let html = self.html.take().unwrap_or_default();
@@ -760,9 +769,13 @@ impl Writer<'_> {
                     .collect::<Vec<_>>()
                     .join("\n")
             }
-            Block::CodeBlock { text } => {
+            Block::CodeBlock { text, language } => {
                 let fence = "`".repeat(longest_run(text, '`').max(2) + 1);
-                format!("{fence}\n{text}\n{fence}")
+                let language = language
+                    .as_deref()
+                    .and_then(code_language)
+                    .unwrap_or_default();
+                format!("{fence}{language}\n{text}\n{fence}")
             }
             Block::HorizontalRule => "---".to_owned(),
         }
@@ -831,7 +844,7 @@ impl Writer<'_> {
             Block::Heading { content, .. }
             | Block::Paragraph { content, .. }
             | Block::ListItem { content, .. } => self.inlines(content),
-            Block::CodeBlock { text } => format!("`{}`", text.replace('\n', " ")),
+            Block::CodeBlock { text, .. } => format!("`{}`", text.replace('\n', " ")),
             Block::Table { rows, .. } => rows
                 .iter()
                 .flat_map(|row| row.cells.iter())

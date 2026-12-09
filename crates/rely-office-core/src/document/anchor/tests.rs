@@ -237,6 +237,7 @@ fn puts_every_block_of_a_text_box_in_its_frame() {
         },
         Block::CodeBlock {
             text: "x".to_owned(),
+            language: None,
         },
         Block::HorizontalRule,
     ];

@@ -551,6 +551,7 @@ impl<'a, 'p> Converter<'a, 'p> {
         let block = match style.role {
             ParagraphRole::Code => Block::CodeBlock {
                 text: plain_text(&content),
+                language: None,
             },
             ParagraphRole::Heading(level) => Block::Heading {
                 level: level.min(MAX_HEADING_LEVEL),
@@ -1725,15 +1726,21 @@ fn text_box_shape(picture: &Element) -> Option<&Element> {
     })
 }
 
-/// Merge a code block into the code block before it, a quote into the quote before it.
+/// Merge a code block into the code block before it when both are in the same language (or
+/// both in none), a quote into the quote before it.
 pub(crate) fn push_block(blocks: &mut Vec<Block>, block: Block) {
     match block {
-        Block::CodeBlock { text } => {
-            if let Some(Block::CodeBlock { text: previous }) = blocks.last_mut() {
+        Block::CodeBlock { text, language } => {
+            if let Some(Block::CodeBlock {
+                text: previous,
+                language: previous_language,
+            }) = blocks.last_mut()
+                && *previous_language == language
+            {
                 previous.push('\n');
                 previous.push_str(&text);
             } else {
-                blocks.push(Block::CodeBlock { text });
+                blocks.push(Block::CodeBlock { text, language });
             }
         }
         Block::Blockquote { blocks: quoted } => {
@@ -2065,12 +2072,14 @@ mod tests {
             &mut blocks,
             Block::CodeBlock {
                 text: "a".to_owned(),
+                language: None,
             },
         );
         push_block(
             &mut blocks,
             Block::CodeBlock {
                 text: "b".to_owned(),
+                language: None,
             },
         );
         push_block(&mut blocks, Block::HorizontalRule);
@@ -2090,12 +2099,41 @@ mod tests {
             blocks,
             vec![
                 Block::CodeBlock {
-                    text: "a\nb".to_owned()
+                    text: "a\nb".to_owned(),
+                    language: None,
                 },
                 Block::HorizontalRule,
                 Block::Blockquote {
                     blocks: vec![Block::HorizontalRule, Block::HorizontalRule]
                 },
+            ]
+        );
+    }
+
+    #[test]
+    fn merges_code_blocks_only_of_the_same_language() {
+        let code = |text: &str, language: Option<&str>| Block::CodeBlock {
+            text: text.to_owned(),
+            language: language.map(str::to_owned),
+        };
+        let mut blocks = Vec::new();
+        for block in [
+            code("a", Some("rust")),
+            code("b", Some("rust")),
+            code("c", Some("sql")),
+            code("d", None),
+            code("e", None),
+            code("f", Some("sql")),
+        ] {
+            push_block(&mut blocks, block);
+        }
+        assert_eq!(
+            blocks,
+            vec![
+                code("a\nb", Some("rust")),
+                code("c", Some("sql")),
+                code("d\ne", None),
+                code("f", Some("sql")),
             ]
         );
     }

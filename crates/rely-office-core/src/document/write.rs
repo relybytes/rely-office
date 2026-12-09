@@ -467,7 +467,7 @@ impl DocxWriter<'_> {
                 }
                 Block::Table { rows, look } => self.table(rows, look, xml),
                 Block::Blockquote { blocks } => self.blocks(blocks, Some("Quote"), xml),
-                Block::CodeBlock { text } => {
+                Block::CodeBlock { text, .. } => {
                     for line in text.split('\n') {
                         xml.push_str(r#"<w:p><w:pPr><w:pStyle w:val="Code"/></w:pPr>"#);
                         push_text_runs(xml, line, "");

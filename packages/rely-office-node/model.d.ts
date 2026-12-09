@@ -383,7 +383,11 @@ export type Block =
       cellMarginsTwips?: CellMargins;
     }
   | { type: 'blockquote'; blocks: Block[] }
-  | { type: 'codeBlock'; text: string }
+  /**
+   * `language` is the language a Markdown fence or an HTML `class="language-x"` names: 1 to 32
+   * letters, digits or `_ + # . -`. A docx and an odt have no place for it.
+   */
+  | { type: 'codeBlock'; text: string; language?: string }
   | { type: 'horizontalRule' };
 
 export interface MediaItem {

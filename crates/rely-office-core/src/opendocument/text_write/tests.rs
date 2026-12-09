@@ -75,7 +75,7 @@ fn texts(blocks: &[Block]) -> Vec<String> {
                 }
             }
             Block::Blockquote { blocks } => found.extend(texts(blocks)),
-            Block::CodeBlock { text } => found.push(text.clone()),
+            Block::CodeBlock { text, .. } => found.push(text.clone()),
             Block::HorizontalRule => {}
         }
     }
@@ -183,6 +183,7 @@ fn rich_tree() -> DocumentTree {
         },
         Block::CodeBlock {
             text: "fn main() {\n    run();\n}".to_owned(),
+            language: None,
         },
     ];
     DocumentTree {

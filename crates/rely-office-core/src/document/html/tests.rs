@@ -152,7 +152,8 @@ fn reads_lists_tables_quotes_code_and_images() {
         blocks: vec![paragraph(vec![text("citato", Vec::new())], None)]
     }));
     assert!(tree.blocks.contains(&Block::CodeBlock {
-        text: "  riga uno\n  riga due".to_owned()
+        text: "  riga uno\n  riga due".to_owned(),
+        language: None,
     }));
     assert!(tree.blocks.contains(&Block::HorizontalRule));
     let Some(Block::Paragraph { content, .. }) = tree.blocks.last() else {
@@ -282,4 +283,57 @@ fn a_floating_image_floats_in_the_page() {
             .contains("margin:0.5em auto")
     );
     assert!(page(&floating(Wrap::TopAndBottom, None)).contains("display:block;margin:0.5em 0\""));
+}
+
+fn code(text: &str, language: Option<&str>) -> Block {
+    Block::CodeBlock {
+        text: text.to_owned(),
+        language: language.map(str::to_owned),
+    }
+}
+
+#[test]
+fn reads_the_language_of_a_code_block_from_its_class() {
+    let tree = read(concat!(
+        r#"<pre><code class="hljs language-python">a = 1</code></pre>"#,
+        r#"<pre class="lang-sql"><code>select 1</code></pre>"#,
+        r#"<pre class="language-go"><code class="language-rust">fn a() {}</code></pre>"#,
+        r#"<pre><code class="language-&lt;b&gt; lang-">x</code></pre>"#,
+        r#"<pre>senza</pre>"#,
+    ));
+    assert_eq!(
+        tree.blocks,
+        vec![
+            code("a = 1", Some("python")),
+            code("select 1", Some("sql")),
+            code("fn a() {}", Some("go")),
+            code("x", None),
+            code("senza", None),
+        ]
+    );
+}
+
+#[test]
+fn writes_the_language_of_a_code_block_as_a_class() {
+    let tree = DocumentTree {
+        blocks: vec![
+            code("a < b", Some("c++")),
+            code("y", Some("\"><script>")),
+            code("z", None),
+        ],
+        ..read("")
+    };
+    let page = write_html(&tree, "Codice");
+    assert!(
+        page.contains(r#"<pre><code class="language-c++">a &lt; b</code></pre>"#),
+        "{page}"
+    );
+    assert!(page.contains("<pre><code>y</code></pre>"), "{page}");
+    assert!(page.contains("<pre><code>z</code></pre>"), "{page}");
+    assert!(!page.contains("<script>"), "{page}");
+    let again = read(&page);
+    assert_eq!(
+        again.blocks,
+        vec![code("a < b", Some("c++")), code("y", None), code("z", None)]
+    );
 }

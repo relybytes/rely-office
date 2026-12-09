@@ -455,7 +455,8 @@ fn finds_the_text_box_a_block_is_in() {
     assert_eq!(frame_of(&Block::HorizontalRule), None);
     assert_eq!(
         frame_of(&Block::CodeBlock {
-            text: String::new()
+            text: String::new(),
+            language: None,
         }),
         None
     );
