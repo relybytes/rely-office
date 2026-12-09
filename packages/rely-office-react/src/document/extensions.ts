@@ -17,6 +17,7 @@ import { RelyPastedImages, type PastedImagesOptions } from './pasted-images.js';
 import { RelySearch } from './search.js';
 import { RelyTableLooks, RelyTableView } from './table-looks.js';
 import { RelyTrackRecording, TRACK_SKIP, deleteTrackedRanges, restoreFormatting } from './track-changes.js';
+import { RelyWordPaste } from './word-paste.js';
 import { fontStack, stackFamily } from './fonts.js';
 import { isApplePlatform } from '../keyboard.js';
 
@@ -112,6 +113,13 @@ export const RelyListIdentity = Extension.create({
           },
         },
       },
+      {
+        // How the item's level numbers its items in the file it came from, kept for the save.
+        types: ['listItem'],
+        attributes: {
+          numbering: { default: null, parseHTML: () => null, renderHTML: () => ({}) },
+        },
+      },
     ];
   },
 });
@@ -136,6 +144,12 @@ export const RelyImage = Image.extend({
         },
         renderHTML: (attributes) =>
           attributes.anchor ? { 'data-anchor': JSON.stringify(attributes.anchor) } : {},
+      },
+      // The crop, rotation and mirroring the picture came with; kept, not edited.
+      picture: {
+        default: null,
+        parseHTML: () => null,
+        renderHTML: () => ({}),
       },
       media: {
         default: null,
@@ -306,17 +320,42 @@ export const RelyTextStyle = Mark.create({
   },
 });
 
+/**
+ * The highlight a pasted span carries: Word's `mso-highlight` or a background colour, as Word and
+ * Google Docs give it; none for a white or transparent background.
+ */
+export function spanHighlight(element: HTMLElement): string | null {
+  const style = element.getAttribute('style') ?? '';
+  const word = /mso-highlight\s*:\s*([a-z]+)/i.exec(style)?.[1];
+  const color = safeCssColor(word ?? element.style.backgroundColor);
+  if (color === null) return null;
+  const plain = color.toLowerCase().replace(/\s+/g, '');
+  const none = ['transparent', 'white', 'none', 'initial', 'inherit', 'auto', '#fff', '#ffffff', 'rgb(255,255,255)', 'rgba(0,0,0,0)'];
+  return none.includes(plain) ? null : color;
+}
+
 export const RelyHighlight = Mark.create({
   name: 'highlight',
   addAttributes() {
     return {
       color: {
         default: '#ffff00',
-        parseHTML: (element: HTMLElement) => safeCssColor(element.style.backgroundColor) ?? '#ffff00',
+        parseHTML: (element: HTMLElement) =>
+          (element.tagName === 'SPAN' ? spanHighlight(element) : safeCssColor(element.style.backgroundColor)) ?? '#ffff00',
       },
     };
   },
-  parseHTML: () => [{ tag: 'mark' }],
+  parseHTML: () => [
+    { tag: 'mark' },
+    // Text pasted highlighted from Word or Google Docs comes as a span with a background; the
+    // span keeps its other styles for the text style mark.
+    {
+      tag: 'span[style]',
+      priority: 60,
+      consuming: false,
+      getAttrs: (element) => (spanHighlight(element as HTMLElement) === null ? false : null),
+    },
+  ],
   renderHTML: ({ mark, HTMLAttributes }) => [
     'mark',
     mergeAttributes(HTMLAttributes, { style: `background-color: ${String(mark.attrs.color)}` }),
@@ -420,7 +459,8 @@ export const RelyTrackedChanges = Extension.create({
         const removals: [number, number][] = [];
         const formatChange = state.schema.marks.formatChange;
         state.doc.descendants((node: ProseMirrorNode, position: number) => {
-          if (!node.isText) return;
+          // A picture is tracked as text is.
+          if (!node.isText && node.type.name !== 'image') return;
           if (dropType.isInSet(node.marks)) removals.push([position, position + node.nodeSize]);
           if (keep === 'deletion' && formatChange?.isInSet(node.marks)) {
             restoreFormatting(tr, node, position, position + node.nodeSize);
@@ -697,6 +737,7 @@ export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptio
     RelyListIdentity,
     RelyImage,
     RelyPastedImages.configure(options.pastedImages ?? {}),
+    RelyWordPaste,
     TableKit.configure({ table: { resizable: true, cellMinWidth: 30, View: RelyTableView } }),
     RelyTableLooks,
     RelySuperscript,

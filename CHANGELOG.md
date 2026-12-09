@@ -7,6 +7,35 @@ below 1.0, a minor version may change the API.
 
 ### Fixed
 
+- Documents: a collaborator who joins while the document is being seeded keeps its pictures, so
+  its save no longer drops every image it shows.
+- Documents: the crop, rotation and mirroring of a picture (`a:srcRect`, `a:xfrm rot`, `flipH`,
+  `flipV`) are read, shown in the editor and the PDF, and written back, instead of the whole image
+  stretched upright into the frame.
+- Documents: a picture inside a tracked insertion or deletion keeps it when read with
+  `trackedChanges: 'keep'` and is written back inside `w:ins` or `w:del`; with track changes on, a
+  picture deleted in the editor stays marked deleted until accepted or rejected, and an inserted
+  one is saved as a tracked insertion.
+- Documents: a page break inside a paragraph splits it, the text after the break on a new page,
+  instead of gluing the two texts together and moving the break after the paragraph.
+- Documents: a paragraph in a style of the document's own keeps the bold, colour, font and size
+  its style gives it through the editor and the save.
+- Documents: a list keeps its start (`w:start`, `w:startOverride`), its label format (`%2)`,
+  `upperRoman`) and its bullet font; each list is written with an abstract definition of its own,
+  so a list between the items of another no longer makes it count again from one.
+- Documents: the text columns of a section and its header and footer distances survive the
+  editor and the save.
+- Documents: colours given as `rgb()`, `hsl()`, short hex or names, as pasted text from Google
+  Docs and Word has them, are saved instead of dropped.
+- Documents: a list pasted from Word comes in as a list without its bullet glyphs, and text pasted
+  highlighted (a span with a background colour or `mso-highlight`) keeps its highlight.
+- Documents: undoing the deletion of a picture in a header or footer brings it back in the saved
+  file.
+- Documents: a picture inserted, pasted or dropped with no size is saved at its natural size and
+  proportions instead of a fixed 300 by 200 pixels.
+- Documents: a picture that is not resized keeps its exact size in EMU, inline and floating.
+- Documents: a picture wrapped tight around its contour keeps the contour when saved as odt and
+  read back.
 - Sheets: in Italian a dot that does not group thousands is no longer dropped, so `1.5`, `12.34`
   and `1.2.3` (typed, pasted or read from a CSV) stay text instead of becoming 15, 1234 and 123;
   numbers with a signed exponent (`1E-05`, `1,5E-12`), in parentheses (`(5)`) or with `$` are

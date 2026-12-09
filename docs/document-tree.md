@@ -25,7 +25,9 @@ structures.
   each a list of blocks, of the last section. The first-page pair is present only when the
   section has a different first page, the even pair only when odd and even pages differ.
 - `page`: `{ widthTwips, heightTwips, marginsTwips }`, the margins top, right, bottom, left, in
-  twentieths of a point, of the last section.
+  twentieths of a point, of the last section. A page of several text columns adds `columns` and
+  `columnGapTwips`; header and footer distances from the edge other than Word's default add
+  `headerDistanceTwips` and `footerDistanceTwips`. Each is written back as it was read.
 - `sections`: present only when the document has more than one section, each
   `{ endBlock, page, headersFooters, continuous }`: the block it ends before, its own page and
   headers, and whether it goes on on the page the section before ends on. A section that names no
@@ -72,7 +74,7 @@ structures.
 | --- | --- | --- |
 | `heading` | `level` 1 to 6, `content`, `align`, `format` | a `heading N` or `Title` style, else the outline level of the style or the paragraph; levels past 6 become 6 |
 | `paragraph` | `content`, `align`, `format` | any other paragraph, an empty one included |
-| `listItem` | `ordered`, `level` (0 outermost), `listId`, `content`, `format` | a paragraph with numbering, from the paragraph or its style; `numFmt` `bullet` is unordered, any other format ordered, `none` is no list |
+| `listItem` | `ordered`, `level` (0 outermost), `listId`, `content`, `numbering`, `format` | a paragraph with numbering, from the paragraph or its style; `numFmt` `bullet` is unordered, any other format ordered, `none` is no list |
 | `table` | `rows`: `{ header, cells: { colSpan, rowSpan, blocks, fill?, borders?, verticalAlign? }[] }[]`, `columnWidthsTwips`, `borders`, `cellMarginsTwips` | `w:tbl`; `tblHeader` marks a header row, `gridSpan` the columns, a `vMerge` continuation folds into the cell above; the looks are [below](#the-looks-of-tables-and-paragraphs) |
 | `blockquote` | `blocks` | quote styles; consecutive quote paragraphs share one blockquote |
 | `codeBlock` | `text` | code styles; consecutive code paragraphs are the lines of one block |
@@ -177,8 +179,19 @@ without `anchor` stands in the line.
 
 Lists are flat: an editor that nests lists builds the nesting from `level`, grouping consecutive
 items with the same `listId`. A heading wins over list numbering, a list over a quote style.
+A list item's `numbering` is the definition of its level in the file: `format` (the `w:numFmt`,
+`decimal`, `lowerLetter`, `bullet`, ...), `text` (the `w:lvlText`, `%2)`, or the bullet glyph),
+`start` (the number the item shows, so a list with `w:startOverride` 5 starts at 5) and `font`
+(the font of the label, the one a Symbol or Wingdings bullet is drawn in).
 Content controls, smart tags, custom XML and the choice of `mc:AlternateContent` are read through;
-an empty paragraph holding only a page break is dropped.
+an empty paragraph holding only a page break is dropped. A page or column break inside the text of
+a paragraph splits it: the text after the break is a paragraph of the same look with
+`pageBreakBefore`, as Word starts it on a new page.
+
+A paragraph in a style of the document's own (not the default style, a style the tree names or a
+heading, quote or code style) gives the bold, italic, underline, font, size and colour of its style
+to its runs as marks, under their own formatting, since the editor and the writer know no such
+style.
 
 Style names are matched in English, the names Word stores whatever the language of its interface,
 and in Italian, the names LibreOffice writes from an Italian interface:
@@ -247,7 +260,12 @@ Rust `convert_metafile_to_svg` turns one into SVG for a caller that shows it els
 returned as it is and must be sanitized before a browser shows it.
 
 Images come from DrawingML pictures (`a:blip r:embed`) and from VML (`v:imagedata r:id`, sized by
-the shape's `width` and `height` in `pt` or `px`). A chart, a surface chart and the Office 2016
+the shape's `width` and `height` in `pt` or `px`). A picture's `picture` keeps how Word draws it:
+`crop` from `a:srcRect` (left, top, right, bottom in thousandths of a percent), `rotation` from
+`a:xfrm rot` (60,000ths of a degree), `flipHorizontal` and `flipVertical`, and `extentEmu`, the
+size in EMU when whole pixels do not say it exactly; the writer writes them back, the editor and the
+PDF draw them. A picture inside `w:ins` or `w:del`, read with `trackedChanges: 'keep'`, carries
+the `insertion` or `deletion` mark in its `marks`. A chart, a surface chart and the Office 2016
 kinds included, becomes an `image/svg+xml` image drawn from the values the chart stores, with its
 title as `alt`; written back, it stays a picture. A SmartArt becomes an `image/svg+xml` image of
 the drawing Office keeps of it. An OLE object (`w:object`) is the image of its replacement picture,

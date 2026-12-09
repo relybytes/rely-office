@@ -28,7 +28,7 @@ this crate read the file the same way:
 | --- | --- |
 | `heading` 1 to 6 | paragraph styles `Heading1` to `Heading6` (`heading 1` ...), with the look of Word's default template |
 | `paragraph` with `align` | a paragraph with `w:jc` |
-| `listItem` | `List Paragraph` with `w:numPr`; one numbering instance per `listId`, so each list counts from one and items with the same `listId` apart in the text go on counting; bullets and numbers by level (`1.`, `a.`, `i.`) |
+| `listItem` | `List Paragraph` with `w:numPr`; one numbering instance and one abstract definition per `listId`, so no list resets another and items with the same `listId` apart in the text go on counting; each level takes the `numbering` of its first item (its start, `w:numFmt`, `w:lvlText` and bullet font), else bullets and numbers by level (`1.`, `a.`, `i.`) from one |
 | `table` | `w:gridSpan` for column spans, `w:vMerge` with continuation cells for row spans, `w:tblHeader` for header rows; a table with no looks in `Table Grid` with equal columns over the text width, one with `columnWidthsTwips`, `borders` or `cellMarginsTwips` with its grid, `w:tblBorders` and `w:tblCellMar` and no grid style |
 | a cell's `fill`, `borders` and `verticalAlign` | `w:shd`, `w:tcBorders` and `w:vAlign` in its `w:tcPr` |
 | a paragraph's `format.borders` and `format.shading` | `w:pBdr` (`between` as `w:between`) and `w:shd` in its `w:pPr` |
@@ -38,7 +38,7 @@ this crate read the file the same way:
 | `text` marks | `w:b`, `w:i`, `w:u`, `w:strike`, `w:vertAlign`, the `Code Char` style, `w:rFonts`, `w:sz` and `w:color` for `textStyle`, `w:shd` for `highlight`, and a `w:hyperlink` to an external relationship for `link` |
 | page number and page count runs | `fldSimple` with `PAGE` and `NUMPAGES` |
 | `hardBreak`, tabs | `w:br`, `w:tab` |
-| `image` | an inline drawing of its size, cut to the text width, the image stored once in `word/media/`; EMF and WMF pictures are kept as they are |
+| `image` | an inline drawing of its size, cut to the text width, the image stored once in `word/media/`; a picture with no size takes the image's own size and proportions; `picture` writes its crop (`a:srcRect`), rotation and flips (`a:xfrm`) and its exact `extentEmu` while its pixel size is unchanged; an `insertion` or `deletion` mark wraps it in `w:ins` or `w:del`; EMF and WMF pictures are kept as they are |
 | `defaultFont` | the document defaults of `word/styles.xml` (`w:rFonts`, `w:sz`); Calibri 11 when the tree names none |
 | the families the text uses, with `fonts` | `word/fontTable.xml` lists each family the body or a run sets, with its alternative name, PANOSE, character set, kind and pitch when the tree knows them and the kind of the common families otherwise; each face the tree embeds is written to `word/fonts/` obfuscated with a key taken from its bytes (so the same file writes the same package), with `w:embedTrueTypeFonts` in the settings, as Word's "Embed fonts in the file" does |
 | an `image` an embedded object names | a `w:object` with a VML shape of the picture and an `o:OLEObject` naming the object, stored in `word/embeddings/` as a package (`relationships/package`) or an OLE compound file (`relationships/oleObject`, `.bin`) |
@@ -99,8 +99,9 @@ its borders and shading included, as Word does with direct formatting.
 An image pasted, dropped or inserted from HTML into the React `DocumentEditor` may point
 anywhere, and may carry a `data-media` attribute naming a media item of the document it came
 from. The `RelyPastedImages` extension keeps an image as it is only when it is this document's
-own: `isKnownMedia(index, src)`, which `DocumentEditor` answers true when the item exists and
-`imageSource` shows it with that very source (a copy inside the document, an undo). Every other
+own: `isKnownMedia(index, src)`, which `DocumentEditor` and the header, footer and note editor
+(`BlocksEditor`) answer true when the item exists and `imageSource` shows it with that very
+source (a copy inside the document, an undo). Every other
 image is taken out of the text in the same transaction, with a placeholder where it was, and its
 index is never trusted. Its bytes are then read (`fetchPastedImage`): a base64 `data:` URL is
 decoded in place, and `https:` and `blob:` sources, and `http:` ones of the page's own origin, are
@@ -137,6 +138,13 @@ URL that names no media item.
 A pasted `data-anchor` is kept only as the docx and odt writers accept it: whole EMU within 224
 inches (204,825,600) and a tight wrap's outline of exactly 16 bands a side; anything else would
 make the document fail to save, for every client of a shared one.
+
+Lists Word puts on the clipboard (paragraphs styled `mso-list`, their bullet or number written in
+a `<![if !supportLists]>` conditional) come in as nested lists without the label
+(`transformWordLists` in `word-paste.ts`). A span with a background colour or Word's
+`mso-highlight`, as Word and Google Docs paste highlighted text, is a highlight; a white or
+transparent one is none. Any colour the editor holds, `rgb()`, `hsl()` and names included, is
+written to the docx as hex.
 
 The colour, font size, font family and highlight of pasted HTML keep only plain values
 (`safeCssColor`, `safeCssFontSize`, `safeCssFontFamily`): hex colours of 3, 4, 6 or 8 digits,
@@ -208,10 +216,10 @@ Tested in `src/document/format-painter.test.tsx` and, shared, in `test/collab-ed
 - **Clear formatting**, in the context menu and the toolbar, removes `FORMATTING_MARKS` only
   (`removeFormattingMarks`) and turns the blocks into paragraphs: tracked changes, comment ranges
   and links stay.
-- **A picture deleted while changes are tracked** (or an equation, a note reference, a comment
-  anchor) goes at once instead of staying marked deleted (`markDeleted` in `track-changes.ts`):
-  the document tree records a tracked deletion of text only, so a picture kept marked deleted
-  would come back unmarked once the file is saved. Deleted text around it is still tracked.
+- **A picture deleted or inserted while changes are tracked** is marked as text is
+  (`markDeleted` in `track-changes.ts`): it stays marked deleted until the change is accepted or
+  rejected, and it is saved inside `w:del` or `w:ins`. An equation, a note reference or a comment
+  anchor still goes at once: the tree records a tracked deletion of text and pictures only.
 
 Tested in `src/document/editor-fixes.test.tsx` and `test/document-editor-regressions.test.tsx`.
 

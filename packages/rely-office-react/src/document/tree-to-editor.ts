@@ -83,6 +83,7 @@ function mapTopLevelBlocks(
   context: MappingContext,
 ): JSONContent[] {
   const nodes: JSONContent[] = [];
+  const started = new Set<number>();
   let index = 0;
   while (index < blocks.length) {
     const block = blocks[index];
@@ -97,7 +98,8 @@ function mapTopLevelBlocks(
         items.push(blocks[index] as ListItemBlock);
         index += 1;
       }
-      nodes.push(mapList(items, context));
+      nodes.push(mapList(items, context, !started.has(block.listId)));
+      started.add(block.listId);
     } else {
       nodes.push(...mapBlock(block, context));
       index += 1;
@@ -205,13 +207,15 @@ function textBlock(
  * before goes into a list inside that item; a level with no item above it to nest in is taken
  * as the deepest one that has.
  */
-function mapList(items: ListItemBlock[], context: MappingContext): JSONContent {
-  const listNode = (ordered: boolean, listId: number | null): JSONContent => ({
+function mapList(items: ListItemBlock[], context: MappingContext, first = true): JSONContent {
+  const listNode = (ordered: boolean, listId: number | null, start = 1): JSONContent => ({
     type: ordered ? 'orderedList' : 'bulletList',
-    attrs: ordered ? { start: 1, listId } : { listId },
+    attrs: ordered ? { start, listId } : { listId },
     content: [],
   });
-  const root = listNode(items[0].ordered, items[0].listId);
+  // The first part of a list shows the number its first item has in the file; a part after a
+  // paragraph between goes on from there.
+  const root = listNode(items[0].ordered, items[0].listId, first ? (items[0].numbering?.start ?? 1) : 1);
   const stack: JSONContent[] = [root];
   for (const item of items) {
     const top = stack[stack.length - 1];
@@ -221,12 +225,13 @@ function mapList(items: ListItemBlock[], context: MappingContext): JSONContent {
     if (level === stack.length) {
       const parent = stack[stack.length - 1];
       const lastItem = parent.content![parent.content!.length - 1];
-      const nested = listNode(item.ordered, null);
+      const nested = listNode(item.ordered, null, item.numbering?.start ?? 1);
       lastItem.content!.push(nested);
       stack.push(nested);
     }
     stack[stack.length - 1].content!.push({
       type: 'listItem',
+      attrs: { numbering: item.numbering ?? null },
       content: [textBlock('paragraph', { align: null, format: item.format ?? null }, item.content, context)],
     });
   }
@@ -262,7 +267,9 @@ function mapInlines(inlines: Inline[], context: MappingContext): JSONContent[] {
             height: inline.height ?? null,
             anchor: inline.anchor ?? null,
             media: inline.media,
+            picture: inline.picture ?? null,
           },
+          ...(inline.marks && inline.marks.length > 0 ? { marks: mapMarks(inline.marks, context) } : {}),
         });
         break;
       }
