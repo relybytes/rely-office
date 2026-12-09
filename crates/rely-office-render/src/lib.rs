@@ -9,7 +9,7 @@
 //!
 //! - docx and odt are laid out from their document tree, with the page size, margins and body
 //!   font of the document ([`Fidelity::Layout`]);
-//! - xlsx, xls, ods, csv and tsv are laid out as tables, one sheet after the other, the columns
+//! - xlsx, xls, Excel 2003 XML, ods, csv and tsv are laid out as tables, one sheet after the other, the columns
 //!   split across pages when they do not fit ([`Fidelity::Layout`]);
 //! - pptx and odp are drawn slide by slide, one page each at the slide's size, its shapes placed
 //!   where the slide, its layout and its master put them ([`Fidelity::Layout`]);
@@ -195,6 +195,7 @@ fn source_with(
         }
         DocumentFormat::Xlsx
         | DocumentFormat::Xls
+        | DocumentFormat::SpreadsheetXml
         | DocumentFormat::Ods
         | DocumentFormat::Csv
         | DocumentFormat::Tsv => {
