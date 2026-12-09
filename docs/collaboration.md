@@ -99,6 +99,22 @@ extensions, which also draw the others' carets. What is not text, the comments, 
 headers and footers, page and sections, lives beside it in `SharedDocumentAside`: comments, notes
 and media are maps by index, and the rest is replaced whole, the last writer winning.
 
+The TipTap side needs `@tiptap/y-tiptap` 3.1.0 or later, which is the peer range of the package
+(`^3.1.0`). Versions 3.0.10 to 3.0.12 are deprecated upstream: they write top-level Yjs maps named
+`__tiptap_position_migrations:*` beside `content`, and a room that refuses unknown top-level
+fields (as the Rely Drive server does) closes the socket with 4422 (`CONTENT_REFUSED_CLOSE_CODE`)
+as soon as a client sends one. The package is built and tested against
+`@tiptap/extension-collaboration` 3.35 and `@tiptap/y-tiptap` 3.3. Two behaviours of those
+versions matter to a host:
+
+- With the editor option `enableContentCheck` on, `@tiptap/extension-collaboration` 3.33 and
+  later no longer deletes shared content that does not fit the schema: it emits `contentError`
+  and leaves the shared document alone. `DocumentEditor` does not turn the check on; a host that
+  builds its own editor with it listens for `contentError` itself.
+- `@tiptap/y-tiptap` 3.3 keeps the field `lastSelection` of each client's awareness state for
+  itself. The package's own awareness fields are `user` and `cursor` (written by the caret
+  extension) and `board` (the whiteboard), so a host adds its own fields under other names.
+
 Undo and redo belong to the collaboration extension: the editor turns StarterKit's own history
 off (`history: false` of `createRelyDocumentExtensions`), and the Yjs undo manager of
 `@tiptap/y-tiptap` takes back this client's changes only, never another's and never the seed.

@@ -292,8 +292,13 @@ with no React in it; `@relybytes/rely-office-react/collab-editor` holds the TipT
 shared document, which need the optional peers:
 
 ```sh
-npm install @tiptap/extension-collaboration @tiptap/extension-collaboration-caret @tiptap/y-tiptap
+npm install @tiptap/extension-collaboration @tiptap/extension-collaboration-caret @tiptap/y-tiptap@^3.1.0
 ```
+
+`@tiptap/y-tiptap` must be 3.1.0 or later (the peer range is `^3.1.0`). Versions 3.0.10 to 3.0.12
+are deprecated: they write top-level Yjs maps named `__tiptap_position_migrations:*` into the
+shared document, which a room that accepts only the fields it knows refuses by closing the socket
+with code 4422.
 
 ```tsx
 import { CollabSession } from '@relybytes/rely-office-react/collab';

@@ -3,7 +3,7 @@
 
 import { Extension } from '@tiptap/core';
 import { TableView } from '@tiptap/extension-table';
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { Mark, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { BorderLine, CellBorders, CellMargins, TableBorders, TableCell } from '../model.js';
 
 /** A colour of the tree, `#RRGGBB`; the `#` may be missing on the way in. */
@@ -151,6 +151,15 @@ function applyTableLooks(table: HTMLTableElement, node: ProseMirrorNode): void {
   }
 }
 
+/** The table attributes `applyTableLooks` draws. */
+const LOOK_ATTRIBUTES: ReadonlySet<string> = new Set(['borders', 'cellMarginsTwips']);
+
+/** Whether two tables differ at most in the attributes of their looks. */
+function sameButLooks(next: ProseMirrorNode, previous: ProseMirrorNode): boolean {
+  if (next.type !== previous.type || !Mark.sameSet(next.marks, previous.marks)) return false;
+  return Object.keys(next.attrs).every((name) => LOOK_ATTRIBUTES.has(name) || next.attrs[name] === previous.attrs[name]);
+}
+
 /**
  * The table node view, drawing the lines and cell margins the document gives the table: the
  * view TipTap builds for resizing receives no HTML attributes, so it sets them itself.
@@ -162,6 +171,14 @@ export class RelyTableView extends TableView {
   }
 
   override update(node: ProseMirrorNode): boolean {
+    // A change of the lines or the cell margins alone is drawn here, keeping the table's DOM:
+    // TipTap's view builds a new table for any change of the table's attributes.
+    if (sameButLooks(node, this.node)) {
+      // The columns are the cells' widths, which a change of the table's attributes leaves alone.
+      this.node = node;
+      applyTableLooks(this.table, node);
+      return true;
+    }
     if (!super.update(node)) return false;
     applyTableLooks(this.table, node);
     return true;
