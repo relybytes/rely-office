@@ -19,6 +19,7 @@ import {
   type Block,
   type Slide,
 } from '../src/runtime/index.js';
+import { readFileSync } from 'node:fs';
 import { loadWasm } from './wasm.js';
 
 const PNG = Uint8Array.from([
@@ -181,6 +182,25 @@ describe('sheets', () => {
     const xlsx = sheet.save();
     sheet.free();
     expect(readSheets(xlsx, 'mac.xlsx').date1904).toBe(true);
+  });
+
+  test('an Excel 2003 XML workbook reads, computes and saves as xlsx', async () => {
+    const xml = new Uint8Array(
+      readFileSync(new URL('../../../corpus/sources/budget-trimestrale.xml', import.meta.url)),
+    );
+    expect(detectFormat(xml, 'budget.xls')).toBe('xmlss');
+    const shown = readSheets(xml, 'budget.xls');
+    expect(shown.format).toBe('xmlss');
+    expect(shown.sheets[0].name).toBe('Budget');
+    expect(shown.sheets[0].rows[3].slice(0, 5)).toEqual(['Ricavi', '48,500.00', '51,200.00', '55,750.00', '155,450.00']);
+    const sheet = await openSheet(xml, 'budget.xls', { locale: 'it' });
+    expect(sheet.input(0, 3, 4)).toBe('=SOMMA(B4:D4)');
+    sheet.setInput(0, 3, 1, '50000');
+    expect(sheet.cells(0, { top: 3, left: 4, bottom: 3, right: 4 })[0].display).toBe('156.950,00');
+    const xlsx = sheet.save();
+    sheet.free();
+    expect(detectFormat(xlsx)).toBe('xlsx');
+    expect(readSheets(xlsx, 'budget.xlsx').sheets[0].rows[3][4]).toBe('156,950.00');
   });
 });
 
