@@ -7,6 +7,11 @@ use crate::model::{EditError, NumberFormat, Workbook};
 use crate::styling::StylePatch;
 use crate::value::{Locale, Value};
 
+/// The prefix, number, suffix and digit count of a counter text.
+fn parts(text: &str) -> Option<(String, i64, String, usize)> {
+    split_counter(text).map(|split| (split.prefix, split.number, split.suffix, split.width))
+}
+
 fn cell(address: &str) -> CellRef {
     CellRef::parse(address).unwrap()
 }
@@ -45,10 +50,10 @@ fn finds_the_trend_and_the_counter() {
     assert!((start - 0.833_333_333_333_333_4).abs() < 1e-12);
     assert!((step - 1.5).abs() < 1e-12);
     assert_eq!(
-        split_counter("Lotto 07 bis"),
+        parts("Lotto 07 bis"),
         Some(("Lotto ".to_owned(), 7, " bis".to_owned(), 2))
     );
-    assert_eq!(split_counter("senza"), None);
+    assert_eq!(parts("senza"), None);
 }
 
 #[test]
@@ -90,9 +95,14 @@ fn counts_on_a_text_ending_in_a_number() {
     fill(&mut workbook, "A1:A1", "A1:A3");
     assert_eq!(shown(&workbook, &["A2", "A3"]), ["Lotto 09", "Lotto 10"]);
 
+    let mut workbook = book(&[("A1", "Lotto 1"), ("A2", "Lotto 3")]);
+    fill(&mut workbook, "A1:A2", "A1:A4");
+    assert_eq!(shown(&workbook, &["A3", "A4"]), ["Lotto 5", "Lotto 7"]);
+
+    // Quarters wrap after the fourth, as in Excel.
     let mut workbook = book(&[("A1", "Q1"), ("A2", "Q3")]);
     fill(&mut workbook, "A1:A2", "A1:A4");
-    assert_eq!(shown(&workbook, &["A3", "A4"]), ["Q5", "Q7"]);
+    assert_eq!(shown(&workbook, &["A3", "A4"]), ["Q1", "Q3"]);
 }
 
 #[test]
@@ -184,27 +194,21 @@ fn refuses_a_target_that_is_not_a_continuation() {
 /// once sliced inside that character, which trapped the wasm module mid-call.
 #[test]
 fn counts_on_after_a_multibyte_character() {
+    assert_eq!(parts("n°3"), Some(("n°".to_owned(), 3, String::new(), 1)));
     assert_eq!(
-        split_counter("n°3"),
-        Some(("n°".to_owned(), 3, String::new(), 1))
-    );
-    assert_eq!(
-        split_counter("Città2"),
+        parts("Città2"),
         Some(("Città".to_owned(), 2, String::new(), 1))
     );
     assert_eq!(
-        split_counter("Ospite €05 è"),
+        parts("Ospite €05 è"),
         Some(("Ospite €".to_owned(), 5, " è".to_owned(), 2))
     );
     assert_eq!(
-        split_counter("Tavolo\u{a0}3"),
+        parts("Tavolo\u{a0}3"),
         Some(("Tavolo\u{a0}".to_owned(), 3, String::new(), 1))
     );
-    assert_eq!(
-        split_counter("🎁12"),
-        Some(("🎁".to_owned(), 12, String::new(), 2))
-    );
-    assert_eq!(split_counter("°"), None);
+    assert_eq!(parts("🎁12"), Some(("🎁".to_owned(), 12, String::new(), 2)));
+    assert_eq!(parts("°"), None);
     let mut workbook = book(&[("A1", "Tavolo n°3"), ("B1", "Città2"), ("C1", "Ospite €5")]);
     fill(&mut workbook, "A1:C1", "A1:C3");
     assert_eq!(

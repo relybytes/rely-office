@@ -13,7 +13,7 @@ use rely_office_core::{
     ScaleValue, TextOperator,
 };
 
-use crate::address::CellRef;
+use crate::address::{CellRef, MAX_COLUMNS, MAX_ROWS};
 use crate::dates::date_from_serial;
 use crate::evaluate::FormulaContext;
 use crate::formula::number_text;
@@ -108,7 +108,7 @@ impl Workbook {
         let extent = target.extent();
         let mut stopped: HashSet<CellRef> = HashSet::new();
         for (format, rule) in rules {
-            let cells = cells_of(&format.ranges, extent);
+            let cells = cells_of(&format.ranges, extent, holds_on_blanks(&rule.condition));
             let checker = RuleCheck::new(self, &context, sheet, format, rule, &cells);
             for cell in &cells {
                 if stopped.contains(cell) {
@@ -149,19 +149,36 @@ pub(crate) const fn applying_order(priority: u32) -> u32 {
     if priority == 0 { u32::MAX } else { priority }
 }
 
+/// Whether a rule can hold on an empty cell, so it reaches past the used area: a blanks rule
+/// and a formula rule (`=ISBLANK(A1)`, `=$B1="x"`).
+fn holds_on_blanks(condition: &Condition) -> bool {
+    matches!(
+        condition,
+        Condition::Blanks { blank: true } | Condition::Expression { .. }
+    )
+}
+
 /// The cells of the ranges inside the used area, each once, row by row, at most
-/// [`MAX_RULE_CELLS`].
-fn cells_of(ranges: &[CellRange], (rows, columns): (u32, u32)) -> Vec<CellRef> {
+/// [`MAX_RULE_CELLS`]. With `blanks` a range reaches past the used area too, except along a
+/// whole row or column, which stops where the used area does.
+fn cells_of(ranges: &[CellRange], (rows, columns): (u32, u32), blanks: bool) -> Vec<CellRef> {
     let mut seen = HashSet::new();
     let mut cells = Vec::new();
     for range in ranges {
-        let last_row = range.last_row.min(rows.saturating_sub(1));
-        let last_column = range.last_column.min(columns.saturating_sub(1));
-        if rows == 0
-            || columns == 0
-            || range.first_row > last_row
-            || range.first_column > last_column
-        {
+        let clip = |last: u32, used: u32, limit: u32| {
+            if blanks && last < limit - 1 {
+                Some(last)
+            } else {
+                used.checked_sub(1).map(|used| last.min(used))
+            }
+        };
+        let (Some(last_row), Some(last_column)) = (
+            clip(range.last_row, rows, MAX_ROWS),
+            clip(range.last_column, columns, MAX_COLUMNS),
+        ) else {
+            continue;
+        };
+        if range.first_row > last_row || range.first_column > last_column {
             continue;
         }
         for row in range.first_row..=last_row {

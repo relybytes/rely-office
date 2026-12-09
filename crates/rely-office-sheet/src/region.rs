@@ -101,7 +101,8 @@ impl RegionComment {
     }
 }
 
-/// A rectangle of a sheet: its cells, the merges inside it and its comments.
+/// A rectangle of a sheet: its cells, the merges that touch it (whole, even where they reach
+/// past it) and its comments.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(
     feature = "serde",
@@ -134,11 +135,11 @@ fn inside(area: &CellRange, cell: CellRef) -> bool {
         && (area.first_column..=area.last_column).contains(&cell.column)
 }
 
-fn contains(area: &CellRange, range: &CellRange) -> bool {
-    range.first_row >= area.first_row
-        && range.last_row <= area.last_row
-        && range.first_column >= area.first_column
-        && range.last_column <= area.last_column
+fn overlaps(area: &CellRange, range: &CellRange) -> bool {
+    range.first_row <= area.last_row
+        && range.last_row >= area.first_row
+        && range.first_column <= area.last_column
+        && range.last_column >= area.first_column
 }
 
 impl Workbook {
@@ -195,10 +196,12 @@ impl Workbook {
             return Err(EditError::OutOfBounds);
         }
         cells.sort_by_key(|cell| (cell.row, cell.column));
+        // A merge that reaches past the rectangle comes whole: an edit of one of its cells, an
+        // unmerge through part of it or a merge over it takes all of it away.
         let merges = source
             .merges
             .iter()
-            .filter(|merge| contains(&area, merge))
+            .filter(|merge| overlaps(&area, merge))
             .copied()
             .collect();
         let comments = source
@@ -232,13 +235,15 @@ impl Workbook {
         })
     }
 
-    /// Put a region back as it was taken: everything in its rectangle goes, then its cells,
-    /// merges and comments return. All or nothing.
+    /// Put a region back as it was taken: everything in its rectangle goes, and so do the
+    /// merges that touch it or one of the region's merges; then its cells, merges and comments
+    /// return. All or nothing.
     ///
     /// # Errors
     ///
-    /// [`EditError::NoSuchSheet`], [`EditError::OutOfBounds`] for a cell or merge outside the
-    /// region or past the limits, the parser's error for an input that does not read.
+    /// [`EditError::NoSuchSheet`], [`EditError::OutOfBounds`] for a cell outside the region, a
+    /// merge that does not touch it or anything past the limits, the parser's error for an
+    /// input that does not read.
     pub fn restore_region(&mut self, sheet: usize, region: &Region) -> Result<(), EditError> {
         let area = area_of((
             CellRef::new(region.area.first_row, region.area.first_column),
@@ -260,7 +265,13 @@ impl Workbook {
             };
             parsed.push((at, input, cell.format, cell.style.clone()));
         }
-        if region.merges.iter().any(|merge| !contains(&area, merge)) {
+        if region.merges.iter().any(|merge| {
+            !overlaps(&area, merge)
+                || merge.first_row > merge.last_row
+                || merge.first_column > merge.last_column
+                || merge.last_row >= MAX_ROWS
+                || merge.last_column >= MAX_COLUMNS
+        }) {
             return Err(EditError::OutOfBounds);
         }
         let mut comments = Vec::with_capacity(region.comments.len());
@@ -295,10 +306,7 @@ impl Workbook {
         target.styles.retain(|cell, _| !inside(&area, *cell));
         target.comments.retain(|cell, _| !inside(&area, *cell));
         target.merges.retain(|merge| {
-            merge.last_row < area.first_row
-                || merge.first_row > area.last_row
-                || merge.last_column < area.first_column
-                || merge.first_column > area.last_column
+            !overlaps(&area, merge) && !region.merges.iter().any(|kept| overlaps(kept, merge))
         });
         for ((cell, input, format, _), id) in parsed.into_iter().zip(ids) {
             if let Some(input) = input {
@@ -418,5 +426,29 @@ mod tests {
             workbook.value(0, at(5, 5)),
             crate::Value::Text("b".to_owned())
         );
+    }
+
+    /// A merge that reaches past the rectangle comes with it, whole, so undoing an edit of one
+    /// of its cells, or an unmerge through part of it, merges it again.
+    #[test]
+    fn a_merge_reaching_past_the_region_comes_back_whole() {
+        let mut workbook = Workbook::new();
+        workbook
+            .set_input(0, at(0, 0), "title", Locale::English)
+            .unwrap();
+        workbook.merge_cells(0, (at(0, 0), at(0, 2))).unwrap();
+        workbook.merge_cells(0, (at(3, 0), at(4, 1))).unwrap();
+        let typed = workbook.region(0, (at(0, 0), at(0, 0))).unwrap();
+        assert_eq!(typed.merges.len(), 1);
+        let partial = workbook.region(0, (at(4, 1), at(4, 1))).unwrap();
+        workbook.unmerge_cells(0, (at(4, 1), at(4, 1))).unwrap();
+        // A merge someone made since over a cell the region's merge covers gives way.
+        workbook.merge_cells(0, (at(0, 2), at(1, 2))).unwrap();
+        workbook.restore_region(0, &typed).unwrap();
+        workbook.restore_region(0, &partial).unwrap();
+        let merges = workbook.merges(0);
+        assert_eq!(merges.len(), 2);
+        assert!(merges.contains(&CellRange::parse("A1:C1").unwrap()));
+        assert!(merges.contains(&CellRange::parse("A4:B5").unwrap()));
     }
 }

@@ -365,7 +365,7 @@ fn blends_and_interpolates() {
     );
     assert_eq!(shown_text(&Value::Bool(true)), "TRUE");
     assert_eq!(
-        cells_of(&[CellRange::parse("A1:Z99").unwrap()], (0, 0)),
+        cells_of(&[CellRange::parse("A1:Z99").unwrap()], (0, 0), false),
         Vec::new()
     );
     assert_eq!(
@@ -374,10 +374,21 @@ fn blends_and_interpolates() {
                 CellRange::parse("A1:B2").unwrap(),
                 CellRange::parse("B2:C2").unwrap()
             ],
-            (2, 3)
+            (2, 3),
+            false
         )
         .len(),
         5,
         "each cell once, within the used area"
+    );
+    assert_eq!(
+        cells_of(&[CellRange::parse("C1:C10").unwrap()], (10, 2), true).len(),
+        10,
+        "a rule that holds on blanks reaches past the used area"
+    );
+    assert_eq!(
+        cells_of(&[CellRange::parse("A1:A1048576").unwrap()], (3, 1), true).len(),
+        3,
+        "a whole column stops where the used area does"
     );
 }
