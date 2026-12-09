@@ -4,10 +4,12 @@
 use std::collections::HashMap;
 use std::io::Cursor;
 
-use calamine::{Data, Reader, open_workbook_auto_from_rs};
+use calamine::{Data, Reader, Sheets, open_workbook_auto_from_rs};
 
-use crate::number_format::{NumberLocale, format_number, format_text, general_number};
-use crate::opendocument::read_ods_layouts;
+use crate::number_format::{
+    DateSystem, NumberLocale, format_number_dated, format_text, general_number,
+};
+use crate::opendocument::{read_ods_date_system, read_ods_layouts};
 use crate::sheet_layout::{SheetLayout, read_xlsx_layouts};
 use crate::{DocumentFormat, Limits, OfficeError, detect_format};
 
@@ -33,6 +35,9 @@ pub struct Sheet {
 pub struct Workbook {
     pub format: DocumentFormat,
     pub sheets: Vec<Sheet>,
+    /// The day the file counts its date serials from: the 1904 system for an xlsx with
+    /// `date1904`, an xls with its 1904 record or an ods whose null date is 1 January 1904.
+    pub dates: DateSystem,
 }
 
 /// Read a spreadsheet (xlsx, xls, ods, csv, tsv) as tables of the values a reader sees, the
@@ -70,7 +75,7 @@ pub fn read_workbook_in(
     }
 
     let format = detect_format(bytes, file_name);
-    let sheets = match format {
+    let (sheets, dates) = match format {
         DocumentFormat::Xlsx => {
             let mut layouts = read_xlsx_layouts(bytes, limits);
             read_binary_workbook(bytes, limits, &mut layouts, locale)?
@@ -80,12 +85,22 @@ pub fn read_workbook_in(
             read_binary_workbook(bytes, limits, &mut layouts, locale)?
         }
         DocumentFormat::Xls => read_binary_workbook(bytes, limits, &mut HashMap::new(), locale)?,
-        DocumentFormat::Csv => vec![read_delimited(bytes, b',', limits)],
-        DocumentFormat::Tsv => vec![read_delimited(bytes, b'\t', limits)],
+        DocumentFormat::Csv => (
+            vec![read_delimited(bytes, b',', limits)],
+            DateSystem::Excel1900,
+        ),
+        DocumentFormat::Tsv => (
+            vec![read_delimited(bytes, b'\t', limits)],
+            DateSystem::Excel1900,
+        ),
         other => return Err(OfficeError::UnsupportedFormat(other)),
     };
 
-    Ok(Workbook { format, sheets })
+    Ok(Workbook {
+        format,
+        sheets,
+        dates,
+    })
 }
 
 /// How each sheet of an ods is laid out, by sheet name, as an xlsx gives it: widths, heights,
@@ -96,16 +111,17 @@ pub fn read_ods_sheet_layouts(bytes: &[u8], limits: &Limits) -> HashMap<String, 
     read_ods_layouts(bytes, limits)
 }
 
-/// The sheets of a binary or zipped workbook; a sheet with a layout shows each value with its
-/// cell's number format.
+/// The sheets of a binary or zipped workbook and the date system it counts in; a sheet with a
+/// layout shows each value with its cell's number format.
 fn read_binary_workbook(
     bytes: &[u8],
     limits: &Limits,
     layouts: &mut HashMap<String, SheetLayout>,
     locale: NumberLocale,
-) -> Result<Vec<Sheet>, OfficeError> {
+) -> Result<(Vec<Sheet>, DateSystem), OfficeError> {
     let mut workbook = open_workbook_auto_from_rs(Cursor::new(bytes))
         .map_err(|error| OfficeError::UnreadableWorkbook(error.to_string()))?;
+    let dates = date_system(&workbook, bytes, limits);
 
     let mut sheets = Vec::new();
     for name in workbook.sheet_names() {
@@ -130,7 +146,7 @@ fn read_binary_workbook(
                 .zip(u32::try_from(column).ok())
                 .and_then(|(row, column)| layout.style_of(row, column))
                 .and_then(|style| style.number_format.as_deref());
-            let (text, colour) = display_value(cell, code, locale);
+            let (text, colour) = display_value(cell, code, locale, dates);
             if let Some(colour) = colour {
                 value_colours.borrow_mut().insert((row, column), colour);
             }
@@ -156,7 +172,22 @@ fn read_binary_workbook(
         });
     }
 
-    Ok(sheets)
+    Ok((sheets, dates))
+}
+
+/// The date system of a workbook calamine opened: its `date1904` flag for an xlsx or an xls
+/// (an xlsb has one calamine does not give), its null date for an ods.
+fn date_system<R: std::io::Read + std::io::Seek>(
+    workbook: &Sheets<R>,
+    bytes: &[u8],
+    limits: &Limits,
+) -> DateSystem {
+    match workbook {
+        Sheets::Xlsx(xlsx) => DateSystem::from_1904_flag(xlsx.has_1904_epoch()),
+        Sheets::Xls(xls) => DateSystem::from_1904_flag(xls.has_1904_epoch()),
+        Sheets::Ods(_) => read_ods_date_system(bytes, limits),
+        Sheets::Xlsb(_) => DateSystem::Excel1900,
+    }
 }
 
 /// Rows and columns from A1 to the last used cell; calamine's range starts at the first used one.
@@ -200,6 +231,7 @@ fn display_value(
     cell: &Data,
     code: Option<&str>,
     locale: NumberLocale,
+    dates: DateSystem,
 ) -> (String, Option<&'static str>) {
     let Some(code) = code else {
         let text = match cell {
@@ -215,14 +247,19 @@ fn display_value(
         #[allow(clippy::cast_precision_loss)]
         Data::Int(number) => *number as f64,
         Data::DateTime(moment) => moment.as_f64(),
-        Data::DateTimeIso(text) | Data::DurationIso(text) => match iso_serial(text) {
+        // An ods date is ISO text, counted here from the workbook's own null date.
+        Data::DateTimeIso(text) => match iso_serial(text) {
+            Some(serial) => dates.from_1900(serial),
+            None => return (text.clone(), None),
+        },
+        Data::DurationIso(text) => match iso_serial(text) {
             Some(serial) => serial,
             None => return (text.clone(), None),
         },
         Data::String(text) => return (format_text(text, code), None),
         other => return (display_cell(other), None),
     };
-    let formatted = format_number(number, code, locale);
+    let formatted = format_number_dated(number, code, locale, dates);
     (formatted.text, formatted.colour)
 }
 
@@ -427,7 +464,80 @@ fn split_delimited_line(line: &str, separator: char) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{build_ods, build_xlsx, build_xlsx_with_uncached_formula};
+    use crate::test_support::{
+        build_dated_xls, build_dated_xlsx, build_ods, build_ods_with, build_xlsx,
+        build_xlsx_with_uncached_formula,
+    };
+
+    /// 27 October 2026 in the 1904 system.
+    const DAY_1904: f64 = 46_322.0 - DateSystem::OFFSET_1904;
+
+    #[test]
+    fn shows_the_dates_of_an_xlsx_in_the_1904_system_from_1904() {
+        let limits = Limits::default();
+        let bytes = build_dated_xlsx(DAY_1904, true);
+        let workbook = read_workbook_in(&bytes, None, &limits, NumberLocale::Italian).unwrap();
+        assert_eq!(workbook.dates, DateSystem::Excel1904);
+        assert_eq!(workbook.sheets[0].rows[0], ["27/10/2026"]);
+
+        let bytes = build_dated_xlsx(46_322.0, false);
+        let plain = read_workbook_in(&bytes, None, &limits, NumberLocale::Italian).unwrap();
+        assert_eq!(plain.dates, DateSystem::Excel1900);
+        assert_eq!(plain.sheets[0].rows[0], ["27/10/2026"]);
+    }
+
+    #[test]
+    fn reads_the_1904_record_of_an_xls() {
+        let limits = Limits::default();
+        let workbook = read_workbook(&build_dated_xls(DAY_1904, true), None, &limits).unwrap();
+        assert_eq!(workbook.format, DocumentFormat::Xls);
+        assert_eq!(workbook.dates, DateSystem::Excel1904);
+        let plain = read_workbook(&build_dated_xls(46_322.0, false), None, &limits).unwrap();
+        assert_eq!(plain.dates, DateSystem::Excel1900);
+    }
+
+    #[test]
+    fn reads_the_null_date_of_an_ods() {
+        let limits = Limits::default();
+        let sheet = concat!(
+            r#"<table:table table:name="Foglio1"><table:table-row>"#,
+            r#"<table:table-cell office:value-type="date" office:date-value="2026-10-27">"#,
+            "<text:p>27/10/2026</text:p></table:table-cell></table:table-row></table:table>"
+        );
+        let settings = |null_date: &str| {
+            format!(
+                r#"<table:calculation-settings><table:null-date table:date-value="{null_date}"/></table:calculation-settings>{sheet}"#
+            )
+        };
+        let bytes = build_ods_with(&settings("1904-01-01"));
+        assert_eq!(read_ods_date_system(&bytes, &limits), DateSystem::Excel1904);
+        assert_eq!(
+            read_workbook(&bytes, None, &limits).unwrap().dates,
+            DateSystem::Excel1904
+        );
+        // The date is ISO text in the file: it shows the same day whatever the null date.
+        let (text, _) = display_value(
+            &Data::DateTimeIso("2026-10-27".to_owned()),
+            Some("dd/mm/yyyy"),
+            NumberLocale::Italian,
+            DateSystem::Excel1904,
+        );
+        assert_eq!(text, "27/10/2026");
+
+        let default = build_ods_with(&settings("1899-12-30"));
+        assert_eq!(
+            read_ods_date_system(&default, &limits),
+            DateSystem::Excel1900
+        );
+        assert_eq!(
+            read_ods_date_system(&build_ods_with(sheet), &limits),
+            DateSystem::Excel1900
+        );
+        assert_eq!(
+            read_workbook(&build_ods(), None, &limits).unwrap().dates,
+            DateSystem::Excel1900
+        );
+    }
 
     #[test]
     fn reads_iso_dates_times_and_durations_as_serial_days() {
@@ -456,12 +566,14 @@ mod tests {
             &Data::DateTimeIso("2026-10-27".to_owned()),
             Some("dd/mm/yyyy"),
             NumberLocale::default(),
+            DateSystem::Excel1900,
         );
         assert_eq!(text, "27/10/2026");
         let (text, _) = display_value(
             &Data::DateTimeIso("sometime".to_owned()),
             Some("dd/mm/yyyy"),
             NumberLocale::default(),
+            DateSystem::Excel1900,
         );
         assert_eq!(text, "sometime");
     }

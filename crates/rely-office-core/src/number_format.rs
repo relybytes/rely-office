@@ -35,6 +35,57 @@ impl NumberLocale {
     }
 }
 
+/// Which day a date serial counts from: Excel's 1900 system, where 1 is 1 January 1900, or the
+/// 1904 system of a workbook made on an early Mac (`date1904` in an xlsx, the 1904 record of an
+/// xls, a null date of 1 January 1904 in an ods), where 0 is 1 January 1904. The same day is
+/// 1,462 more in the 1900 system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum DateSystem {
+    #[default]
+    Excel1900,
+    Excel1904,
+}
+
+impl DateSystem {
+    /// Days from 1 January 1900 (serial 1 of the 1900 system) to 1 January 1904 (serial 0 of
+    /// the 1904 system), counting the 29 February 1900 Excel counts.
+    pub const OFFSET_1904: f64 = 1_462.0;
+
+    /// The 1904 system when `date1904` holds, the 1900 one otherwise.
+    #[must_use]
+    pub const fn from_1904_flag(date1904: bool) -> Self {
+        if date1904 {
+            Self::Excel1904
+        } else {
+            Self::Excel1900
+        }
+    }
+
+    /// Whether serials count from 1 January 1904.
+    #[must_use]
+    pub const fn is_1904(self) -> bool {
+        matches!(self, Self::Excel1904)
+    }
+
+    /// A serial of this system as the 1900 system counts the same moment.
+    #[must_use]
+    pub fn to_1900(self, serial: f64) -> f64 {
+        match self {
+            Self::Excel1900 => serial,
+            Self::Excel1904 => serial + Self::OFFSET_1904,
+        }
+    }
+
+    /// A serial of the 1900 system as this system counts the same moment.
+    #[must_use]
+    pub fn from_1900(self, serial: f64) -> f64 {
+        match self {
+            Self::Excel1900 => serial,
+            Self::Excel1904 => serial - Self::OFFSET_1904,
+        }
+    }
+}
+
 /// A number as a format code shows it, with the colour the code asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormattedNumber {
@@ -144,9 +195,21 @@ pub fn is_date_code(code: &str) -> bool {
         .is_some_and(|section| parse_section(section).is_date())
 }
 
-/// A number shown with a format code.
+/// A number shown with a format code, a date counted in the 1900 system.
 #[must_use]
 pub fn format_number(value: f64, code: &str, locale: NumberLocale) -> FormattedNumber {
+    format_number_dated(value, code, locale, DateSystem::Excel1900)
+}
+
+/// A number shown with a format code, a date counted in `dates`: in the 1904 system 0 is
+/// 1 January 1904. Elapsed times (`[h]:mm`) count the value itself in both.
+#[must_use]
+pub fn format_number_dated(
+    value: f64,
+    code: &str,
+    locale: NumberLocale,
+    dates: DateSystem,
+) -> FormattedNumber {
     if !value.is_finite() {
         return FormattedNumber {
             text: "#NUM!".to_owned(),
@@ -175,10 +238,13 @@ pub fn format_number(value: f64, code: &str, locale: NumberLocale) -> FormattedN
             section.literal_around(&shown)
         )
     } else if section.is_date() {
-        if sign {
+        // A negative date is no day, but in the 1904 system one before 1904 down to 1900,
+        // as an ods whose null date is 1904 stores it.
+        let signed = if sign { -value } else { value };
+        if dates.to_1900(signed) < 0.0 {
             "#".repeat(8)
         } else {
-            format_date(value, &section, locale)
+            format_date(signed, &section, locale, dates)
         }
     } else {
         let shown = format_numeric(value.abs(), &section, locale);
@@ -1059,8 +1125,8 @@ fn best_fraction(value: f64, largest: u32) -> (f64, f64) {
     clippy::too_many_lines,
     reason = "one arm per date and time part a code can hold"
 )]
-fn format_date(serial: f64, section: &Section, locale: NumberLocale) -> String {
-    let Some(moment) = Moment::from_serial(serial) else {
+fn format_date(serial: f64, section: &Section, locale: NumberLocale, dates: DateSystem) -> String {
+    let Some(moment) = Moment::from_serial(dates.to_1900(serial)) else {
         return "#".repeat(8);
     };
     let twelve_hour = section

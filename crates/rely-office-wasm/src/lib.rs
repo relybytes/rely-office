@@ -135,6 +135,7 @@ struct SheetOutput<'a> {
 struct WorkbookOutput<'a> {
     format: &'static str,
     sheets: Vec<SheetOutput<'a>>,
+    date1904: bool,
 }
 
 #[derive(Serialize)]
@@ -305,7 +306,7 @@ pub fn extract_text_json(
     })
 }
 
-/// `{ format, sheets: [{ name, rows, totalRows, totalColumns }] }` as JSON.
+/// `{ format, sheets: [{ name, rows, totalRows, totalColumns }], date1904 }` as JSON.
 ///
 /// # Errors
 ///
@@ -320,6 +321,7 @@ pub fn read_sheets_json(
     to_json(&WorkbookOutput {
         format: workbook.format.as_str(),
         sheets: workbook.sheets.iter().map(sheet_output).collect(),
+        date1904: workbook.dates.is_1904(),
     })
 }
 

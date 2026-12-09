@@ -201,6 +201,108 @@ pub(crate) fn build_xlsx_with_uncached_formula() -> Vec<u8> {
     writer.finish().unwrap().into_inner()
 }
 
+/// An xlsx whose `A1` holds the serial `serial` shown `dd/mm/yyyy`, with `date1904` set on its
+/// `workbookPr` when asked, as a workbook made on an early Mac.
+pub(crate) fn build_dated_xlsx(serial: f64, date1904: bool) -> Vec<u8> {
+    let mut workbook = rust_xlsxwriter::Workbook::new();
+    let date = rust_xlsxwriter::Format::new().set_num_format("dd/mm/yyyy");
+    workbook
+        .add_worksheet()
+        .write_with_format(0, 0, serial, &date)
+        .unwrap();
+    let original = workbook.save_to_buffer().unwrap();
+    if !date1904 {
+        return original;
+    }
+    let mut source = zip::ZipArchive::new(Cursor::new(original)).unwrap();
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..source.len() {
+        let mut member = source.by_index(index).unwrap();
+        let name = member.name().unwrap().into_owned();
+        let mut content = Vec::new();
+        std::io::Read::read_to_end(&mut member, &mut content).unwrap();
+        if name == "xl/workbook.xml" {
+            let xml = String::from_utf8(content).unwrap();
+            assert!(xml.contains("<workbookPr "));
+            content = xml
+                .replace("<workbookPr ", r#"<workbookPr date1904="1" "#)
+                .into_bytes();
+        }
+        writer
+            .start_file(name, SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(&content).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+/// A BIFF8 record: its type, its length and its body.
+fn biff_record(kind: u16, body: &[u8]) -> Vec<u8> {
+    let mut record = kind.to_le_bytes().to_vec();
+    record.extend_from_slice(&u16::try_from(body.len()).unwrap().to_le_bytes());
+    record.extend_from_slice(body);
+    record
+}
+
+/// An xls (BIFF8) with one sheet, `Foglio1`, whose `A1` holds the serial `serial` with the
+/// built-in short date format, and a 1904 record (`DATEMODE`) set as asked.
+pub(crate) fn build_dated_xls(serial: f64, date1904: bool) -> Vec<u8> {
+    let beginning = |kind: u16| {
+        let mut body = 0x0600_u16.to_le_bytes().to_vec();
+        body.extend_from_slice(&kind.to_le_bytes());
+        body.extend_from_slice(&[0; 12]);
+        biff_record(0x0809, &body)
+    };
+    let format = |number_format: u16| {
+        let mut body = vec![0; 20];
+        body[2..4].copy_from_slice(&number_format.to_le_bytes());
+        biff_record(0x00E0, &body)
+    };
+    let name = b"Foglio1";
+    let mut stream = beginning(0x0005);
+    stream.extend(biff_record(0x0022, &u16::from(date1904).to_le_bytes()));
+    stream.extend(format(0));
+    // Built-in format 14 is the short date.
+    stream.extend(format(14));
+    let end = biff_record(0x000A, &[]);
+    let sheet_offset = stream.len() + 4 + 8 + name.len() + end.len();
+    let mut entry = u32::try_from(sheet_offset).unwrap().to_le_bytes().to_vec();
+    entry.extend_from_slice(&[0, 0, u8::try_from(name.len()).unwrap(), 0]);
+    entry.extend_from_slice(name);
+    stream.extend(biff_record(0x0085, &entry));
+    stream.extend(&end);
+    assert_eq!(stream.len(), sheet_offset);
+    let mut cell = vec![0, 0, 0, 0, 1, 0];
+    cell.extend_from_slice(&serial.to_le_bytes());
+    stream.extend(beginning(0x0010));
+    stream.extend(biff_record(0x0203, &cell));
+    stream.extend(&end);
+    build_compound_file(&[("/Workbook", &stream)])
+}
+
+/// An ods whose `office:spreadsheet` holds `inner`: calculation settings, sheets and the rest.
+pub(crate) fn build_ods_with(inner: &str) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let stored = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    writer.start_file("mimetype", stored).unwrap();
+    writer
+        .write_all(b"application/vnd.oasis.opendocument.spreadsheet")
+        .unwrap();
+    writer.start_file("META-INF/manifest.xml", stored).unwrap();
+    writer
+        .write_all(
+            br#"<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>"#,
+        )
+        .unwrap();
+    writer.start_file("content.xml", stored).unwrap();
+    write!(
+        writer,
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2"><office:body><office:spreadsheet>{inner}</office:spreadsheet></office:body></office:document-content>"#
+    )
+    .unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
 /// A pptx with one slide per entry, each holding one paragraph per text, and speaker notes for
 /// the slides named by index.
 pub(crate) fn build_pptx(slides: &[&[&str]], notes: &[(usize, &str)]) -> Vec<u8> {

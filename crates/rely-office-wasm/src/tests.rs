@@ -64,7 +64,8 @@ fn reads_sheets_as_json() {
         parse(&json),
         json!({
             "format": "csv",
-            "sheets": [{ "name": "", "rows": [["a", "b"], ["1", "2"]], "totalRows": 2, "totalColumns": 2 }]
+            "sheets": [{ "name": "", "rows": [["a", "b"], ["1", "2"]], "totalRows": 2, "totalColumns": 2 }],
+            "date1904": false
         })
     );
 }

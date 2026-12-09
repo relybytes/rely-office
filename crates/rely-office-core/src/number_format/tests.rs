@@ -187,3 +187,53 @@ fn survives_damaged_codes() {
     }
     assert_eq!(shown(1.0, &"0".repeat(1_000)).len(), MAX_CODE_CHARS);
 }
+
+#[test]
+fn counts_dates_from_1904_in_the_1904_system() {
+    let dated =
+        |value: f64, code: &str| format_number_dated(value, code, EN, DateSystem::Excel1904).text;
+    assert_eq!(dated(0.0, "yyyy-mm-dd"), "1904-01-01");
+    assert_eq!(
+        dated(DAY - DateSystem::OFFSET_1904, "dddd d mmmm yyyy"),
+        "Tuesday 27 October 2026"
+    );
+    assert_eq!(
+        dated(DAY - DateSystem::OFFSET_1904 + 0.75, "yyyy-mm-dd hh:mm"),
+        "2026-10-27 18:00"
+    );
+    assert_eq!(
+        dated(1.5, "[h]:mm"),
+        "36:00",
+        "an elapsed time counts the value itself"
+    );
+    assert_eq!(
+        dated(852.0 - DateSystem::OFFSET_1904, "yyyy-mm-dd"),
+        "1902-05-01",
+        "a day before 1904 is a negative serial"
+    );
+    assert_eq!(dated(-1_463.0, "yyyy-mm-dd"), "########");
+    assert_eq!(
+        format_number(-1.0, "yyyy-mm-dd", EN).text,
+        "########",
+        "the 1900 system has no negative day"
+    );
+    assert_eq!(
+        dated(1_234.5, "#,##0.00"),
+        "1,234.50",
+        "a number is not a date"
+    );
+    assert_eq!(
+        format_number(DAY, "yyyy-mm-dd", EN).text,
+        format_number_dated(DAY, "yyyy-mm-dd", EN, DateSystem::Excel1900).text
+    );
+    let same = |first: f64, second: f64| (first - second).abs() < 1e-9;
+    assert!(same(
+        DateSystem::Excel1904.to_1900(0.0),
+        DateSystem::OFFSET_1904
+    ));
+    assert!(same(
+        DateSystem::Excel1904.from_1900(DAY),
+        DAY - DateSystem::OFFSET_1904
+    ));
+    assert!(same(DateSystem::Excel1900.from_1900(DAY), DAY));
+}

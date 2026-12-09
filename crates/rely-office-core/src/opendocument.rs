@@ -11,6 +11,7 @@ mod text_write;
 pub(crate) use presentation::read_odp;
 pub use presentation_write::write_odp;
 pub use spreadsheet::excel_formula_from_odf;
+pub use spreadsheet::read_ods_date_system;
 pub(crate) use spreadsheet::read_ods_layouts;
 pub(crate) use text_tree::read_odt_tree;
 pub use text_write::write_odt;
