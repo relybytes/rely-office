@@ -450,9 +450,22 @@ give reads back to the same cell, and the file keeps the English syntax. A funct
 does not rename (`XOR`, `INT`) keeps its name.
 
 - **References**: `A1`, `$A$1`, `A$1`, ranges `A1:B9`, whole columns `A:C`, other sheets
-  `Riepilogo!A1` and `'Vendite 2026'!B2:C9`, sheet names case-insensitive.
+  `Riepilogo!A1` and `'Vendite 2026'!B2:C9`, sheet names case-insensitive, and the same cells on
+  every sheet from one to another (`SUM(Gennaio:Marzo!B2)`), which the aggregates read sheet by
+  sheet. The reference operators bind tightest: `:` between a cell and a function that answers a
+  reference (`D2:INDEX(D2:D9,3)`, `XLOOKUP(2,D2:D9,F2:F9):F9`), a space for the cells two
+  references share (`B2:B3 B3:B4`, `#NULL!` for none), `,` in parentheses for several areas
+  (`AREAS((A1:B2,C3))`), `#` after a cell for the range its formula spills (`SUM(D1#)`) and `@`
+  for Excel's implicit intersection (`@A1:A9`: the cell on the formula's row, `#VALUE!` outside).
+  An xlsx stores the last two as Excel does, `_xlfn.ANCHORARRAY(D1)` and `_xlfn.SINGLE(A1:A9)`.
+  `INDEX`, `CHOOSE` and `XLOOKUP` over a range answer a reference, and `INDEX` with a row or a
+  column 0 answers the whole column or row.
 - **Operators** with Excel's precedence: comparison `= <> < <= > >=`, `&`, `+ -`, `* /`, `^` (left
-  to right, so `2^3^2` is 64), unary signs (tighter than `^`, so `-2^2` is 4), postfix `%`.
+  to right, so `2^3^2` is 64), unary signs (tighter than `^`, so `-2^2` is 4), postfix `%`. `0^0`
+  is `#NUM!` and 0 to a negative power `#DIV/0!`, with `^` and `POWER` alike.
+- **Arguments left out**: `IF(A1,,2)` leaves an argument out, which a function reads as its
+  default or, for a branch of `IF`, as 0; an empty text `""` stays a text and is written back as
+  `""`.
 - **Functions** (502, listed by `FUNCTION_NAMES` and, in the locale's names, by `function_names`
   for an editor's suggestions), in families: mathematics (`SUM`, `SUMPRODUCT`, `ROUND`, `MROUND`, `TRUNC`,
   `FLOOR`, `GCD`, `LOG`, the trigonometric functions, ...), statistics (`AVERAGE`, `MEDIAN`,
@@ -462,7 +475,12 @@ does not rename (`XOR`, `INT`) keeps its name.
   `CHOOSE`, `ROW`, `COLUMN`, ...), dates (`DATE`, `EOMONTH`, `EDATE`, `WORKDAY`, `NETWORKDAYS`,
   `DATEDIF`, `WEEKDAY`, `ISOWEEKNUM`, `YEARFRAC`, ...) and finance (`PMT`, `IPMT`, `PPMT`, `FV`, `PV`,
   `NPER`, `RATE`, `NPV`, `IRR`), with the criteria of the `IF` functions (`>5`, `<>x`, `=x` and the
-  wildcards `*` `?`). A second set covers what a workbook reaches for after those: hyperbolic and
+  wildcards `*` `?`, which match texts only, never a blank cell; `"7"` and `7` also match the text
+  7). `SUMIF` and `AVERAGEIF` read as many cells of their sum range as the criteria range has,
+  from its first cell, and the `IFS` functions give `#VALUE!` for ranges of different sizes. The
+  exact matches of `VLOOKUP`, `HLOOKUP` and `MATCH` (type 0) read the same wildcards, and a lookup
+  value that is an error is passed on. `SUBTOTAL` leaves out the rows a filter hides, from 101 also
+  the rows hidden by hand, and the `SUBTOTAL`s inside its ranges. A second set covers what a workbook reaches for after those: hyperbolic and
   reciprocal trigonometry, combinations and permutations, `ROMAN`, `BASE`, `SUBTOTAL`; the
   statistics of samples and pairs (`GEOMEAN`, `KURT`, `SKEW`, `PERCENTILE.INC` and `.EXC`,
   `QUARTILE`, `PERCENTRANK`, `RANK.AVG`, `TRIMMEAN`, `CORREL`, `SLOPE`, `INTERCEPT`, `FORECAST`,
@@ -530,7 +548,10 @@ does not rename (`XOR`, `INT`) keeps its name.
   `WRAPROWS`, `WRAPCOLS`, `EXPAND`, `MMULT`, `MUNIT`, `FREQUENCY` and `TEXTSPLIT` return one, and so
   does a range or an operator over ranges (`=C2:C9*2`), computed value by value with a single value
   stretched over the other side; the aggregates read an array as they read a range
-  (`=SUM(C2:C9*2)`). Array constants are typed `{1,2;3,4}` in English and `{1;2|3;4}` in Italian.
+  (`=SUM(C2:C9*2)`). A function of single values given a range or an array is computed value by
+  value, as Excel 365 does (`SUMPRODUCT(--ISNUMBER(A1:A9))`, `SUM(LEN(B1:B9))`,
+  `SUM(IF(A1:A9>1,A1:A9,0))`, `SUM(IFERROR(A1:A9,0))`); `IF` with a single condition still computes
+  only the branch it takes. Array constants are typed `{1,2;3,4}` in English and `{1;2|3;4}` in Italian.
   The spilled cells hold no input, and a formula reads them like any other cell; a spill that
   would cover a cell with content, another spill or the grid's edge gives `#SPILL!` in the
   formula's cell, and a `FILTER` that keeps nothing gives `#CALC!`. `spills(sheet)` lists the
@@ -538,10 +559,18 @@ does not rename (`XOR`, `INT`) keeps its name.
   formula as Excel's dynamic array (`t="array"`, `cm="1"` and `xl/metadata.xml`) and an ods as a
   matrix formula; both read back to the same spill.
 - **Values and errors** follow Excel: numbers before text before booleans in comparisons, text
-  without case; `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?` (an unknown function or name), `#N/A`,
+  without case, numbers equal when they are to 15 significant digits (`0.1+0.2=0.3` is TRUE) and
+  turned into text with 15 digits (`1/3&""` is `0.333333333333333`, `1E+20&""` is `1E+20`);
+  `ROUND`, `ROUNDUP`, `ROUNDDOWN` and `TRUNC` work on the 15-digit value. A text a formula
+  computes with is a number when `VALUE` reads it as one (`"50%"*2`, `"(3)"`, `"2024-01-31"+1`,
+  `"6:00 PM"`). The aggregates skip the text and booleans of a cell reference as they skip a
+  range's, and read the ones typed as arguments (`COUNT(1,"2",TRUE)` is 3); `PRODUCT` of no number
+  is 0; `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?` (an unknown function or name), `#N/A`,
   `#NUM!` (an infinite result), and `#CIRC!` for a formula that reaches itself, which Excel stops
   at with a warning and an xlsx stores as `#REF!`.
-- **Dates** are serial day counts from 30 December 1899, as in Excel's 1900 system. `TODAY` and
+- **Dates** are serial day counts from 30 December 1899, as in Excel's 1900 system, with its
+  serials before March 1900: 1 January 1900 is 1, 60 the 29 February 1900 Excel counts, and 0 the
+  day before (`date_from_serial` and `serial_from_date` give them too). `TODAY` and
   `NOW` read a date the host sets with `set_today`, since WebAssembly has no clock.
 - **Names**: a word that is no cell is a name. `LET(x, 2, y, x*3, x+y)` binds names for the
   formula it ends with, `LAMBDA(x, y, x*y)` makes a function called in place (`LAMBDA(x, x*2)(3)`)

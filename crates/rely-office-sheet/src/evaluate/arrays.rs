@@ -148,7 +148,7 @@ impl Evaluator<'_> {
         let number = |index: usize, default: f64| -> Result<f64, ErrorKind> {
             match argument(index) {
                 None => Ok(default),
-                Some(Expr::Text(text)) if text.is_empty() => Ok(default),
+                Some(omitted) if omitted.is_omitted() => Ok(default),
                 Some(expression) => self.scalar(sheet, expression).as_number(),
             }
         };
@@ -588,7 +588,7 @@ impl Evaluator<'_> {
                     None => String::new(),
                 };
                 let row_delimiter = match argument(2) {
-                    Some(Expr::Text(text)) if text.is_empty() => String::new(),
+                    Some(omitted) if omitted.is_omitted() => String::new(),
                     Some(expression) => self.scalar(sheet, expression).as_text()?,
                     None => String::new(),
                 };

@@ -70,6 +70,13 @@ pub enum BinaryOperator {
     LessOrEqual,
     Greater,
     GreaterOrEqual,
+    /// `A1:B2` between references a function computes, `A1:INDEX(B1:B9,3)`: the smallest range
+    /// holding both.
+    Range,
+    /// A space between two references: the cells they share.
+    Intersect,
+    /// `,` between references in parentheses, `(A1:B2,C3)`: both areas.
+    Union,
 }
 
 impl BinaryOperator {
@@ -85,6 +92,9 @@ impl BinaryOperator {
             Self::Add | Self::Subtract => 3,
             Self::Multiply | Self::Divide => 4,
             Self::Power => 5,
+            Self::Union => 8,
+            Self::Intersect => 9,
+            Self::Range => 10,
         }
     }
 
@@ -102,6 +112,9 @@ impl BinaryOperator {
             Self::LessOrEqual => "<=",
             Self::Greater => ">",
             Self::GreaterOrEqual => ">=",
+            Self::Range => ":",
+            Self::Intersect => " ",
+            Self::Union => ",",
         }
     }
 }
@@ -128,6 +141,21 @@ pub enum Expr {
     Name(String),
     /// A function a formula computes called with arguments, `LAMBDA(x, x*2)(3)`.
     Invoke(Box<Expr>, Vec<Expr>),
+    /// An argument left out between separators, as in `IF(A1,,2)`; an explicit `""` is a text.
+    Missing,
+}
+
+impl Expr {
+    /// Whether an argument stands for one left out: an omitted one, or an empty text, which
+    /// formulas written before omitted arguments had their own node used for them.
+    #[must_use]
+    pub fn is_omitted(&self) -> bool {
+        match self {
+            Self::Missing => true,
+            Self::Text(text) => text.is_empty(),
+            _ => false,
+        }
+    }
 }
 
 /// Why a formula could not be parsed.
@@ -156,6 +184,12 @@ enum Token {
     BraceOpen,
     BraceClose,
     RowSeparator,
+    /// A space between two references, which intersects them.
+    Intersect,
+    /// `#` right after a cell, the range its formula spills.
+    Spill,
+    /// `@` before a reference, Excel's implicit intersection.
+    Single,
 }
 
 /// Parse a formula, with or without its leading `=`.
@@ -238,7 +272,35 @@ fn tokenize(formula: &str, comma: Comma) -> Result<Vec<(Token, usize)>, FormulaE
         let character = characters[index];
         let start = index;
         match character {
-            ' ' | '\t' | '\n' | '\r' => index += 1,
+            ' ' | '\t' | '\n' | '\r' => {
+                while characters
+                    .get(index)
+                    .is_some_and(|next| matches!(next, ' ' | '\t' | '\n' | '\r'))
+                {
+                    index += 1;
+                }
+                if !in_array && intersects(tokens.last(), characters.get(index).copied()) {
+                    tokens.push((Token::Intersect, start));
+                }
+            }
+            '@' => {
+                index += 1;
+                tokens.push((Token::Single, start));
+            }
+            // `#` right after a cell is the range its formula spills, `A1#`.
+            '#' if matches!(tokens.last(), Some((Token::Word(word), position))
+                if position + word.chars().count() == start)
+                && !ErrorKind::ALL.iter().any(|kind| {
+                    characters[index..]
+                        .iter()
+                        .collect::<String>()
+                        .to_ascii_uppercase()
+                        .starts_with(kind.code())
+                }) =>
+            {
+                index += 1;
+                tokens.push((Token::Spill, start));
+            }
             '{' if !in_array => {
                 in_array = true;
                 index += 1;
@@ -331,6 +393,26 @@ fn tokenize(formula: &str, comma: Comma) -> Result<Vec<(Token, usize)>, FormulaE
         }
     }
     Ok(tokens)
+}
+
+/// Whether a space between the token before it and the character after it is the intersection
+/// operator: a reference or a closing parenthesis before, the start of a reference after.
+fn intersects(before: Option<&(Token, usize)>, after: Option<char>) -> bool {
+    let Some(after) = after else {
+        return false;
+    };
+    let reference_after = after.is_alphabetic() || matches!(after, '$' | '\'' | '_');
+    match before {
+        Some((Token::Word(word), _)) => {
+            reference_after
+                && !matches!(
+                    word.to_ascii_uppercase().as_str(),
+                    "TRUE" | "FALSE" | "VERO" | "FALSO"
+                )
+        }
+        Some((Token::Close | Token::Spill, _)) => reference_after || after == '(',
+        _ => false,
+    }
 }
 
 /// The token of a symbol and how many characters it takes; `None` for no symbol of formulas.
@@ -568,13 +650,94 @@ impl Parser {
         }
     }
 
+    /// A value with its reference operators and `%`. The reference operators are read past
+    /// the first value, so a formula nested deeply in parentheses takes no more stack for them.
     fn percent(&mut self) -> Result<Expr, FormulaError> {
         let mut operand = self.primary()?;
+        if self.at_reference_operator() {
+            self.references(&mut operand)?;
+        }
         while self.operator() == Some("%") {
             self.position += 1;
             operand = Expr::Percent(Box::new(operand));
         }
         Ok(operand)
+    }
+
+    /// References with the operators between them, tightest first: `#` after a cell for the
+    /// range its formula spills (`A1#`), `:` between references that are not two plain cells,
+    /// which [`Parser::reference`] reads (`D2:INDEX(D2:D9,3)`), and a space for the cells two
+    /// references share.
+    ///
+    /// Kept out of the functions every nesting level goes through, so their frames stay small.
+    #[inline(never)]
+    fn references(&mut self, first: &mut Expr) -> Result<(), FormulaError> {
+        let mut shared: Vec<Expr> = Vec::new();
+        let mut operand = std::mem::replace(first, Expr::Missing);
+        loop {
+            if self.peek() == Some(&Token::Spill) {
+                self.position += 1;
+                operand = Expr::Call(SPILL_FUNCTION.to_owned(), vec![operand]);
+                continue;
+            }
+            match self.peek() {
+                Some(Token::Colon) => {
+                    self.position += 1;
+                    let right = self.primary()?;
+                    if !may_be_reference(&operand) || !may_be_reference(&right) {
+                        self.position -= 1;
+                        return Err(self.error("not a range of cells"));
+                    }
+                    operand =
+                        Expr::Binary(BinaryOperator::Range, Box::new(operand), Box::new(right));
+                }
+                Some(Token::Intersect) => {
+                    self.position += 1;
+                    shared.push(operand);
+                    operand = self.primary()?;
+                }
+                _ => break,
+            }
+        }
+        shared.push(operand);
+        *first = shared
+            .into_iter()
+            .reduce(|left, right| {
+                Expr::Binary(BinaryOperator::Intersect, Box::new(left), Box::new(right))
+            })
+            .unwrap_or(Expr::Missing);
+        Ok(())
+    }
+
+    /// `@` and the reference after it: Excel's implicit intersection.
+    #[inline(never)]
+    fn single(&mut self) -> Result<Expr, FormulaError> {
+        self.enter()?;
+        let mut operand = self.primary()?;
+        if self.at_reference_operator() {
+            self.references(&mut operand)?;
+        }
+        self.depth -= 1;
+        Ok(Expr::Call(SINGLE_FUNCTION.to_owned(), vec![operand]))
+    }
+
+    /// `,` between references in parentheses, which joins them: `(A1:B2,C3)`.
+    #[inline(never)]
+    fn join_areas(&mut self, inner: &mut Expr) -> Result<(), FormulaError> {
+        while self.peek() == Some(&Token::Separator) {
+            self.position += 1;
+            let next = self.comparison()?;
+            let first = std::mem::replace(inner, Expr::Missing);
+            *inner = Expr::Binary(BinaryOperator::Union, Box::new(first), Box::new(next));
+        }
+        Ok(())
+    }
+
+    fn at_reference_operator(&self) -> bool {
+        matches!(
+            self.peek(),
+            Some(Token::Colon | Token::Intersect | Token::Spill)
+        )
     }
 
     fn primary(&mut self) -> Result<Expr, FormulaError> {
@@ -587,8 +750,12 @@ impl Parser {
             Token::Text(text) => Ok(Expr::Text(text)),
             Token::Error(kind) => Ok(Expr::Error(kind)),
             Token::BraceOpen => self.array(),
+            Token::Single => self.single(),
             Token::Open => {
-                let inner = self.comparison()?;
+                let mut inner = self.comparison()?;
+                if self.peek() == Some(&Token::Separator) {
+                    self.join_areas(&mut inner)?;
+                }
                 if self.peek() != Some(&Token::Close) {
                     return Err(self.error("a parenthesis is not closed"));
                 }
@@ -680,9 +847,9 @@ impl Parser {
             return Ok(Expr::Call(name, arguments));
         }
         loop {
-            // An empty argument, as in `IF(A1,,2)`, is an empty value.
+            // An empty argument, as in `IF(A1,,2)`, is one left out.
             if matches!(self.peek(), Some(Token::Separator | Token::Close)) {
-                arguments.push(Expr::Text(String::new()));
+                arguments.push(Expr::Missing);
             } else {
                 arguments.push(self.comparison()?);
             }
@@ -702,7 +869,29 @@ impl Parser {
     /// A cell, a range of cells or a range of columns, after its optional sheet.
     fn reference(&mut self, sheet: Option<String>, word: &str) -> Result<Expr, FormulaError> {
         let start = parse_address(sheet.as_ref(), word);
-        if self.peek() == Some(&Token::Colon) {
+        // `Foglio1:Foglio3!A1`, the same cells on every sheet from the first to the last.
+        if sheet.is_none()
+            && start.is_none()
+            && self.peek() == Some(&Token::Colon)
+            && let Some((Token::Sheet(last), _)) = self.tokens.get(self.position + 1).cloned()
+        {
+            self.position += 2;
+            let Some((Token::Word(cell), _)) = self.tokens.get(self.position).cloned() else {
+                return Err(self.error("a sheet name must be followed by a cell"));
+            };
+            self.position += 1;
+            return self.reference(Some(format!("{word}:{last}")), &cell);
+        }
+        // A `:` before a function or a name is the range operator, which `range` reads.
+        let plain_end = match (self.peek(), self.tokens.get(self.position + 1)) {
+            (Some(Token::Colon), Some((Token::Word(end_word), _))) => {
+                self.tokens.get(self.position + 2).map(|(token, _)| token) != Some(&Token::Open)
+                    && (parse_address(sheet.as_ref(), end_word).is_some()
+                        || parse_column(end_word).is_some())
+            }
+            _ => false,
+        };
+        if plain_end {
             self.position += 1;
             let Some((Token::Word(end_word), _)) = self.tokens.get(self.position).cloned() else {
                 return Err(self.error("a range must end with a cell"));
@@ -747,6 +936,20 @@ impl Parser {
             }
             None => Err(self.error("not a cell")),
         }
+    }
+}
+
+/// Whether an expression can compute a reference, as the ends of `:` must: a cell, a range, a
+/// name or a function, never a constant.
+fn may_be_reference(expression: &Expr) -> bool {
+    match expression {
+        Expr::Cell(_) | Expr::Range(_) | Expr::Name(_) | Expr::Call(..) | Expr::Invoke(..) => true,
+        Expr::Group(inner) => may_be_reference(inner),
+        Expr::Binary(operator, ..) => matches!(
+            operator,
+            BinaryOperator::Range | BinaryOperator::Intersect | BinaryOperator::Union
+        ),
+        _ => false,
     }
 }
 
@@ -1229,7 +1432,8 @@ pub(crate) fn calls_external(expression: &Expr) -> bool {
         | Expr::Error(_)
         | Expr::Cell(_)
         | Expr::Range(_)
-        | Expr::Name(_) => false,
+        | Expr::Name(_)
+        | Expr::Missing => false,
     }
 }
 
@@ -1287,8 +1491,15 @@ fn italian_function_name(english: &str) -> &str {
 /// as worksheet functions.
 pub(crate) const WORKSHEET_PREFIXED_FUNCTIONS: &[&str] = &["FILTER", "SORT"];
 
+/// The function `A1#` stands for, as files store it: the range the formula of a cell spills.
+pub(crate) const SPILL_FUNCTION: &str = "ANCHORARRAY";
+/// The function `@` stands for, as files store it: Excel's implicit intersection.
+pub(crate) const SINGLE_FUNCTION: &str = "SINGLE";
+
 /// The functions an xlsx stores with the `_xlfn.` prefix, as Excel 2010 and later write them.
 pub(crate) const PREFIXED_FUNCTIONS: &[&str] = &[
+    "ANCHORARRAY",
+    "SINGLE",
     "LET",
     "LAMBDA",
     "MAP",
@@ -1479,6 +1690,7 @@ pub const FUNCTION_NAMES: &[&str] = &[
     "AGGREGATE",
     "AMORDEGRC",
     "AMORLINC",
+    "ANCHORARRAY",
     "AND",
     "ARABIC",
     "AREAS",
@@ -1874,6 +2086,7 @@ pub const FUNCTION_NAMES: &[&str] = &[
     "SHEETS",
     "SIGN",
     "SIN",
+    "SINGLE",
     "SINH",
     "SKEW",
     "SKEW.P",
@@ -2008,6 +2221,10 @@ pub fn print_formula_in(expression: &Expr, locale: Locale) -> String {
     text
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per kind of expression, each short"
+)]
 fn print(expression: &Expr, text: &mut String, parent_precedence: u8, locale: Locale) {
     let italian = locale == Locale::Italian;
     match expression {
@@ -2084,12 +2301,23 @@ fn print(expression: &Expr, text: &mut String, parent_precedence: u8, locale: Lo
                 text.push('(');
             }
             print(left, text, precedence, locale);
-            text.push_str(operator.symbol());
+            text.push_str(match operator {
+                BinaryOperator::Union if italian => ";",
+                operator => operator.symbol(),
+            });
             // Operators are left-associative: a right operand of the same level needs brackets.
             print(right, text, precedence + 1, locale);
             if parenthesize {
                 text.push(')');
             }
+        }
+        Expr::Call(name, arguments) if name == SPILL_FUNCTION && arguments.len() == 1 => {
+            print(&arguments[0], text, u8::MAX, locale);
+            text.push('#');
+        }
+        Expr::Call(name, arguments) if name == SINGLE_FUNCTION && arguments.len() == 1 => {
+            text.push('@');
+            print(&arguments[0], text, u8::MAX, locale);
         }
         Expr::Call(name, arguments) => {
             text.push_str(if italian {
@@ -2104,6 +2332,7 @@ fn print(expression: &Expr, text: &mut String, parent_precedence: u8, locale: Lo
             print(callee, text, u8::MAX, locale);
             print_arguments(arguments, text, locale);
         }
+        Expr::Missing => {}
     }
 }
 
@@ -2114,9 +2343,7 @@ fn print_arguments(arguments: &[Expr], text: &mut String, locale: Locale) {
         if index > 0 {
             text.push(if italian { ';' } else { ',' });
         }
-        if !matches!(argument, Expr::Text(value) if value.is_empty()) {
-            print(argument, text, 0, locale);
-        }
+        print(argument, text, 0, locale);
     }
     text.push(')');
 }
@@ -2125,12 +2352,18 @@ fn print_sheet(sheet: Option<&str>, text: &mut String) {
     let Some(sheet) = sheet else {
         return;
     };
-    let plain = sheet
-        .chars()
-        .all(|character| character.is_alphanumeric() || character == '_')
-        && sheet.chars().next().is_some_and(char::is_alphabetic)
-        && parse_cell(sheet.as_bytes()).is_none();
-    if plain {
+    let plain = |sheet: &str| {
+        sheet
+            .chars()
+            .all(|character| character.is_alphanumeric() || character == '_')
+            && sheet.chars().next().is_some_and(char::is_alphabetic)
+            && parse_cell(sheet.as_bytes()).is_none()
+    };
+    // A reference across sheets, `Foglio1:Foglio3!A1`, quoted only when a name needs it.
+    let across = sheet
+        .split_once(':')
+        .is_some_and(|(first, last)| plain(first) && plain(last));
+    if plain(sheet) || across {
         text.push_str(sheet);
     } else {
         let _ = write!(text, "'{}'", sheet.replace('\'', "''"));

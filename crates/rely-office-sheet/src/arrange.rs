@@ -283,6 +283,7 @@ impl Workbook {
             range,
             ..AutoFilter::default()
         });
+        self.recalculate_for_hidden_rows();
         Ok(())
     }
 
@@ -320,6 +321,7 @@ impl Workbook {
             }
         }
         self.apply_filter(sheet);
+        self.recalculate_for_hidden_rows();
         Ok(())
     }
 

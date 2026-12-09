@@ -272,7 +272,7 @@ impl Evaluator<'_> {
         let argument = |index: usize| arguments.get(index);
         let number = |index: usize| self.number(sheet, argument(index));
         let optional = |index: usize, default: f64| match argument(index) {
-            Some(Expr::Text(text)) if text.is_empty() => Ok(default),
+            Some(omitted) if omitted.is_omitted() => Ok(default),
             Some(expression) => self.scalar(sheet, expression).as_number(),
             None => Ok(default),
         };

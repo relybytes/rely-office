@@ -524,7 +524,7 @@ impl Evaluator<'_> {
         default: f64,
     ) -> Result<f64, ErrorKind> {
         match argument {
-            Some(Expr::Text(text)) if text.is_empty() => Ok(default),
+            Some(omitted) if omitted.is_omitted() => Ok(default),
             Some(argument) => self.scalar(sheet, argument).as_number(),
             None => Ok(default),
         }
@@ -787,31 +787,7 @@ impl Evaluator<'_> {
                 #[expect(clippy::cast_precision_loss, reason = "the value stays below 2^53")]
                 Ok(Value::Number(value as f64))
             })(),
-            "SUBTOTAL" => (|| {
-                let code = number(0)?.trunc();
-                #[expect(clippy::cast_possible_truncation, reason = "a code is a small number")]
-                let function = match code as i64 % 100 {
-                    1 => "AVERAGE",
-                    2 => "COUNT",
-                    3 => "COUNTA",
-                    4 => "MAX",
-                    5 => "MIN",
-                    6 => "PRODUCT",
-                    7 => "STDEV",
-                    8 => "STDEVP",
-                    9 => "SUM",
-                    10 => "VAR",
-                    11 => "VARP",
-                    _ => return Err(ErrorKind::Value),
-                };
-                if code > 111.0 || (code > 11.0 && code < 101.0) {
-                    return Err(ErrorKind::Value);
-                }
-                match self.call(sheet, function, &arguments[1..]) {
-                    Value::Error(kind) => Err(kind),
-                    value => Ok(value),
-                }
-            })(),
+            "SUBTOTAL" => self.subtotal(sheet, arguments),
             "DELTA" => (|| {
                 Ok(Value::Number(f64::from(u8::from(
                     number(0)? == self.optional(sheet, argument(1), 0.0)?,
@@ -1943,24 +1919,57 @@ impl Evaluator<'_> {
                 let (row, column) = (row as u32, column as u32);
                 let absolute_row = kind == 1.0 || kind == 2.0;
                 let absolute_column = kind == 1.0 || kind == 3.0;
+                let a1 = match argument(3) {
+                    None => true,
+                    Some(omitted) if omitted.is_omitted() => true,
+                    Some(style) => self.scalar(sheet, style).as_bool()?,
+                };
                 let mut text = String::new();
-                if let Some(sheet_name) = argument(4) {
+                if let Some(sheet_name) = argument(4).filter(|name| !name.is_omitted()) {
                     let sheet_name = self.scalar(sheet, sheet_name).as_text()?;
-                    text.push_str(&sheet_name);
+                    // A name INDIRECT reads back: quoted when it is not a plain word.
+                    let plain = sheet_name
+                        .chars()
+                        .all(|character| character.is_alphanumeric() || character == '_')
+                        && sheet_name.chars().next().is_some_and(char::is_alphabetic);
+                    if plain {
+                        text.push_str(&sheet_name);
+                    } else {
+                        text.push('\'');
+                        text.push_str(&sheet_name.replace('\'', "''"));
+                        text.push('\'');
+                    }
                     text.push('!');
                 }
-                if absolute_column {
-                    text.push('$');
+                if a1 {
+                    if absolute_column {
+                        text.push('$');
+                    }
+                    text.push_str(&column_name(column - 1));
+                    if absolute_row {
+                        text.push('$');
+                    }
+                    text.push_str(&row.to_string());
+                } else {
+                    r1c1_part(&mut text, 'R', row, absolute_row);
+                    r1c1_part(&mut text, 'C', column, absolute_column);
                 }
-                text.push_str(&column_name(column - 1));
-                if absolute_row {
-                    text.push('$');
-                }
-                text.push_str(&row.to_string());
                 Ok(Value::Text(text))
             })(),
             _ => return None,
         })
+    }
+}
+
+/// One part of a reference in R1C1 notation: `R2` absolute, `R[2]` relative.
+fn r1c1_part(text: &mut String, letter: char, number: u32, absolute: bool) {
+    text.push(letter);
+    if absolute {
+        text.push_str(&number.to_string());
+    } else {
+        text.push('[');
+        text.push_str(&number.to_string());
+        text.push(']');
     }
 }
 

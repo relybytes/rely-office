@@ -456,7 +456,7 @@ impl Evaluator<'_> {
         let number = |index: usize| self.number(sheet, argument(index));
         let date = |index: usize| number(index).map(f64::trunc);
         let optional = |index: usize, default: f64| match argument(index) {
-            Some(Expr::Text(text)) if text.is_empty() => Ok(default),
+            Some(omitted) if omitted.is_omitted() => Ok(default),
             Some(expression) => self.scalar(sheet, expression).as_number(),
             None => Ok(default),
         };
@@ -583,7 +583,7 @@ impl Evaluator<'_> {
                 let basis = basis_at(6)?;
                 let from_issue = match argument(7) {
                     None => true,
-                    Some(Expr::Text(text)) if text.is_empty() => true,
+                    Some(omitted) if omitted.is_omitted() => true,
                     Some(expression) => self.scalar(sheet, expression).as_bool()?,
                 };
                 if issue >= settlement || rate <= 0.0 || par <= 0.0 {
@@ -864,7 +864,7 @@ impl Evaluator<'_> {
                 let factor = optional(5, 2.0)?;
                 let no_switch = match argument(6) {
                     None => false,
-                    Some(Expr::Text(text)) if text.is_empty() => false,
+                    Some(omitted) if omitted.is_omitted() => false,
                     Some(expression) => self.scalar(sheet, expression).as_bool()?,
                 };
                 if start < 0.0

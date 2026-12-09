@@ -183,7 +183,7 @@ impl Evaluator<'_> {
         arguments
             .iter()
             .map(|argument| match argument {
-                Expr::Text(text) if text.is_empty() => None,
+                omitted if omitted.is_omitted() => None,
                 argument => Some(self.evaluate(sheet, argument)),
             })
             .collect()
@@ -288,7 +288,7 @@ impl Evaluator<'_> {
         let closure = self.closure(sheet, Some(function))?;
         let grid = self.grid(sheet, Some(array))?;
         let mut accumulator = match initial {
-            Expr::Text(text) if text.is_empty() => Operand::Value(Value::Empty),
+            omitted if omitted.is_omitted() => Operand::Value(Value::Empty),
             initial => self.evaluate(sheet, initial),
         };
         let mut steps = Vec::with_capacity(grid.len());

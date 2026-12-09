@@ -272,7 +272,7 @@ impl Evaluator<'_> {
     ) -> Result<bool, ErrorKind> {
         match argument {
             None => Ok(default),
-            Some(Expr::Text(text)) if text.is_empty() => Ok(default),
+            Some(omitted) if omitted.is_omitted() => Ok(default),
             Some(expression) => self.scalar(sheet, expression).as_bool(),
         }
     }
@@ -284,7 +284,7 @@ impl Evaluator<'_> {
     ) -> Result<Option<Grid>, ErrorKind> {
         match argument {
             None => Ok(None),
-            Some(Expr::Text(text)) if text.is_empty() => Ok(None),
+            Some(omitted) if omitted.is_omitted() => Ok(None),
             Some(expression) => self.grid(sheet, Some(expression)).map(Some),
         }
     }
@@ -424,7 +424,7 @@ impl Evaluator<'_> {
                 let number = |index: usize, default: f64| -> Result<f64, ErrorKind> {
                     match argument(index) {
                         None => Ok(default),
-                        Some(Expr::Text(text)) if text.is_empty() => Ok(default),
+                        Some(omitted) if omitted.is_omitted() => Ok(default),
                         Some(expression) => self.scalar(sheet, expression).as_number(),
                     }
                 };

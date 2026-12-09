@@ -130,10 +130,11 @@ fn refuses_what_is_not_a_formula() {
         "#OOPS",
         "1A",
         ")",
-        "A1 B1",
-        "SUM(A1 B1)",
+        "1 2",
+        "SUM(A1 1)",
+        "1:A1",
         "Foglio!",
-        "@A1",
+        "@",
     ] {
         assert!(parse_formula(wrong).is_err(), "{wrong}");
     }

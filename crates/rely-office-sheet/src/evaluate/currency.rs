@@ -205,12 +205,12 @@ impl Evaluator<'_> {
                 );
                 let full_precision = match argument(3) {
                     None => false,
-                    Some(Expr::Text(text)) if text.is_empty() => false,
+                    Some(omitted) if omitted.is_omitted() => false,
                     Some(expression) => self.scalar(sheet, expression).as_bool()?,
                 };
                 let triangulation = match argument(4) {
                     None => None,
-                    Some(Expr::Text(text)) if text.is_empty() => None,
+                    Some(omitted) if omitted.is_omitted() => None,
                     Some(expression) => {
                         let precision = self.scalar(sheet, expression).as_number()?.trunc();
                         if !(3.0..=15.0).contains(&precision) {

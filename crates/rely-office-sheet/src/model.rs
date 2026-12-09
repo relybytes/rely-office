@@ -288,6 +288,24 @@ fn is_comment_date(date: &str) -> bool {
 
 /// Refuse a change from `before` to `after` cells with content that grows the workbook past
 /// [`MAX_CELLS`] or past `editable`.
+/// Whether a formula calls a function that leaves hidden rows out, SUBTOTAL or AGGREGATE.
+fn reads_hidden_rows(expression: &Expr) -> bool {
+    match expression {
+        Expr::Call(name, arguments) => {
+            matches!(name.as_str(), "SUBTOTAL" | "AGGREGATE")
+                || arguments.iter().any(reads_hidden_rows)
+        }
+        Expr::Unary(_, inner) | Expr::Percent(inner) | Expr::Group(inner) => {
+            reads_hidden_rows(inner)
+        }
+        Expr::Binary(_, left, right) => reads_hidden_rows(left) || reads_hidden_rows(right),
+        Expr::Invoke(callee, arguments) => {
+            reads_hidden_rows(callee) || arguments.iter().any(reads_hidden_rows)
+        }
+        _ => false,
+    }
+}
+
 fn limit_check(editable: Option<usize>, before: usize, after: usize) -> Result<(), EditError> {
     if after <= before {
         return Ok(());
@@ -966,6 +984,19 @@ impl Workbook {
         self.values = computed.values;
         self.spills = computed.spills;
         self.touch();
+    }
+
+    /// Recompute the formulas after rows were hidden or shown, when one of them reads which
+    /// rows are: SUBTOTAL and AGGREGATE leave hidden rows out.
+    pub(crate) fn recalculate_for_hidden_rows(&mut self) {
+        let reads = self.sheets.iter().any(|sheet| {
+            sheet.cells.values().any(
+                |cell| matches!(&cell.input, Input::Formula(expression) if reads_hidden_rows(expression)),
+            )
+        });
+        if reads {
+            self.recalculate();
+        }
     }
 
     /// Mark the workbook changed for whoever keeps what it drew from it, values unchanged.

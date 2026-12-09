@@ -59,6 +59,9 @@ fn precedence(operator: BinaryOperator) -> u8 {
         BinaryOperator::Add | BinaryOperator::Subtract => 3,
         BinaryOperator::Multiply | BinaryOperator::Divide => 4,
         BinaryOperator::Power => 5,
+        BinaryOperator::Union => 8,
+        BinaryOperator::Intersect => 9,
+        BinaryOperator::Range => 10,
     }
 }
 
@@ -76,6 +79,9 @@ fn symbol(operator: BinaryOperator) -> &'static str {
         BinaryOperator::LessOrEqual => "<=",
         BinaryOperator::Greater => ">",
         BinaryOperator::GreaterOrEqual => ">=",
+        BinaryOperator::Range => ":",
+        BinaryOperator::Intersect => "!",
+        BinaryOperator::Union => "~",
     }
 }
 
@@ -163,6 +169,7 @@ fn print(expression: &Expr, text: &mut String, parent_precedence: u8) {
             print(callee, text, u8::MAX);
             print_arguments(arguments, text);
         }
+        Expr::Missing => {}
     }
 }
 
@@ -172,9 +179,7 @@ fn print_arguments(arguments: &[Expr], text: &mut String) {
         if index > 0 {
             text.push(';');
         }
-        if !matches!(argument, Expr::Text(value) if value.is_empty()) {
-            print(argument, text, 0);
-        }
+        print(argument, text, 0);
     }
     text.push(')');
 }

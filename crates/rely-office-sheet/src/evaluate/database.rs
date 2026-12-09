@@ -41,7 +41,7 @@ impl Evaluator<'_> {
         };
         let field = match arguments.get(1) {
             None => None,
-            Some(Expr::Text(text)) if text.is_empty() => None,
+            Some(omitted) if omitted.is_omitted() => None,
             Some(expression) => Some(match self.scalar(sheet, expression) {
                 Value::Number(number) => {
                     let index = number.trunc();
@@ -142,7 +142,7 @@ impl Evaluator<'_> {
             let count = |count: usize| Value::Number(count as f64);
             Ok(match name {
                 "DCOUNT" => count(
-                    if matches!(arguments.get(1), Some(Expr::Text(text)) if text.is_empty()) {
+                    if matches!(arguments.get(1), Some(omitted) if omitted.is_omitted()) {
                         values.len()
                     } else {
                         numbers.len()

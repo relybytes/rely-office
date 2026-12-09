@@ -55,6 +55,42 @@ below 1.0, a minor version may change the API.
 - Presentations: the toolbar Paste pastes the clipboard text as the menu Paste does; the shapes
   gallery closes on Escape and on a click elsewhere; Duplicate slide has an icon of its own; the
   Text colour, Fill and Outline tools look disabled when they are.
+- Spreadsheet formulas: `MATCH` with match type 0 is an exact match; it used to search as on a
+  sorted list and could give a wrong row.
+- Spreadsheet formulas: the wildcard `*` of `COUNTIF`, `SUMIF` and the like no longer matches blank
+  cells or numbers, a numeric criterion such as `"7"` also matches the text 7, `SUMIF` and
+  `AVERAGEIF` grow a smaller sum range to the size of the criteria range, and the `IFS` functions
+  give `#VALUE!` for ranges of different sizes.
+- Spreadsheet formulas: numbers compare and turn into text to 15 significant digits, as in Excel
+  (`0.1+0.2=0.3` is TRUE, `"v"&0.1+0.2` is `v0.3`), and `ROUND`, `ROUNDUP`, `ROUNDDOWN` and `TRUNC`
+  round the 15-digit value (`ROUNDDOWN(0.3-0.1,1)` is 0.2).
+- Spreadsheet formulas: `COUNT` counts numbers as text and booleans typed as arguments, `PRODUCT`
+  of no number is 0, `0^0` and `POWER(0,0)` are `#NUM!`, `POWER(0,-1)` is `#DIV/0!`, and `SMALL`
+  and `LARGE` with a negative k are `#NUM!`.
+- Spreadsheet formulas: `SUM`, `MAX`, `AVERAGE` and the other aggregates skip the text of a single
+  cell reference (`SUM(A1,A2)` with text in A1) instead of giving `#VALUE!`, and `AND` and `OR`
+  over empty cells only give `#VALUE!`.
+- Spreadsheet formulas: an argument left out of `IF` (`IF(A1,"y",)`) is 0, and an empty text `""`
+  is written back to files as `""` instead of as an argument left out, which Excel read as 0.
+- Spreadsheet formulas: the exact matches of `VLOOKUP`, `HLOOKUP` and `MATCH` read the wildcards
+  `*` and `?`, a lookup value that is an error is passed on, and `INDEX` with row or column 0
+  gives the whole column or row.
+- Spreadsheet formulas: `INDEX`, `CHOOSE` and `XLOOKUP` answer references, so a range can start or
+  end at them (`D2:INDEX(D2:D9,3)`) and `CHOOSE` can pick a range; the parser reads the
+  intersection operator (a space), unions in parentheses (`AREAS((A1:B2,C3))`), references across
+  sheets (`SUM(Gennaio:Marzo!B2)`), the spill range `A1#` and the implicit intersection `@`.
+  `Expr` gains `Missing` and `BinaryOperator` gains `Range`, `Intersect` and `Union`.
+- Spreadsheet formulas: functions of single values (`IF`, `IFERROR`, `ISNUMBER`, `LEN`, `LEFT`,
+  `ABS`, ...) given a range or an array inside `SUM` or `SUMPRODUCT` are computed value by value,
+  as in Excel 365, instead of giving `#VALUE!` or a single value.
+- Spreadsheet formulas: `ADDRESS` writes R1C1 references when its fourth argument is FALSE and
+  quotes a sheet name with spaces, so `INDIRECT` reads it back.
+- Spreadsheet formulas: the dates before March 1900 have Excel's serials (`DATE(1900,1,1)` is 1,
+  `DAY(60)` is 29), date functions and arithmetic read dates written as text
+  (`YEAR("2024-01-31")`, `"2024-01-31"+1`), `TIMEVALUE` reads `6:00 PM`, and a text computed with
+  is a number whenever `VALUE` reads one (`"50%"*2`, `"(3)"`).
+- Spreadsheet formulas: `SUBTOTAL` leaves out the rows a filter hides, and from 101 also the rows
+  hidden by hand; hiding or filtering rows computes such formulas again.
 - Spreadsheet: a pending cut is called off by any other change of the workbook, and a copy is
   forgotten when its sheet moved, so a paste never moves or wipes the cells of another sheet or
   of the row now at the cut's old place.

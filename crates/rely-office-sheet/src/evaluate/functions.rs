@@ -7,11 +7,11 @@
 
 use rely_office_core::{NumberLocale, format_number, format_text};
 
-use super::{Criterion, Evaluator, Operand, compare, wildcard};
+use super::{Criterion, Evaluator, Operand, compare, same_shapes, wildcard};
 use crate::address::MAX_ROWS;
-use crate::dates::{date_from_serial, serial_from_date};
+use crate::dates::{date_from_serial, parse_date, parse_time, serial_from_date};
 use crate::formula::Expr;
-use crate::value::{ErrorKind, Locale, Value};
+use crate::value::{ErrorKind, Value, number_from_text, significant};
 
 /// The longest text a formula may build, as Excel's cells hold.
 const MAX_TEXT_CHARS: usize = 32_767;
@@ -88,7 +88,7 @@ impl Evaluator<'_> {
         default: f64,
     ) -> Result<f64, ErrorKind> {
         match argument {
-            Some(Expr::Text(text)) if text.is_empty() => Ok(default),
+            Some(omitted) if omitted.is_omitted() => Ok(default),
             Some(argument) => self.scalar(sheet, argument).as_number(),
             None => Ok(default),
         }
@@ -159,14 +159,15 @@ impl Evaluator<'_> {
                 ))
             })(),
             "TRUNC" => (|| {
-                let value = number(0)?;
+                // To the 15 digits a spreadsheet keeps first, so TRUNC(0.3-0.1,1) is 0.2.
+                let value = significant(number(0)?);
                 let digits =
                     integer(self.optional_number(sheet, argument(1), 0.0)?)?.clamp(-15, 15);
                 let scale = 10f64.powi(i32::try_from(digits.abs()).unwrap_or(0));
                 Ok(Value::Number(if digits >= 0 {
-                    (value * scale).trunc() / scale
+                    significant(value * scale).trunc() / scale
                 } else {
-                    (value / scale).trunc() * scale
+                    significant(value / scale).trunc() * scale
                 }))
             })(),
             "EXP" => unary(|value| Ok(value.exp())),
@@ -330,7 +331,12 @@ impl Evaluator<'_> {
             })(),
             "LARGE" | "SMALL" => (|| {
                 let mut numbers = self.numbers(sheet, &arguments[..1.min(arguments.len())])?;
-                let rank = whole(self.number(sheet, argument(1))?)?;
+                // A k below 1 is #NUM!, as Excel documents, a negative one too.
+                let rank = self.number(sheet, argument(1))?;
+                if rank < 1.0 {
+                    return Err(ErrorKind::Num);
+                }
+                let rank = whole(rank)?;
                 if rank == 0 || rank > numbers.len() {
                     return Err(ErrorKind::Num);
                 }
@@ -424,6 +430,7 @@ impl Evaluator<'_> {
         if pairs.is_empty() || pairs.len() % 2 != 0 {
             return Err(ErrorKind::Value);
         }
+        same_shapes(target, pairs.iter().step_by(2))?;
         let target = self.grid(sheet, Some(target))?;
         let mut conditions = Vec::new();
         for pair in pairs.chunks(2) {
@@ -553,17 +560,7 @@ impl Evaluator<'_> {
             })(),
             "VALUE" => (|| {
                 let shown = text(0)?;
-                let trimmed = shown.trim();
-                let number = if trimmed.contains(',') && !trimmed.contains('.') {
-                    Locale::Italian.parse_number(trimmed)
-                } else {
-                    Locale::English
-                        .parse_number(trimmed)
-                        .or_else(|| Locale::Italian.parse_number(trimmed))
-                };
-                number
-                    .or_else(|| parse_date(trimmed))
-                    .or_else(|| parse_time(trimmed))
+                number_from_text(&shown)
                     .map(Value::Number)
                     .ok_or(ErrorKind::Value)
             })(),
@@ -713,13 +710,6 @@ impl Evaluator<'_> {
     fn lookups(&self, sheet: usize, name: &str, arguments: &[Expr]) -> Answer {
         let argument = |index: usize| arguments.get(index);
         Some(match name {
-            "CHOOSE" => (|| {
-                let index = whole(self.number(sheet, argument(0))?)?;
-                if index == 0 || index >= arguments.len() {
-                    return Err(ErrorKind::Value);
-                }
-                Ok(self.scalar(sheet, &arguments[index]))
-            })(),
             "ROWS" | "COLUMNS" => {
                 (|| match self.evaluate(sheet, argument(0).ok_or(ErrorKind::Value)?) {
                     Operand::Range { start, end, .. } => {
@@ -780,11 +770,36 @@ impl Evaluator<'_> {
     /// `XLOOKUP(value, lookup, results, [not found], [match mode], [search mode])`.
     fn xlookup(&self, sheet: usize, arguments: &[Expr]) -> Result<Value, ErrorKind> {
         let argument = |index: usize| arguments.get(index);
-        let lookup = self.scalar(sheet, argument(0).ok_or(ErrorKind::Value)?);
         let keys = line(&self.grid(sheet, argument(1))?);
         let results = self.grid(sheet, argument(2))?;
         let vertical = results.len() == keys.len() && results.len() > 1
             || results.first().is_some_and(|row| row.len() == 1);
+        let Some(found) = self.xlookup_position(sheet, arguments)? else {
+            return match argument(3) {
+                Some(missing) => Ok(self.scalar(sheet, missing)),
+                None => Err(ErrorKind::NotAvailable),
+            };
+        };
+        let value = if vertical {
+            results.get(found).and_then(|row| row.first())
+        } else {
+            results.first().and_then(|row| row.get(found))
+        };
+        value.cloned().ok_or(ErrorKind::Value)
+    }
+
+    /// Where XLOOKUP finds its value among the keys, counted from 0; `None` for nowhere.
+    pub(super) fn xlookup_position(
+        &self,
+        sheet: usize,
+        arguments: &[Expr],
+    ) -> Result<Option<usize>, ErrorKind> {
+        let argument = |index: usize| arguments.get(index);
+        let lookup = self.scalar(sheet, argument(0).ok_or(ErrorKind::Value)?);
+        if let Value::Error(kind) = lookup {
+            return Err(kind);
+        }
+        let keys = line(&self.grid(sheet, argument(1))?);
         let mode = integer(self.optional_number(sheet, argument(4), 0.0)?)?;
         let reverse = integer(self.optional_number(sheet, argument(5), 1.0)?)? < 0;
         let order: Vec<usize> = if reverse {
@@ -841,18 +856,7 @@ impl Evaluator<'_> {
                 best = Some(index);
             }
         }
-        let Some(found) = best else {
-            return match argument(3) {
-                Some(missing) => Ok(self.scalar(sheet, missing)),
-                None => Err(ErrorKind::NotAvailable),
-            };
-        };
-        let value = if vertical {
-            results.get(found).and_then(|row| row.first())
-        } else {
-            results.first().and_then(|row| row.get(found))
-        };
-        value.cloned().ok_or(ErrorKind::Value)
+        Ok(best)
     }
 
     #[expect(
@@ -1236,54 +1240,6 @@ fn week_number(serial: f64, year: i64, kind: i64) -> Result<f64, ErrorKind> {
     let offset = (weekday(january_first) - first_day).rem_euclid(7);
     #[expect(clippy::cast_precision_loss, reason = "an offset is below 7")]
     Ok(((serial - january_first + offset as f64) / 7.0).floor() + 1.0)
-}
-
-/// A date typed as text: `27/10/2026` day first, as written in Italy, or `2026-10-27`.
-fn parse_date(text: &str) -> Option<f64> {
-    let (date, time) = text.split_once(' ').unwrap_or((text, ""));
-    let parts: Vec<i64> = date
-        .split(['/', '-', '.'])
-        .map(|part| part.trim().parse().ok())
-        .collect::<Option<Vec<_>>>()?;
-    let [first, second, third] = parts.as_slice() else {
-        return None;
-    };
-    let (year, month, day) = if *first > 31 {
-        (*first, *second, *third)
-    } else {
-        let year = if *third < 100 { third + 2000 } else { *third };
-        (year, *second, *first)
-    };
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    let serial = serial_from_date(year, month, day)?;
-    let time = if time.is_empty() {
-        0.0
-    } else {
-        parse_time(time)?
-    };
-    Some(serial + time)
-}
-
-/// A time typed as text: `14:30` or `14:30:15`, as a fraction of a day.
-fn parse_time(text: &str) -> Option<f64> {
-    let parts: Vec<f64> = text
-        .split(':')
-        .map(|part| part.trim().parse().ok())
-        .collect::<Option<Vec<_>>>()?;
-    let (hours, minutes, seconds) = match parts.as_slice() {
-        [hours, minutes] => (*hours, *minutes, 0.0),
-        [hours, minutes, seconds] => (*hours, *minutes, *seconds),
-        _ => return None,
-    };
-    if !(0.0..24.0).contains(&hours)
-        || !(0.0..60.0).contains(&minutes)
-        || !(0.0..60.0).contains(&seconds)
-    {
-        return None;
-    }
-    Some((hours * 3_600.0 + minutes * 60.0 + seconds) / 86_400.0)
 }
 
 /// The code TEXT reads, which a person types in the notation of their spreadsheet: a code with

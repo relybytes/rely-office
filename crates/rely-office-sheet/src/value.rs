@@ -83,16 +83,16 @@ impl Value {
             Self::Empty => Ok(0.0),
             Self::Number(value) => Ok(*value),
             Self::Bool(value) => Ok(if *value { 1.0 } else { 0.0 }),
-            Self::Text(text) => text.trim().parse::<f64>().map_err(|_| ErrorKind::Value),
+            Self::Text(text) => number_from_text(text).ok_or(ErrorKind::Value),
             Self::Error(kind) => Err(*kind),
         }
     }
 
-    /// The value as text, as `&` sees it.
+    /// The value as text, as `&` sees it: a number to 15 significant digits, as Excel shows it.
     pub(crate) fn as_text(&self) -> Result<String, ErrorKind> {
         match self {
             Self::Empty => Ok(String::new()),
-            Self::Number(value) => Ok(number_text(*value)),
+            Self::Number(value) => Ok(general_text(*value)),
             Self::Text(text) => Ok(text.clone()),
             Self::Bool(value) => Ok(if *value { "TRUE" } else { "FALSE" }.to_owned()),
             Self::Error(kind) => Err(*kind),
@@ -113,6 +113,65 @@ impl Value {
             Self::Error(kind) => Err(*kind),
         }
     }
+}
+
+/// A number rounded to the 15 significant digits a spreadsheet keeps, so the error of binary
+/// arithmetic does not show: 0.1+0.2 is 0.3.
+pub(crate) fn significant(number: f64) -> f64 {
+    if number == 0.0 || !number.is_finite() {
+        return number;
+    }
+    format!("{number:.14e}").parse().unwrap_or(number)
+}
+
+/// A number as text, as `&` and the text functions turn it: 15 significant digits, and an
+/// exponent past them or for a very small number, `1E+20`, `1.5E-10`.
+pub(crate) fn general_text(value: f64) -> String {
+    let value = significant(value);
+    let magnitude = value.abs();
+    if value == 0.0 || !value.is_finite() || (1e-9..1e15).contains(&magnitude) {
+        return number_text(value);
+    }
+    let formatted = format!("{value:e}");
+    let (mantissa, exponent) = formatted.split_once('e').unwrap_or((&formatted, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let sign = if exponent < 0 { '-' } else { '+' };
+    format!("{}E{sign}{:02}", mantissa.to_uppercase(), exponent.abs())
+}
+
+/// The number a text stands for when a formula computes with it, as `VALUE` reads it: a
+/// number with grouping, a percentage, a currency or an accounting negative such as `(3)`, a
+/// date or a time. A `,` and no `.` is a decimal comma, as in Italian.
+pub(crate) fn number_from_text(text: &str) -> Option<f64> {
+    let trimmed = text.trim();
+    // The usual case, a plain number; Rust would also read words such as `inf`.
+    if let Ok(number) = trimmed.parse::<f64>()
+        && number.is_finite()
+        && !trimmed
+            .chars()
+            .any(|character| character.is_alphabetic() && !matches!(character, 'e' | 'E'))
+    {
+        return Some(number);
+    }
+    if let Some(inner) = trimmed
+        .strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        return number_from_text(inner)
+            .filter(|number| *number >= 0.0)
+            .map(|number| -number);
+    }
+    let bare = trimmed.trim_start_matches('$').trim_end_matches('$').trim();
+    let number = if bare.contains(',') && !bare.contains('.') {
+        Locale::Italian.parse_number(bare)
+    } else {
+        Locale::English
+            .parse_number(bare)
+            .or_else(|| Locale::Italian.parse_number(bare))
+    };
+    number
+        .or_else(|| crate::dates::parse_date(trimmed))
+        .or_else(|| crate::dates::parse_time(trimmed))
 }
 
 /// What a person typed into a cell.

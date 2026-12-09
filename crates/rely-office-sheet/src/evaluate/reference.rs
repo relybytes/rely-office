@@ -16,6 +16,18 @@ use std::cmp::Ordering;
 
 use super::more::{mean, percentile_exclusive, percentile_inclusive, variance};
 use super::{Evaluator, Operand, State, compare, wildcard};
+use crate::formula::{BinaryOperator, SINGLE_FUNCTION, SPILL_FUNCTION};
+
+/// Which hidden rows an aggregate leaves out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hidden {
+    /// None: every row counts.
+    Shown,
+    /// The rows a filter hides, as SUBTOTAL 1 to 11 leaves out.
+    Filtered,
+    /// Every hidden row, by a filter or by hand.
+    All,
+}
 use crate::address::{CellRef, MAX_COLUMNS, MAX_ROWS, column_name};
 use crate::formula::{Expr, parse_formula, print_formula};
 use crate::model::NumberFormat;
@@ -191,12 +203,56 @@ impl Evaluator<'_> {
             "OFFSET" => self.offset(sheet, arguments),
             "INDIRECT" => self.indirect(sheet, arguments),
             "TRIMRANGE" => self.trim_range(sheet, arguments),
+            "INDEX" => self.index(sheet, arguments),
+            "CHOOSE" => self.choose(sheet, arguments),
+            SPILL_FUNCTION => self.spill_range(sheet, arguments),
+            SINGLE_FUNCTION => self.implicit_intersection(sheet, arguments),
+            // XLOOKUP answers a reference when it looks up in a range, so a range can end at it.
+            "XLOOKUP" if matches!(arguments.get(2), Some(Expr::Cell(_) | Expr::Range(_))) => {
+                self.xlookup_reference(sheet, arguments)
+            }
             _ => return None,
         };
         Some(result.unwrap_or_else(|kind| Operand::Value(Value::Error(kind))))
     }
 
-    fn reference_of(
+    /// `XLOOKUP` over a range of results: the cell, or the row or column, of the match.
+    fn xlookup_reference(&self, sheet: usize, arguments: &[Expr]) -> Result<Operand, ErrorKind> {
+        let (target, start, end) = self.reference_of(sheet, arguments.get(2))?;
+        let Some(found) = self.xlookup_position(sheet, arguments)? else {
+            return match arguments.get(3) {
+                Some(missing) if !missing.is_omitted() => Ok(self.evaluate(sheet, missing)),
+                _ => Err(ErrorKind::NotAvailable),
+            };
+        };
+        let found = u32::try_from(found).map_err(|_| ErrorKind::Value)?;
+        let height = end.row - start.row + 1;
+        let keys = self.grid(sheet, arguments.get(1))?;
+        let vertical = keys.len() > 1 || (start.column == end.column && height > 1);
+        if vertical {
+            if found >= height {
+                return Err(ErrorKind::Value);
+            }
+            let row = start.row + found;
+            Ok(self.dynamic_range(
+                target,
+                CellRef::new(row, start.column),
+                CellRef::new(row, end.column),
+            ))
+        } else {
+            if found > end.column - start.column {
+                return Err(ErrorKind::Value);
+            }
+            let column = start.column + found;
+            Ok(self.dynamic_range(
+                target,
+                CellRef::new(start.row, column),
+                CellRef::new(end.row, column),
+            ))
+        }
+    }
+
+    pub(super) fn reference_of(
         &self,
         sheet: usize,
         argument: Option<&Expr>,
@@ -224,7 +280,7 @@ impl Evaluator<'_> {
         let size = |index: usize, default: u32| -> Result<i64, ErrorKind> {
             match arguments.get(index) {
                 None => Ok(i64::from(default)),
-                Some(Expr::Text(text)) if text.is_empty() => Ok(i64::from(default)),
+                Some(omitted) if omitted.is_omitted() => Ok(i64::from(default)),
                 Some(_) => offset_of(number(index)?),
             }
         };
@@ -247,7 +303,7 @@ impl Evaluator<'_> {
         let text = self.text(sheet, arguments.first())?;
         let a1 = match arguments.get(1) {
             None => true,
-            Some(Expr::Text(text)) if text.is_empty() => true,
+            Some(omitted) if omitted.is_omitted() => true,
             Some(expression) => self.scalar(sheet, expression).as_bool()?,
         };
         let text = text.trim();
@@ -297,7 +353,7 @@ impl Evaluator<'_> {
         let mode = |index: usize| -> Result<f64, ErrorKind> {
             match arguments.get(index) {
                 None => Ok(3.0),
-                Some(Expr::Text(text)) if text.is_empty() => Ok(3.0),
+                Some(omitted) if omitted.is_omitted() => Ok(3.0),
                 Some(expression) => {
                     let mode = self.scalar(sheet, expression).as_number()?.trunc();
                     if (0.0..=3.0).contains(&mode) {
@@ -402,8 +458,23 @@ impl Evaluator<'_> {
         };
         Some(match name {
             "AREAS" => (|| {
-                self.referenced_cell(sheet, Some(argument(0).ok_or(ErrorKind::Value)?))?;
-                Ok(Value::Number(1.0))
+                // `(A1:B2,C3)` joins areas: each is a reference.
+                fn areas<'e>(expression: &'e Expr, found: &mut Vec<&'e Expr>) {
+                    match expression {
+                        Expr::Group(inner) => areas(inner, found),
+                        Expr::Binary(BinaryOperator::Union, left, right) => {
+                            areas(left, found);
+                            areas(right, found);
+                        }
+                        other => found.push(other),
+                    }
+                }
+                let mut found = Vec::new();
+                areas(argument(0).ok_or(ErrorKind::Value)?, &mut found);
+                for area in &found {
+                    self.referenced_cell(sheet, Some(area))?;
+                }
+                Ok(count(found.len()))
             })(),
             "SHEET" => (|| match argument(0) {
                 None => Ok(count(sheet + 1)),
@@ -612,7 +683,7 @@ impl Evaluator<'_> {
         let mode = |index: usize, default: f64| -> Result<f64, ErrorKind> {
             match arguments.get(index) {
                 None => Ok(default),
-                Some(Expr::Text(text)) if text.is_empty() => Ok(default),
+                Some(omitted) if omitted.is_omitted() => Ok(default),
                 Some(expression) => Ok(self.scalar(sheet, expression).as_number()?.trunc()),
             }
         };
@@ -688,21 +759,21 @@ impl Evaluator<'_> {
             .ok_or(ErrorKind::NotAvailable)
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one arm per function AGGREGATE stands for"
-    )]
     fn aggregate(&self, sheet: usize, arguments: &[Expr]) -> Result<Value, ErrorKind> {
         let function = self.number(sheet, arguments.first())?.trunc();
         let options = match arguments.get(1) {
             None => 0.0,
-            Some(Expr::Text(text)) if text.is_empty() => 0.0,
+            Some(omitted) if omitted.is_omitted() => 0.0,
             Some(expression) => self.scalar(sheet, expression).as_number()?.trunc(),
         };
         if !(1.0..=19.0).contains(&function) || !(0.0..=7.0).contains(&options) {
             return Err(ErrorKind::Value);
         }
-        let skip_hidden = [1.0, 3.0, 5.0, 7.0].contains(&options);
+        let hidden = if [1.0, 3.0, 5.0, 7.0].contains(&options) {
+            Hidden::All
+        } else {
+            Hidden::Shown
+        };
         let skip_errors = [2.0, 3.0, 6.0, 7.0].contains(&options);
         let skip_nested = options <= 3.0;
         let ranged = function >= 14.0;
@@ -711,6 +782,65 @@ impl Evaluator<'_> {
         } else {
             arguments.get(2..).unwrap_or(&[])
         };
+        let k = if ranged {
+            Some(self.number(sheet, arguments.get(3))?)
+        } else {
+            None
+        };
+        self.aggregate_over(
+            sheet,
+            function,
+            references,
+            k,
+            (hidden, skip_errors, skip_nested),
+        )
+    }
+
+    /// `SUBTOTAL(function, references...)`: 1 to 11 leave out the rows a filter hides, 101 to
+    /// 111 every hidden row; both leave out the SUBTOTALs inside the references.
+    pub(super) fn subtotal(&self, sheet: usize, arguments: &[Expr]) -> Result<Value, ErrorKind> {
+        let code = self.number(sheet, arguments.first())?.trunc();
+        let (function, hidden) = if (1.0..=11.0).contains(&code) {
+            (code, Hidden::Filtered)
+        } else if (101.0..=111.0).contains(&code) {
+            (code - 100.0, Hidden::All)
+        } else {
+            return Err(ErrorKind::Value);
+        };
+        self.aggregate_over(
+            sheet,
+            function,
+            arguments.get(1..).unwrap_or(&[]),
+            None,
+            (hidden, false, true),
+        )
+    }
+
+    /// Whether a row is left out of an aggregate that leaves out `hidden` rows.
+    fn row_left_out(&self, sheet: usize, row: u32, hidden: Hidden) -> bool {
+        let target = &self.workbook.sheets[sheet];
+        match hidden {
+            Hidden::Shown => false,
+            Hidden::Filtered => target
+                .auto_filter
+                .as_ref()
+                .is_some_and(|filter| filter.hidden.contains_key(&row)),
+            Hidden::All => target.row_heights.get(&row) == Some(&0.0),
+        }
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per function AGGREGATE stands for"
+    )]
+    fn aggregate_over(
+        &self,
+        sheet: usize,
+        function: f64,
+        references: &[Expr],
+        k: Option<f64>,
+        (hidden, skip_errors, skip_nested): (Hidden, bool, bool),
+    ) -> Result<Value, ErrorKind> {
         if references.is_empty() {
             return Err(ErrorKind::Value);
         }
@@ -724,9 +854,7 @@ impl Evaluator<'_> {
                 } => {
                     let end_row = end.row.min(self.last_row(target).max(start.row));
                     for row in start.row..=end_row {
-                        if skip_hidden
-                            && self.workbook.sheets[target].row_heights.get(&row) == Some(&0.0)
-                        {
+                        if self.row_left_out(target, row, hidden) {
                             continue;
                         }
                         for column in start.column..=end.column {
@@ -760,11 +888,6 @@ impl Evaluator<'_> {
                 _ => counted += 1,
             }
         }
-        let k = if ranged {
-            Some(self.number(sheet, arguments.get(3))?)
-        } else {
-            None
-        };
         let mut sorted = numbers.clone();
         sorted.sort_by(f64::total_cmp);
         #[expect(
@@ -784,6 +907,8 @@ impl Evaluator<'_> {
             3 => f64::from(u32::try_from(counted).unwrap_or(u32::MAX)),
             4 => numbers.iter().copied().reduce(f64::max).unwrap_or(0.0),
             5 => numbers.iter().copied().reduce(f64::min).unwrap_or(0.0),
+            // No number at all is 0, as PRODUCT gives.
+            6 if numbers.is_empty() => 0.0,
             6 => numbers.iter().product(),
             7 => variance(&numbers, true)?.sqrt(),
             8 => variance(&numbers, false)?.sqrt(),
