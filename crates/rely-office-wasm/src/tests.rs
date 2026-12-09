@@ -143,6 +143,11 @@ fn serializes_every_block_kind_in_camel_case() {
         Block::Blockquote { blocks: vec![] },
         Block::CodeBlock {
             text: "x".to_owned(),
+            language: None,
+        },
+        Block::CodeBlock {
+            text: "y".to_owned(),
+            language: Some("rust".to_owned()),
         },
     ];
     assert_eq!(
@@ -151,9 +156,17 @@ fn serializes_every_block_kind_in_camel_case() {
             { "type": "listItem", "ordered": true, "level": 1, "listId": 4, "content": [{ "type": "hardBreak" }] },
             { "type": "table", "rows": [{ "header": true, "cells": [{ "colSpan": 2, "rowSpan": 1, "blocks": [{ "type": "horizontalRule" }] }] }] },
             { "type": "blockquote", "blocks": [] },
-            { "type": "codeBlock", "text": "x" }
+            { "type": "codeBlock", "text": "x" },
+            { "type": "codeBlock", "text": "y", "language": "rust" }
         ])
     );
+    // A tree without the field, as an older caller sends it, still reads.
+    let read: Vec<Block> = serde_json::from_value(json!([
+        { "type": "codeBlock", "text": "x" },
+        { "type": "codeBlock", "text": "y", "language": "rust" }
+    ]))
+    .unwrap();
+    assert_eq!(read, blocks[3..]);
     let report = serde_json::to_value(ImportReport::default()).unwrap();
     for key in [
         "truncated",

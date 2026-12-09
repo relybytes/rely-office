@@ -245,7 +245,8 @@ fn reads_headings_with_outline_numbers_quotes_and_code() {
     assert_eq!(
         read.blocks[4],
         Block::CodeBlock {
-            text: "let a = 1;\nlet b = 2;".to_owned()
+            text: "let a = 1;\nlet b = 2;".to_owned(),
+            language: None,
         }
     );
 }

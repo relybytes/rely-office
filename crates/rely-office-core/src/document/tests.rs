@@ -554,7 +554,8 @@ fn groups_quotes_and_code_lines() {
                 blocks: vec![paragraph("Uno"), intense]
             },
             Block::CodeBlock {
-                text: "let a = 1;\na\n\tb".to_owned()
+                text: "let a = 1;\na\n\tb".to_owned(),
+                language: None,
             },
             Block::Blockquote {
                 blocks: vec![paragraph("Tre")]

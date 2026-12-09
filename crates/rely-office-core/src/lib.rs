@@ -68,10 +68,11 @@ pub use document::{
     MAX_FONTS, MAX_TOTAL_FONT_BYTES, Mark, Media, NamedStyle, Note, NoteKind, OUTLINE_BANDS,
     PageField, PageLayout, ParagraphFormat, ParagraphLook, PictureLook, RunLook, SUBSTITUTES,
     Section, TabKind, TabLeader, TabStop, TableCell, TableLook, TableRow, TextFrame,
-    TrackedChanges, TreeOptions, VerticalAlignment, Wrap, WrapOutline, css_font_stack,
-    face_style_of, font_generic, font_substitute, image_pixel_size, is_font_file, known_font,
-    read_document_tree, read_document_tree_named, read_document_tree_with, read_html_tree,
-    read_markdown_tree, sniff_image_type, used_families, write_docx, write_html, write_markdown,
+    TrackedChanges, TreeOptions, VerticalAlignment, Wrap, WrapOutline, code_language,
+    css_font_stack, face_style_of, font_generic, font_substitute, image_pixel_size, is_font_file,
+    known_font, read_document_tree, read_document_tree_named, read_document_tree_with,
+    read_html_tree, read_markdown_tree, sniff_image_type, used_families, write_docx, write_html,
+    write_markdown,
 };
 pub use error::OfficeError;
 pub use format::{DocumentFormat, detect_format};

@@ -18,7 +18,7 @@ use html5gum::{DefaultEmitter, HtmlString, Token, Tokenizer};
 use super::markdown::{is_safe_link, mark_order};
 use super::{
     Alignment, Block, CellLook, DocumentTree, Inline, Mark, Media, Note, NoteKind, ParagraphLook,
-    RunLook, TableCell, TableLook, TableRow, sniff_image_type,
+    RunLook, TableCell, TableLook, TableRow, code_language, sniff_image_type,
 };
 use crate::{Limits, OfficeError};
 
@@ -104,6 +104,8 @@ struct Reader {
     /// The depth of skipped elements the reader is inside.
     skipping: Vec<String>,
     preformatted: Option<String>,
+    /// The language the `pre` being read, or its `code`, names in a `language-` class.
+    code_language: Option<String>,
     /// Inside a note reference link: its text is the number, already given by the reference.
     in_note_reference: bool,
     /// Inside the list of notes: the index of the note being read.
@@ -129,6 +131,7 @@ impl Default for Reader {
             tables: Vec::new(),
             skipping: Vec::new(),
             preformatted: None,
+            code_language: None,
             in_note_reference: false,
             note_item: None,
             note_blocks: Vec::new(),
@@ -152,6 +155,20 @@ fn attribute(
         .iter()
         .find(|(key, _)| key.eq_ignore_ascii_case(name.as_bytes()))
         .map(|(_, value)| String::from_utf8_lossy(&value.value).into_owned())
+}
+
+/// The language a `class` names as highlighters write it, `language-rust` or `lang-rust`.
+fn class_language(
+    attributes: &BTreeMap<HtmlString, html5gum::Spanned<HtmlString, ()>>,
+) -> Option<String> {
+    attribute(attributes, "class")?
+        .split_whitespace()
+        .find_map(|class| {
+            class
+                .strip_prefix("language-")
+                .or_else(|| class.strip_prefix("lang-"))
+                .and_then(code_language)
+        })
 }
 
 /// The declarations of a `style` attribute, names lower-cased.
@@ -237,6 +254,8 @@ impl Reader {
         if self.preformatted.is_some() {
             if name == "br" {
                 self.text("\n");
+            } else if name == "code" && self.code_language.is_none() {
+                self.code_language = class_language(attributes);
             }
             return;
         }
@@ -321,6 +340,7 @@ impl Reader {
             "pre" => {
                 self.flush();
                 self.preformatted = Some(String::new());
+                self.code_language = class_language(attributes);
             }
             "table" => {
                 self.flush();
@@ -435,7 +455,8 @@ impl Reader {
                 while text.ends_with('\n') {
                     text.pop();
                 }
-                self.blocks().push(Block::CodeBlock { text });
+                let language = self.code_language.take();
+                self.blocks().push(Block::CodeBlock { text, language });
             }
             return;
         }
@@ -1277,7 +1298,14 @@ impl HtmlWriter<'_> {
             Block::Blockquote { blocks } => {
                 format!("<blockquote>\n{}</blockquote>", self.blocks(blocks))
             }
-            Block::CodeBlock { text } => format!("<pre><code>{}</code></pre>", escape_text(text)),
+            Block::CodeBlock { text, language } => {
+                let class = language
+                    .as_deref()
+                    .and_then(code_language)
+                    .map(|language| format!(r#" class="language-{}""#, escape_attribute(&language)))
+                    .unwrap_or_default();
+                format!("<pre><code{class}>{}</code></pre>", escape_text(text))
+            }
             Block::HorizontalRule => "<hr>".to_owned(),
         }
     }

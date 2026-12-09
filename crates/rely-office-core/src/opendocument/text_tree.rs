@@ -386,6 +386,7 @@ impl Converter<'_, '_> {
             match role {
                 Role::Code => Block::CodeBlock {
                     text: plain_text(&content),
+                    language: None,
                 },
                 Role::Quote => Block::Blockquote {
                     blocks: vec![Block::Paragraph {

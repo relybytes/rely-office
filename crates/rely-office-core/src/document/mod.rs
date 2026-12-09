@@ -375,6 +375,14 @@ pub enum Block {
     /// Consecutive code paragraphs, one line each.
     CodeBlock {
         text: String,
+        /// The language the code is written in, as a Markdown fence or an HTML
+        /// `class="language-x"` names it, cleaned by [`code_language`]; a docx and an odt have
+        /// no place for it.
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        language: Option<String>,
     },
     HorizontalRule,
 }
@@ -752,13 +760,27 @@ pub(crate) fn append_tree_text(blocks: &[Block], buffer: &mut crate::text::TextB
                 }
             }
             Block::Blockquote { blocks } => append_tree_text(blocks, buffer),
-            Block::CodeBlock { text } => {
+            Block::CodeBlock { text, .. } => {
                 buffer.push_str(text);
                 buffer.push('\n');
             }
             Block::HorizontalRule => {}
         }
     }
+}
+
+/// The language of a code block from the info string of a Markdown fence or an HTML class: its
+/// first word, kept only when it is 1 to 32 letters, digits or `_ + # . -` (`rust`, `c++`,
+/// `objective-c`, `c#`), so it can never break out of a fence or an attribute; anything else is
+/// no language.
+#[must_use]
+pub fn code_language(info: &str) -> Option<String> {
+    let word = info.split_whitespace().next()?;
+    let valid = word.len() <= 32
+        && word.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'+' | b'#' | b'.' | b'-')
+        });
+    valid.then(|| word.to_owned())
 }
 
 /// [`read_document_tree`] with options: whether the changes a document tracks are accepted or

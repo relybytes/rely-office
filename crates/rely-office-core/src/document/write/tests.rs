@@ -191,6 +191,7 @@ fn reads_back_the_tree_it_wrote() {
         },
         Block::CodeBlock {
             text: "fn main() {\n    println!(\"ciao\");\n}".to_owned(),
+            language: None,
         },
         Block::HorizontalRule,
         paragraph(Vec::new(), None),

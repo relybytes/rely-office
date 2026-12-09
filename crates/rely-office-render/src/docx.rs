@@ -561,10 +561,19 @@ impl Writer<'_> {
                 points(LIST_INDENT_POINTS * 2.0),
                 self.blocks(blocks)
             )),
-            Block::CodeBlock { text } => Placed::tight(format!(
-                "block(width: 100%, fill: luma(246), inset: 6pt, raw(block: true, {}))",
-                string_literal(text)
-            )),
+            Block::CodeBlock { text, language } => {
+                // The language colours the code, as an editor does; one Typst does not know is
+                // drawn plain.
+                let lang = language
+                    .as_deref()
+                    .and_then(rely_office_core::code_language)
+                    .map(|language| format!("lang: {}, ", string_literal(&language)))
+                    .unwrap_or_default();
+                Placed::tight(format!(
+                    "block(width: 100%, fill: luma(246), inset: 6pt, raw(block: true, {lang}{}))",
+                    string_literal(text)
+                ))
+            }
             Block::HorizontalRule => Placed {
                 expression: "line(length: 100%, stroke: 0.5pt + luma(150))".to_owned(),
                 before: 6.0,
