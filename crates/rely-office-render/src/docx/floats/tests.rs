@@ -114,7 +114,7 @@ fn places_an_object_in_front_of_the_text_on_the_page() {
 }
 
 #[test]
-fn places_an_object_behind_the_text_before_the_paragraph() {
+fn hands_an_object_behind_the_text_to_the_page_background() {
     let behind = anchor(
         Wrap::Behind,
         position(AnchorBase::Margin, 0, Some(AnchorAlign::Center)),
@@ -123,7 +123,7 @@ fn places_an_object_behind_the_text_before_the_paragraph() {
     let placed = writer(&[]).with_floats(paragraph(), vec![float(behind)]);
     assert_eq!(
         placed.expression,
-        "block(width: 100%, context {\nlet origin = here().position()\nplace(top + left, dx: 250pt - origin.x, dy: 700pt - origin.y, O)\nP\n})"
+        "block(width: 100%, context {\nlet origin = here().position()\nrely-behind.update(items => items + ((origin.page, 250pt, origin.y + 700pt - origin.y, O),))\nP\n})"
     );
 }
 

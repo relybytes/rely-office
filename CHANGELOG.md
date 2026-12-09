@@ -7,6 +7,8 @@ below 1.0, a minor version may change the API.
 
 ### Fixed
 
+- Rendering: a picture set behind the text is drawn under all the text of its page, instead of
+  over the paragraphs that come before its anchor.
 - Slides: the crop of a picture (`a:srcRect`, `fo:clip`, a filled picture placeholder's
   included), its mirroring (`flipH`, `style:mirror`) and its description (`descr`) are read, shown
   and saved instead of the whole image stretched unmirrored.

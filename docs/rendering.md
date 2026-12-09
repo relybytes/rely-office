@@ -60,7 +60,10 @@ The rules follow Word, the program most docx files come from, rather than Typst'
   first-page header is chosen against the page its marker lands on.
 - **Floating objects stand where their anchor puts them**, the nearest Typst can: an object in
   front of or behind the text is placed at its point of the page (measured from the page, the
-  margins, the column or the paragraph); one with text above and below on a line of its own. The
+  margins, the column or the paragraph); one behind the text is drawn in the page's background
+  layer (`rely-behind-layer`), so it lies under all the text of its page, the paragraphs before
+  its anchor too; one with text above and below on a line of its own. A picture's crop, rotation
+  and mirroring are drawn as Word draws them. The
   pictures the text goes around are set at their sides, a second one on the same side beside the
   first, and the paragraph is broken line by line, each line as wide as the room all of them leave
   at its height, then the rest of the words at the full width below them, justified as the

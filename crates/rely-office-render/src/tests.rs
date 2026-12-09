@@ -833,3 +833,80 @@ fn sets_text_with_the_faces_a_document_embeds() {
     );
     assert_eq!(bare.font_count(), 0);
 }
+
+#[test]
+fn draws_a_picture_behind_the_text_under_the_paragraphs_before_its_anchor() {
+    use rely_office_core::{
+        Anchor, AnchorBase, AnchorPosition, Block, DocumentTree, Inline, Media, ParagraphLook,
+        PictureLook, RunLook, Wrap,
+    };
+    let png: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8,
+        0xcf, 0xc0, 0xf0, 0x1f, 0x00, 0x05, 0x00, 0x01, 0xff, 0x89, 0x99, 0x3d, 0x1d, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let text = |value: &str| Block::Paragraph {
+        content: vec![Inline::Text {
+            text: value.to_owned(),
+            marks: Vec::new(),
+            look: RunLook::default(),
+        }],
+        align: None,
+        look: ParagraphLook::default(),
+    };
+    let behind = Anchor {
+        horizontal: AnchorPosition {
+            base: AnchorBase::Page,
+            offset_emu: 914_400,
+            align: None,
+        },
+        vertical: AnchorPosition {
+            base: AnchorBase::Page,
+            offset_emu: 960_120,
+            align: None,
+        },
+        width_emu: 2_743_200,
+        height_emu: 1_371_600,
+        wrap: Wrap::Behind,
+        distance_emu: [0; 4],
+    };
+    let tree = DocumentTree {
+        blocks: vec![
+            text("Lorem ipsum dolor sit amet, prima riga sotto il logo."),
+            text("Seconda riga."),
+            Block::Paragraph {
+                content: vec![Inline::Image {
+                    media: 0,
+                    alt: None,
+                    width: Some(288),
+                    height: Some(144),
+                    anchor: Some(Box::new(behind)),
+                    picture: PictureLook::default(),
+                    marks: Vec::new(),
+                }],
+                align: None,
+                look: ParagraphLook::default(),
+            },
+        ],
+        media: vec![Media {
+            content_type: "image/png",
+            bytes: png.to_vec(),
+        }],
+        ..DocumentTree::default()
+    };
+    let bytes = rely_office_core::write_docx(&tree).unwrap();
+    let source = RENDERER
+        .typst_source(&bytes, Some("behind.docx"), &render_limits())
+        .unwrap()
+        .source;
+    // The picture goes to the page's background layer, under all the text of the page.
+    assert!(source.contains("background: rely-behind-layer()"));
+    assert!(source.contains("rely-behind.update(items => items + ((origin.page, 72pt,"));
+    let rendered = RENDERER
+        .render(&bytes, Some("behind.docx"), &thumbnail_request(200))
+        .unwrap();
+    assert_eq!(rendered.page_count, 1);
+    assert!(rendered.pdf.unwrap().starts_with(b"%PDF-"));
+}
