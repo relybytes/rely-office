@@ -474,7 +474,7 @@ test('edits a spreadsheet and saves it as xlsx', () => {
     sheet.setInput(1, 1, 0, '=OGGI()');
     assert.deepEqual(
       sheet.cells(1, { top: 0, left: 0, bottom: 1, right: 0 }).map((cell) => cell.display),
-      ['7', '46322'],
+      ['7', '27/10/2026'],
     );
     assert.throws(() => sheet.setInput(0, 0, 0, '=SOMMA('), (error) => error.code === 'INVALID_FORMULA');
     assert.equal(sheet.previewInput('1.234,5'), 'number');
