@@ -375,6 +375,7 @@ impl Converter<'_, '_> {
             }
             look.list_label.clone_from(&place.label);
             Block::ListItem {
+                numbering: None,
                 ordered: place.ordered,
                 level: u8::try_from(place.level).unwrap_or(0),
                 list_id: place.id,
@@ -1047,6 +1048,8 @@ impl Converter<'_, '_> {
                         Some((points * PIXELS_PER_POINT).round().clamp(1.0, 20_000.0) as u32)
                     };
                     content.push(Inline::Image {
+                        marks: Vec::new(),
+                        picture: crate::PictureLook::default(),
                         media,
                         alt: None,
                         width: pixels(width),
@@ -1149,6 +1152,8 @@ impl Converter<'_, '_> {
         let pixels =
             |points: f64| Some((points * PIXELS_PER_POINT).round().clamp(1.0, 20_000.0) as u32);
         content.push(Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media: self.media.len() - 1,
             alt: title.or_else(|| Some("Grafico".to_owned())),
             width: pixels(width),
@@ -1239,6 +1244,8 @@ impl Converter<'_, '_> {
         };
         let anchor = self.frame_anchor(frame, scope).map(Box::new);
         content.push(Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media,
             alt,
             width: pixels("width"),

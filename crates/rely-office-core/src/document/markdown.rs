@@ -387,6 +387,8 @@ impl Reader {
                     bytes,
                 });
                 self.inlines.push(Inline::Image {
+                    marks: Vec::new(),
+                    picture: crate::PictureLook::default(),
                     media: self.media.len() - 1,
                     alt: (!alt.is_empty()).then_some(alt),
                     width: None,
@@ -482,6 +484,7 @@ impl Reader {
             content.pop();
         }
         self.blocks().push(Block::ListItem {
+            numbering: None,
             ordered,
             level: u8::try_from(level).unwrap_or(u8::MAX),
             list_id,

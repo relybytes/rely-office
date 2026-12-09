@@ -490,6 +490,42 @@ impl Styles {
         resolved
     }
 
+    /// The formatting and font a paragraph style of the document's own gives the runs of its
+    /// paragraphs, over the default paragraph style: the editor has no such style, so its runs
+    /// carry them. Nothing for the default style, a built-in one the tree names or a style
+    /// with a role of its own.
+    pub(crate) fn custom_paragraph_runs(&self, style_id: Option<&str>) -> (RunFormat, RunLook) {
+        let default = (RunFormat::default(), RunLook::default());
+        let Some(id) = style_id else {
+            return default;
+        };
+        let default_id = self.default_paragraph.as_deref();
+        if Some(id) == default_id
+            || self.named_style(Some(id)).is_some()
+            || self.paragraph_style(Some(id)).role != ParagraphRole::Normal
+        {
+            return default;
+        }
+        let mut format = RunFormat::default();
+        let mut look = RunLook::default();
+        let mut next = Some(id);
+        for _ in 0..MAX_STYLE_CHAIN {
+            let Some(current) = next.filter(|current| Some(*current) != default_id) else {
+                break;
+            };
+            let Some(definition) = self.by_id.get(current) else {
+                break;
+            };
+            if definition.paragraph {
+                format = definition.run_format.overridden_by(format);
+                look = look.or(definition.font.clone());
+            }
+            next = definition.based_on.as_deref();
+        }
+        format.code = None;
+        (format, look)
+    }
+
     /// The font a character style gives its runs.
     pub(crate) fn character_look(&self, style_id: &str) -> RunLook {
         let mut look = RunLook::default();

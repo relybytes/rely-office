@@ -49,6 +49,8 @@ fn keeps_the_anchor_of_a_floating_picture() {
     assert_eq!(
         content,
         &vec![Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media: 0,
             alt: None,
             width: Some(100),
@@ -219,6 +221,8 @@ fn keeps_the_anchor_of_a_floating_vml_picture() {
 #[test]
 fn a_floating_image_crosses_the_json_boundary_with_its_anchor() {
     let image = Inline::Image {
+        marks: Vec::new(),
+        picture: crate::PictureLook::default(),
         media: 0,
         alt: None,
         width: Some(100),
@@ -272,6 +276,8 @@ fn a_floating_image_crosses_the_json_boundary_with_its_anchor() {
     );
     // An image the editor set in the line has no anchor at all.
     let inline = serde_json::to_value(Inline::Image {
+        marks: Vec::new(),
+        picture: crate::PictureLook::default(),
         media: 0,
         alt: None,
         width: None,

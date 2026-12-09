@@ -378,9 +378,10 @@ impl Writer<'_> {
                     width,
                     height,
                     anchor: Some(anchor),
+                    picture,
                     ..
                 } => floats.push(Float {
-                    expression: self.image(*media, *width, *height),
+                    expression: self.image(*media, (*width, *height), picture),
                     anchor: **anchor,
                 }),
                 other => kept.push(other.clone()),

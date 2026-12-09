@@ -206,6 +206,33 @@ impl Numbering {
         })
     }
 
+    /// The definition of level `level` of list `num_id` and the number its last counted item
+    /// shows, for a list item of the tree; `None` before the level is counted.
+    pub(crate) fn list_numbering(
+        &self,
+        counters: &ListCounters,
+        num_id: u32,
+        level: u8,
+    ) -> Option<super::ListNumbering> {
+        let (abstract_id, definition) = self.level(num_id, level)?;
+        let index = usize::from(level).min(LEVELS - 1);
+        let start = counters.numbers.get(&abstract_id)?[index]?;
+        let format = definition.format.unwrap_or_else(|| "decimal".to_owned());
+        let text = definition.text.unwrap_or_else(|| {
+            if format == "bullet" {
+                "\u{2022}".to_owned()
+            } else {
+                format!("%{}.", index + 1)
+            }
+        });
+        Some(super::ListNumbering {
+            format,
+            text: text.chars().take(MAX_LABEL_CHARS).collect(),
+            start,
+            font: definition.font.family,
+        })
+    }
+
     /// The indents level `level` of list `num_id` gives its paragraphs, an override first.
     pub(crate) fn level_look(&self, num_id: u32, level: u8) -> ParagraphLook {
         let Some((abstract_id, overrides)) = self.instances.get(&num_id) else {

@@ -17,8 +17,8 @@ use super::styles::{
     numbering_reference, on_off, outline_level,
 };
 use super::{
-    Block, Comment, ImportReport, Inline, Mark, Media, Note, NoteKind, TableCell, TableRow,
-    TrackedChanges, sniff_image_type,
+    Block, Comment, ImportReport, Inline, Mark, Media, Note, NoteKind, PictureLook, TableCell,
+    TableRow, TrackedChanges, sniff_image_type,
 };
 use crate::archive::{ZipPackage, read_member_bytes, read_text_member};
 use crate::chart::{chart_picture, chart_reference, no_cells};
@@ -124,6 +124,9 @@ struct ParagraphScan {
     page_break_before: bool,
     /// A page break after some of the paragraph's text: the next paragraph starts the page.
     page_break_after: bool,
+    /// Where page breaks inside the text stand, as the index of the line break that holds
+    /// their place: the paragraph is split there, the text after on a new page.
+    page_breaks: Vec<usize>,
 }
 
 pub(super) struct Converter<'a, 'p> {
@@ -144,6 +147,8 @@ pub(super) struct Converter<'a, 'p> {
     hyperlink_depth: usize,
     /// A page break the next paragraph starts with.
     pending_page_break: bool,
+    /// The formatting and font the style of the paragraph being read gives its runs.
+    paragraph_runs: (RunFormat, RunLook),
     /// The content of the text boxes of the paragraph being read, placed after it.
     floating: Vec<Block>,
     /// The paragraph formatting a table style gives the cell being read.
@@ -208,6 +213,7 @@ impl<'a, 'p> Converter<'a, 'p> {
             fields: Vec::new(),
             hyperlink_depth: 0,
             pending_page_break: false,
+            paragraph_runs: (RunFormat::default(), RunLook::default()),
             floating: Vec::new(),
             table_context: None,
             list_counters: ListCounters::default(),
@@ -493,7 +499,15 @@ impl<'a, 'p> Converter<'a, 'p> {
 
         let mut scan = ParagraphScan::default();
         let mut content = Vec::new();
+        let style_runs = self.styles.custom_paragraph_runs(style_id);
+        let outer_runs = std::mem::replace(&mut self.paragraph_runs, style_runs);
         self.append_inlines(paragraph, None, &mut content, &mut scan);
+        self.paragraph_runs = outer_runs;
+        let after_breaks = if style.role == ParagraphRole::Code {
+            Vec::new()
+        } else {
+            split_at_page_breaks(&mut content, &mut scan)
+        };
         // A field instruction never spans paragraphs; one left open is damaged, not pending.
         self.fields.retain(|field| field.in_result);
 
@@ -521,14 +535,17 @@ impl<'a, 'p> Converter<'a, 'p> {
         look.format = properties.map(ParagraphFormat::parse).unwrap_or_default();
         look.format.style = self.styles.named_style(style_id);
         look.format.page_break_before = look.page_break_before;
+        let mut list_numbering = None;
         if style.role != ParagraphRole::Code
             && let Some(reference) = numbering
         {
-            look.list_label = self.numbering.next_label(
-                &mut self.list_counters,
-                reference.num_id,
-                reference.level.unwrap_or(0),
-            );
+            let level = reference.level.unwrap_or(0);
+            look.list_label =
+                self.numbering
+                    .next_label(&mut self.list_counters, reference.num_id, level);
+            list_numbering =
+                self.numbering
+                    .list_numbering(&self.list_counters, reference.num_id, level);
         }
 
         let block = match style.role {
@@ -550,16 +567,20 @@ impl<'a, 'p> Converter<'a, 'p> {
                 align,
                 look,
             },
-            role => self.body_block(role, numbering, content, align, look),
+            role => self.body_block(role, (numbering, list_numbering), content, align, look),
         };
+        let continued = continued_paragraph(&block, align);
         push_block(blocks, block);
+        for content in after_breaks {
+            push_block(blocks, continued(content));
+        }
     }
 
     /// A paragraph that is not a heading or code: a list item, a quote or a plain paragraph.
     fn body_block(
         &self,
         role: ParagraphRole,
-        numbering: Option<NumberingReference>,
+        (numbering, list_numbering): (Option<NumberingReference>, Option<super::ListNumbering>),
         content: Vec<Inline>,
         align: Option<super::Alignment>,
         look: ParagraphLook,
@@ -576,6 +597,7 @@ impl<'a, 'p> Converter<'a, 'p> {
                 level,
                 list_id,
                 content,
+                numbering: list_numbering,
                 look,
             },
             (None, ParagraphRole::Quote) => Block::Blockquote {
@@ -760,7 +782,10 @@ impl<'a, 'p> Converter<'a, 'p> {
                     Some("page" | "column") if content.is_empty() => {
                         scan.page_break_before = true;
                     }
-                    Some("page" | "column") => scan.page_break_after = true,
+                    Some("page" | "column") => {
+                        scan.page_breaks.push(content.len());
+                        content.push(Inline::HardBreak);
+                    }
                     _ => content.push(Inline::HardBreak),
                 },
                 (W, "cr") => content.push(Inline::HardBreak),
@@ -804,21 +829,29 @@ impl<'a, 'p> Converter<'a, 'p> {
 
     /// A run's formatting: its character style, then its own properties over it.
     fn run_format(&self, properties: Option<&Element>) -> RunFormat {
+        let paragraph = self.paragraph_runs.0;
         let Some(properties) = properties else {
-            return RunFormat::default();
+            return paragraph;
         };
         let style = properties
             .child(W, "rStyle")
             .and_then(|style| style.attribute(W, "val"))
             .map(|style_id| self.styles.character_format(style_id))
             .unwrap_or_default();
-        style.overridden_by(RunFormat::parse(properties))
+        paragraph
+            .overridden_by(style)
+            .overridden_by(RunFormat::parse(properties))
     }
 
     /// A run's font: its own properties over its character style.
     fn run_look(&self, properties: Option<&Element>) -> RunLook {
+        let paragraph = &self.paragraph_runs.1;
         let Some(properties) = properties else {
-            return RunLook::default();
+            return RunLook {
+                bold: None,
+                italic: None,
+                ..paragraph.clone()
+            };
         };
         let style = properties
             .child(W, "rStyle")
@@ -829,7 +862,7 @@ impl<'a, 'p> Converter<'a, 'p> {
         RunLook {
             bold: None,
             italic: None,
-            ..RunLook::parse(properties).or(style)
+            ..RunLook::parse(properties).or(style).or(paragraph.clone())
         }
     }
 
@@ -1008,6 +1041,73 @@ impl<'a, 'p> Converter<'a, 'p> {
     }
 
     /// `w:drawing`: a picture becomes an image; charts, diagrams and shapes are counted.
+    /// A picture of a `w:drawing`, with its crop, rotation and mirroring and the tracked change
+    /// it is in.
+    fn append_picture(
+        &mut self,
+        frame: &Element,
+        graphic_data: Option<&Element>,
+        anchor: Option<Anchor>,
+        content: &mut Vec<Inline>,
+    ) {
+        let embed = graphic_data
+            .and_then(|data| data.descendant(Namespace::Drawing, "blip"))
+            .and_then(|blip| blip.attribute(Namespace::Relationships, "embed"));
+        let Some(index) = embed.and_then(|id| self.image(id)) else {
+            if embed.is_none() {
+                self.report.missing_images += 1;
+            }
+            return;
+        };
+        let properties = frame.child(Namespace::WordDrawing, "docPr");
+        let alt = properties.and_then(|properties| {
+            [
+                properties.attribute(Namespace::None, "descr"),
+                properties.attribute(Namespace::None, "title"),
+            ]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|text| !text.is_empty())
+            .map(str::to_owned)
+        });
+        let extent = frame.child(Namespace::WordDrawing, "extent");
+        let pixels = |name: &str| {
+            extent
+                .and_then(|extent| extent.attribute(Namespace::None, name))
+                .and_then(|emus| emus.parse::<u64>().ok())
+                .map(|emus| (emus + EMUS_PER_PIXEL / 2) / EMUS_PER_PIXEL)
+                .and_then(|pixels| u32::try_from(pixels).ok())
+                .filter(|pixels| *pixels > 0)
+        };
+        let emus = |name: &str| {
+            extent
+                .and_then(|extent| extent.attribute(Namespace::None, name))
+                .and_then(|emus| emus.parse::<i64>().ok())
+                .filter(|emus| *emus > 0)
+        };
+        // The size in EMU is kept when whole pixels do not say it; a floating picture keeps it
+        // in its anchor.
+        let exact = |emus: i64| emus.unsigned_abs() % EMUS_PER_PIXEL == 0;
+        let picture = PictureLook {
+            extent_emu: emus("cx")
+                .zip(emus("cy"))
+                .filter(|(cx, cy)| anchor.is_none() && !(exact(*cx) && exact(*cy)))
+                .map(|(cx, cy)| [cx, cy]),
+            ..picture_look(graphic_data)
+        };
+        content.push(Inline::Image {
+            // A picture inside an insertion or a deletion is tracked with it.
+            marks: self.revisions.clone(),
+            picture,
+            media: index,
+            alt,
+            width: pixels("cx"),
+            height: pixels("cy"),
+            anchor: anchor.map(Box::new),
+        });
+    }
+
     fn append_drawing(&mut self, drawing: &Element, content: &mut Vec<Inline>) {
         let Some(frame) = drawing.elements().find(|element| {
             element.namespace == Namespace::WordDrawing
@@ -1022,43 +1122,7 @@ impl<'a, 'p> Converter<'a, 'p> {
             .unwrap_or_default();
 
         if uri.ends_with("/picture") {
-            let embed = graphic_data
-                .and_then(|data| data.descendant(Namespace::Drawing, "blip"))
-                .and_then(|blip| blip.attribute(Namespace::Relationships, "embed"));
-            let Some(index) = embed.and_then(|id| self.image(id)) else {
-                if embed.is_none() {
-                    self.report.missing_images += 1;
-                }
-                return;
-            };
-            let properties = frame.child(Namespace::WordDrawing, "docPr");
-            let alt = properties.and_then(|properties| {
-                [
-                    properties.attribute(Namespace::None, "descr"),
-                    properties.attribute(Namespace::None, "title"),
-                ]
-                .into_iter()
-                .flatten()
-                .map(str::trim)
-                .find(|text| !text.is_empty())
-                .map(str::to_owned)
-            });
-            let extent = frame.child(Namespace::WordDrawing, "extent");
-            let pixels = |name: &str| {
-                extent
-                    .and_then(|extent| extent.attribute(Namespace::None, name))
-                    .and_then(|emus| emus.parse::<u64>().ok())
-                    .map(|emus| (emus + EMUS_PER_PIXEL / 2) / EMUS_PER_PIXEL)
-                    .and_then(|pixels| u32::try_from(pixels).ok())
-                    .filter(|pixels| *pixels > 0)
-            };
-            content.push(Inline::Image {
-                media: index,
-                alt,
-                width: pixels("cx"),
-                height: pixels("cy"),
-                anchor: anchor.map(Box::new),
-            });
+            self.append_picture(frame, graphic_data, anchor, content);
         } else if uri.contains("chart") {
             self.report.charts += 1;
             let extent = frame.child(Namespace::WordDrawing, "extent");
@@ -1083,6 +1147,8 @@ impl<'a, 'p> Converter<'a, 'p> {
             };
             let alt = self.media_titles.remove(&index);
             content.push(Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
                 media: index,
                 alt,
                 width: pixels(width),
@@ -1147,6 +1213,8 @@ impl<'a, 'p> Converter<'a, 'p> {
             .unwrap_or_default();
         let anchor = Anchor::from_vml_style(style).map(Box::new);
         content.push(Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media: index,
             alt: image_data
                 .attribute(Namespace::VmlOffice, "title")
@@ -1691,6 +1759,102 @@ pub(crate) fn plain_text(content: &[Inline]) -> String {
         }
     }
     text
+}
+
+/// Split the text of a paragraph at the page breaks inside it, the line breaks that hold their
+/// place taken out, and give the text after each; a page break at the end of the text starts
+/// the next paragraph on a new page instead.
+fn split_at_page_breaks(content: &mut Vec<Inline>, scan: &mut ParagraphScan) -> Vec<Vec<Inline>> {
+    if scan.page_breaks.last() == Some(&content.len().wrapping_sub(1))
+        && matches!(content.last(), Some(Inline::HardBreak))
+    {
+        scan.page_breaks.pop();
+        content.pop();
+        scan.page_break_after = true;
+    }
+    let mut after_breaks = Vec::new();
+    for at in std::mem::take(&mut scan.page_breaks).into_iter().rev() {
+        if matches!(content.get(at), Some(Inline::HardBreak)) {
+            let rest = content.split_off(at + 1);
+            content.pop();
+            after_breaks.push(rest);
+        }
+    }
+    after_breaks.reverse();
+    after_breaks
+}
+
+/// The paragraph the text after a page break inside `block` goes on in: of the same look, on a
+/// new page, without the list label; a heading's text stays a heading.
+fn continued_paragraph(
+    block: &Block,
+    align: Option<super::Alignment>,
+) -> impl Fn(Vec<Inline>) -> Block + use<> {
+    let heading = match block {
+        Block::Heading { level, .. } => Some(*level),
+        _ => None,
+    };
+    let look = match block {
+        Block::Heading { look, .. }
+        | Block::Paragraph { look, .. }
+        | Block::ListItem { look, .. } => look.clone(),
+        Block::Blockquote { blocks } => match blocks.last() {
+            Some(Block::Paragraph { look, .. }) => look.clone(),
+            _ => ParagraphLook::default(),
+        },
+        _ => ParagraphLook::default(),
+    };
+    let mut look = ParagraphLook {
+        list_label: None,
+        page_break_before: true,
+        ..look
+    };
+    look.format.page_break_before = true;
+    move |content| match heading {
+        Some(level) => Block::Heading {
+            level,
+            content,
+            align,
+            look: look.clone(),
+        },
+        None => Block::Paragraph {
+            content,
+            align,
+            look: look.clone(),
+        },
+    }
+}
+
+/// The crop (`a:srcRect`), rotation and mirroring (`a:xfrm`) of a picture's `a:graphicData`.
+fn picture_look(graphic_data: Option<&Element>) -> PictureLook {
+    let Some(data) = graphic_data else {
+        return PictureLook::default();
+    };
+    let number = |element: &Element, name: &str| {
+        element
+            .attribute(Namespace::None, name)
+            .and_then(|value| value.parse::<i32>().ok())
+            .unwrap_or(0)
+    };
+    let crop = data
+        .descendant(Namespace::Drawing, "srcRect")
+        .map(|rect| ["l", "t", "r", "b"].map(|side| number(rect, side).clamp(-1_000_000, 99_999)))
+        .filter(|crop| crop.iter().any(|side| *side != 0));
+    let transform = data.descendant(Namespace::Drawing, "xfrm");
+    let flag = |name: &str| {
+        transform
+            .and_then(|transform| transform.attribute(Namespace::None, name))
+            .is_some_and(|value| value == "1" || value == "true")
+    };
+    PictureLook {
+        crop,
+        rotation: transform.map_or(0, |transform| {
+            number(transform, "rot").rem_euclid(21_600_000)
+        }),
+        flip_horizontal: flag("flipH"),
+        flip_vertical: flag("flipV"),
+        extent_emu: None,
+    }
 }
 
 /// The marks of a run. A link carries its own underline and colour, so the run's are not

@@ -545,6 +545,8 @@ fn draws_a_chart_as_an_image_in_the_colours_of_the_theme() {
     assert_eq!(
         content[0],
         Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media: 0,
             alt: Some("Fatturato".to_owned()),
             width: Some(400),

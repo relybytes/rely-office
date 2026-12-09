@@ -548,6 +548,7 @@ impl Writer<'_> {
                 list_id,
                 content,
                 look,
+                ..
             } => {
                 let (content, floats) = self.split_floats(content);
                 let placed = self.list_item(*ordered, *level, *list_id, &content, look);
@@ -870,9 +871,10 @@ impl Writer<'_> {
                     media,
                     width,
                     height,
+                    picture,
                     ..
                 } => {
-                    let image = self.image(*media, *width, *height);
+                    let image = self.image(*media, (*width, *height), picture);
                     push_expression(&mut segments, &image);
                 }
                 Inline::NoteReference { note } => {
@@ -959,7 +961,12 @@ impl Writer<'_> {
         }
     }
 
-    fn image(&mut self, media: usize, width: Option<u32>, height: Option<u32>) -> String {
+    fn image(
+        &mut self,
+        media: usize,
+        (width, height): (Option<u32>, Option<u32>),
+        picture: &rely_office_core::PictureLook,
+    ) -> String {
         let (width, height) = self.image_size(width, height);
         let size = match (width, height) {
             (Some(width), Some(height)) => {
@@ -979,10 +986,16 @@ impl Writer<'_> {
                     .entry(media)
                     .or_insert_with(|| format!("/media/{media}.{extension}"))
                     .clone();
-                format!(
-                    "box(image({}, {size}, fit: \"stretch\"))",
-                    string_literal(&path)
-                )
+                let image = match (picture.crop, width, height) {
+                    (Some(crop), Some(width), Some(height)) => {
+                        cropped_image(&string_literal(&path), crop, (width, height))
+                    }
+                    _ => format!(
+                        "box(image({}, {size}, fit: \"stretch\"))",
+                        string_literal(&path)
+                    ),
+                };
+                turned(image, picture)
             }
             _ => format!("box({size}, stroke: 0.5pt + luma(180))"),
         }
@@ -1697,3 +1710,37 @@ mod tests;
 
 #[cfg(test)]
 mod parts_tests;
+
+/// A picture cut as Word crops it: the whole image stretched so the part kept fills the frame,
+/// the rest clipped. `crop` is left, top, right and bottom in thousandths of a percent.
+fn cropped_image(path: &str, crop: [i32; 4], (width, height): (f64, f64)) -> String {
+    let [left, top, right, bottom] = crop.map(|side| f64::from(side) / 100_000.0);
+    let kept_width = (1.0 - left - right).max(0.01);
+    let kept_height = (1.0 - top - bottom).max(0.01);
+    let whole_width = width / kept_width;
+    let whole_height = height / kept_height;
+    format!(
+        "box(width: {}, height: {}, clip: true, place(top + left, dx: {}, dy: {}, image({path}, width: {}, height: {}, fit: \"stretch\")))",
+        points(width),
+        points(height),
+        points(-left * whole_width),
+        points(-top * whole_height),
+        points(whole_width),
+        points(whole_height),
+    )
+}
+
+/// A picture turned and mirrored as its frame says, in the place it took upright.
+fn turned(image: String, picture: &rely_office_core::PictureLook) -> String {
+    let mut image = image;
+    if picture.flip_horizontal || picture.flip_vertical {
+        let x = if picture.flip_horizontal { -100 } else { 100 };
+        let y = if picture.flip_vertical { -100 } else { 100 };
+        image = format!("scale(x: {x}%, y: {y}%, {image})");
+    }
+    if picture.rotation != 0 {
+        let degrees = f64::from(picture.rotation) / 60_000.0;
+        image = format!("rotate({degrees}deg, {image})");
+    }
+    image
+}

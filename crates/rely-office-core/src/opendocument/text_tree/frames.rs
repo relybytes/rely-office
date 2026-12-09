@@ -6,7 +6,9 @@
 
 use super::super::styles::{FO, STYLE, Scope, TEXT, border, colour, points};
 use super::{Converter, DRAW, SVG, all_text};
-use crate::document::{Anchor, AnchorAlign, AnchorBase, AnchorPosition, Media, TextFrame, Wrap};
+use crate::document::{
+    Anchor, AnchorAlign, AnchorBase, AnchorPosition, Media, TextFrame, Wrap, WrapOutline,
+};
 use crate::geometry::{
     DrawnShape, TextLine, enhanced_geometry, flip_paths, preset_geometry, rectangle_paths,
     shapes_svg, svg_path_geometry,
@@ -32,6 +34,34 @@ fn emu(points: f64) -> i64 {
     #[expect(clippy::cast_possible_truncation, reason = "a frame is a page's size")]
     let emu = (points * EMU_PER_POINT).round().clamp(-1.0e9, 1.0e9) as i64;
     emu
+}
+
+/// The outline of a frame's `draw:contour-polygon`, in Word's wrap space of 21,600 units each
+/// way.
+fn contour_outline(frame: &Element) -> Option<WrapOutline> {
+    let polygon = frame.child(DRAW, "contour-polygon")?;
+    let view: Vec<f64> = polygon
+        .attribute(SVG, "viewBox")?
+        .split_whitespace()
+        .filter_map(|value| value.parse().ok())
+        .collect();
+    let [left, top, width, height] = view[..] else {
+        return None;
+    };
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let points: Vec<(f64, f64)> = polygon
+        .attribute(DRAW, "points")?
+        .split_whitespace()
+        .filter_map(|point| {
+            let (x, y) = point.split_once(',')?;
+            Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?))
+        })
+        .take(4_096)
+        .map(|(x, y)| ((x - left) / width * 21_600.0, (y - top) / height * 21_600.0))
+        .collect();
+    WrapOutline::from_polygon(&points)
 }
 
 impl Converter<'_, '_> {
@@ -89,7 +119,11 @@ impl Converter<'_, '_> {
             Some("right" | "bottom" | "outside") => Some(AnchorAlign::End),
             _ => None,
         };
+        let contour = property(STYLE, "wrap-contour").as_deref() == Some("true");
         let wrap = match property(STYLE, "wrap").as_deref() {
+            Some("left" | "right" | "parallel" | "dynamic" | "biggest") if contour => {
+                Wrap::Contour(contour_outline(frame).unwrap_or(WrapOutline::FULL))
+            }
             Some("left" | "right" | "parallel" | "dynamic" | "biggest") => Wrap::Around,
             Some("run-through") => {
                 if property(STYLE, "run-through").as_deref() == Some("background") {

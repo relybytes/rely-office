@@ -35,6 +35,30 @@ pub fn sniff_image_type(bytes: &[u8]) -> &'static str {
     "application/octet-stream"
 }
 
+/// The size a picture is shown at: the given width and height, a missing side worked out from the
+/// image's own proportions, its natural size when none is given, and `fallback` when its header
+/// cannot be read.
+pub(crate) fn shown_image_size(
+    bytes: &[u8],
+    width: Option<u32>,
+    height: Option<u32>,
+    fallback: (u32, u32),
+) -> (u32, u32) {
+    let natural = image_pixel_size(bytes);
+    match (width, height, natural) {
+        (Some(width), Some(height), _) => (width, height),
+        (Some(width), None, Some((natural_width, natural_height))) if natural_width > 0 => {
+            (width, width * natural_height / natural_width)
+        }
+        (None, Some(height), Some((natural_width, natural_height))) if natural_height > 0 => {
+            (height * natural_width / natural_height, height)
+        }
+        (None, None, Some(natural)) => natural,
+        (Some(side), None, _) | (None, Some(side), _) => (side, side),
+        _ => fallback,
+    }
+}
+
 /// The width and height of a PNG, JPEG, GIF or BMP image in pixels, from its header; `None` for
 /// any other format or a header cut short.
 pub(crate) fn image_pixel_size(bytes: &[u8]) -> Option<(u32, u32)> {

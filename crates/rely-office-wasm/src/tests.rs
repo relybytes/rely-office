@@ -120,6 +120,7 @@ fn reads_a_document_tree_with_its_media_aside() {
 fn serializes_every_block_kind_in_camel_case() {
     let blocks = vec![
         Block::ListItem {
+            numbering: None,
             ordered: true,
             level: 1,
             list_id: 4,

@@ -34,6 +34,7 @@ fn paragraph(content: Vec<Inline>, align: Option<Alignment>) -> Block {
 
 fn item(ordered: bool, level: u8, value: &str) -> Block {
     Block::ListItem {
+        numbering: None,
         ordered,
         level,
         list_id: 1,
@@ -130,6 +131,8 @@ fn rich_tree() -> DocumentTree {
                 text("due  spazi\tcon tab", Vec::new()),
                 Inline::NoteReference { note: 0 },
                 Inline::Image {
+                    marks: Vec::new(),
+                    picture: crate::PictureLook::default(),
                     media: 0,
                     alt: Some("Logo".to_owned()),
                     width: Some(40),
@@ -557,6 +560,8 @@ fn writes_a_floating_image_where_its_anchor_puts_it() {
                 vec![
                     text("Prima", Vec::new()),
                     Inline::Image {
+                        marks: Vec::new(),
+                        picture: crate::PictureLook::default(),
                         media: 0,
                         alt: None,
                         width: Some(189),
@@ -594,4 +599,68 @@ fn writes_a_floating_image_where_its_anchor_puts_it() {
             assert_eq!(found.horizontal.offset_emu, anchor.horizontal.offset_emu);
         }
     }
+}
+
+#[test]
+fn keeps_the_contour_a_picture_wraps_tight_around() {
+    use crate::document::{AnchorPosition, Media, WrapOutline};
+    let diamond = WrapOutline::from_polygon(&[
+        (10_800.0, 0.0),
+        (21_600.0, 10_800.0),
+        (10_800.0, 21_600.0),
+        (0.0, 10_800.0),
+    ])
+    .unwrap();
+    let anchor = Anchor {
+        horizontal: AnchorPosition {
+            base: AnchorBase::Column,
+            offset_emu: 0,
+            align: Some(AnchorAlign::End),
+        },
+        vertical: AnchorPosition {
+            base: AnchorBase::Paragraph,
+            offset_emu: 0,
+            align: None,
+        },
+        width_emu: 1_800_000,
+        height_emu: 1_800_000,
+        wrap: Wrap::Contour(diamond),
+        distance_emu: [0, 0, 114_300, 114_300],
+    };
+    let tree = DocumentTree {
+        blocks: vec![paragraph(
+            vec![Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
+                media: 0,
+                alt: None,
+                width: Some(189),
+                height: Some(189),
+                anchor: Some(Box::new(anchor)),
+            }],
+            None,
+        )],
+        media: vec![Media {
+            content_type: "image/png",
+            bytes: PNG.to_vec(),
+        }],
+        ..DocumentTree::default()
+    };
+    let read = read_document_tree(&write_odt(&tree).unwrap(), &Limits::default()).unwrap();
+    let Some(Block::Paragraph { content, .. }) = read.blocks.first() else {
+        panic!("a paragraph")
+    };
+    let Some(Inline::Image {
+        anchor: Some(anchor),
+        ..
+    }) = content.first()
+    else {
+        panic!("a floating picture")
+    };
+    let Wrap::Contour(outline) = anchor.wrap else {
+        panic!("a contour wrap, not {:?}", anchor.wrap)
+    };
+    // The diamond is narrow at the top and wide in the middle.
+    assert!(outline.right[0] - outline.left[0] < 64);
+    assert!(outline.right[8] - outline.left[8] > 200);
 }

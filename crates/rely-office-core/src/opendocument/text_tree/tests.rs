@@ -265,6 +265,7 @@ fn numbers_lists_with_their_styles_levels_and_continuations() {
         .iter()
         .filter_map(|block| match block {
             Block::ListItem {
+                numbering: _,
                 content,
                 look,
                 level,
@@ -395,6 +396,8 @@ fn reads_notes_images_text_boxes_and_fields() {
     assert_eq!(
         content[0],
         Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media: 0,
             alt: Some("Il logo".to_owned()),
             width: Some(76),
@@ -568,6 +571,8 @@ fn draws_a_chart_object_as_an_image() {
     assert_eq!(
         content,
         &[Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media: 0,
             alt: Some("Andamento".to_owned()),
             width: Some(302),
