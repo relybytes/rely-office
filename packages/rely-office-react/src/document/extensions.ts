@@ -627,6 +627,39 @@ export const RelyCtrlHistoryKeys = Extension.create({
   },
 });
 
+/** Set on the transaction that adds the empty paragraph after a last list, table or heading. */
+export const TRAILING_PARAGRAPH = 'relyTrailingParagraph';
+
+/**
+ * Keeps an empty paragraph after a last block that is not a paragraph, so there is a line to
+ * type on below a list, a table or a heading that ends the document. The paragraph is the
+ * editor's: `editorToDocumentTree` leaves it out, and the transaction that adds it is marked
+ * with {@link TRAILING_PARAGRAPH} so opening a document is not reported as a change. A remote
+ * change never adds one: the client that made the last block does.
+ */
+export const RelyTrailingParagraph = Extension.create({
+  name: 'relyTrailingParagraph',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: new PluginKey('relyTrailingParagraph'),
+        appendTransaction: (transactions, _oldState, state) => {
+          if (transactions.some((transaction) => transaction.getMeta('y-sync$') || transaction.getMeta('skipTrailingNode'))) {
+            return null;
+          }
+          const last = state.doc.lastChild;
+          const paragraph = state.schema.nodes.paragraph;
+          if (!last || !paragraph || last.type === paragraph || last.type.name === 'sectionBreak') return null;
+          return state.tr
+            .insert(state.doc.content.size, paragraph.create())
+            .setMeta(TRAILING_PARAGRAPH, true)
+            .setMeta(TRACK_SKIP, true);
+        },
+      }),
+    ];
+  },
+});
+
 /** What the document editor is made of. */
 export interface RelyDocumentExtensionOptions {
   /** The extensions of the host, added after these. */
@@ -657,7 +690,9 @@ export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptio
         protocols: ['http', 'https', 'mailto'],
         isAllowedUri: (url) => /^(https?:|mailto:)/i.test(url),
       },
+      trailingNode: false,
     }),
+    RelyTrailingParagraph,
     RelyAlignment,
     RelyListIdentity,
     RelyImage,

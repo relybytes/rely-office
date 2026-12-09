@@ -30,7 +30,7 @@ import { DocumentToolbar } from './document-toolbar.js';
 import { PoweredBy } from '../powered-by.js';
 import type { DocumentAside, EditorDocument } from './editor-document.js';
 import { editorToDocumentTree } from './editor-to-tree.js';
-import { createRelyDocumentExtensions } from './extensions.js';
+import { TRAILING_PARAGRAPH, createRelyDocumentExtensions } from './extensions.js';
 import { ENGLISH_DOCUMENT_EDITOR_LABELS, type DocumentEditorLabels } from './labels.js';
 import { mediaDataUrl, sniffImageType } from './media.js';
 import { PASTED_IMAGE_TYPES, type AdoptedImage, type PastedImage } from './pasted-images.js';
@@ -320,7 +320,12 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
         return true;
       },
     },
-    onUpdate: ({ editor: updated }) => {
+    onUpdate: ({ editor: updated, transaction, appendedTransactions }) => {
+      // Only the line the editor keeps after a last list or table: not a change of the document.
+      const ownLineOnly =
+        !transaction.docChanged &&
+        appendedTransactions.every((appended) => !appended.docChanged || appended.getMeta(TRAILING_PARAGRAPH));
+      if (ownLineOnly) return;
       const now = current(updated);
       setReferences(contentReferences(now.content));
       onChangeRef.current?.(now);
