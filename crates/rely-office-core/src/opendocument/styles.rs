@@ -525,7 +525,7 @@ pub(super) fn border(value: &str) -> Border {
             style = match part {
                 "double" => BorderStyle::Double,
                 "dotted" => BorderStyle::Dotted,
-                "dashed" => BorderStyle::Dashed,
+                "dashed" | "fine-dashed" | "dash-dot" | "dash-dot-dot" => BorderStyle::Dashed,
                 "none" | "hidden" => BorderStyle::None,
                 _ => style,
             };

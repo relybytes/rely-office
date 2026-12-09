@@ -382,6 +382,9 @@ fn read_alignment(element: &BytesStart<'_>, format: &mut Format) {
 pub const MAX_INDENT: u8 = 250;
 /// The width of one step of indent, in points, where a format measures it by length.
 pub const INDENT_POINTS: f64 = 10.0;
+/// The width of one step of indent in an `OpenDocument` cell, in points: `LibreOffice` turns an
+/// Excel indent into 7.5 points a step, and back.
+pub const ODF_INDENT_POINTS: f64 = 7.5;
 
 fn read_font(element: &BytesStart<'_>, theme: &ThemeColours, parts: &mut Parts) {
     let Some(font) = parts.fonts.last_mut() else {

@@ -159,22 +159,22 @@ fn reads_the_layout_of_each_sheet() {
             borders: CellBorders {
                 top: Some(Border {
                     style: BorderStyle::Single,
-                    width_eighths: 1,
+                    width_eighths: 2,
                     colour: Some("000000".to_owned())
                 }),
                 right: Some(Border {
                     style: BorderStyle::Single,
-                    width_eighths: 1,
+                    width_eighths: 2,
                     colour: Some("000000".to_owned())
                 }),
                 bottom: Some(Border {
                     style: BorderStyle::Double,
-                    width_eighths: 20,
+                    width_eighths: 12,
                     colour: Some("FF0000".to_owned())
                 }),
                 left: Some(Border {
                     style: BorderStyle::Single,
-                    width_eighths: 1,
+                    width_eighths: 2,
                     colour: Some("000000".to_owned())
                 }),
             },
@@ -301,4 +301,36 @@ fn reads_repeats_widths_and_headers() {
         ))),
         Some("&Ca b cd e".to_owned())
     );
+}
+
+#[test]
+fn reads_the_tab_colour_odf_1_3_names_and_the_one_the_extensions_name() {
+    for attribute in ["table:tab-color", "tableooo:tab-color", "loext:tab-color"] {
+        let xml = format!(
+            concat!(
+                r#"<office:document-content {} xmlns:tableooo="http://openoffice.org/2009/table" "#,
+                r#"xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0">"#,
+                r#"<office:automatic-styles><style:style style:name="ta1" style:family="table">"#,
+                r##"<style:table-properties table:display="true" {}="#c00000"/></style:style>"##,
+                "</office:automatic-styles></office:document-content>"
+            ),
+            NAMESPACES, attribute
+        );
+        let content = crate::xml_tree::parse_tree(&xml, |_, _| false).unwrap();
+        assert_eq!(
+            table_tab_colour(&content, "ta1").as_deref(),
+            Some("C00000"),
+            "{attribute}"
+        );
+    }
+}
+
+#[test]
+fn reads_a_cell_border_as_the_nearest_of_excels_lines() {
+    assert_eq!(sheet_line_width(0), 2);
+    assert_eq!(sheet_line_width(2), 2);
+    // LibreOffice's thin line, 0.74pt, is Excel's thin.
+    assert_eq!(sheet_line_width(6), 4);
+    assert_eq!(sheet_line_width(14), 8);
+    assert_eq!(sheet_line_width(20), 12);
 }

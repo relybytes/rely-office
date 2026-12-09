@@ -105,6 +105,7 @@ pub use sheet_rules::{
 };
 pub use sheet_styles::{
     CellBorders, CellFont, CellStyle, HorizontalAlignment, INDENT_POINTS, MAX_INDENT,
+    ODF_INDENT_POINTS,
 };
 pub use slides::{
     Animation, AnimationClass, AnimationTrigger, Bullet, Frame, Gradient, GradientKind,
