@@ -161,6 +161,8 @@ fn reads_lists_tables_quotes_code_and_images() {
     assert_eq!(
         content[0],
         Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media: 0,
             alt: Some("logo".to_owned()),
             width: Some(40),
@@ -240,6 +242,8 @@ fn a_floating_image_floats_in_the_page() {
     let floating = |wrap: Wrap, align: Option<AnchorAlign>| DocumentTree {
         blocks: vec![Block::Paragraph {
             content: vec![Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
                 media: 0,
                 alt: None,
                 width: Some(10),

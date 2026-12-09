@@ -79,6 +79,8 @@ fn writes_notes_and_reads_them_back_in_order() {
                         }],
                     )]),
                     paragraph(vec![Inline::Image {
+                        marks: Vec::new(),
+                        picture: crate::PictureLook::default(),
                         media: 0,
                         alt: None,
                         width: Some(10),
@@ -114,6 +116,10 @@ fn writes_notes_and_reads_them_back_in_order() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one document with every kind of header and footer"
+)]
 fn writes_headers_and_footers_and_their_variants() {
     let page_number = Inline::Text {
         text: "1".to_owned(),
@@ -142,6 +148,8 @@ fn writes_headers_and_footers_and_their_variants() {
                     }],
                 ),
                 Inline::Image {
+                    marks: Vec::new(),
+                    picture: crate::PictureLook::default(),
                     media: 0,
                     alt: None,
                     width: None,
@@ -242,7 +250,7 @@ fn writes_the_font_size_colour_and_highlight_of_runs() {
                     Mark::TextStyle {
                         font_family: None,
                         font_size: Some("enorme".to_owned()),
-                        color: Some("red".to_owned()),
+                        color: Some("rosso".to_owned()),
                     },
                     Mark::Highlight {
                         color: "giallo".to_owned(),
@@ -302,7 +310,20 @@ fn writes_the_font_size_colour_and_highlight_of_runs() {
     assert_eq!(half_points("1pt"), Some(2));
     assert_eq!(half_points("0pt"), None);
     assert_eq!(half_points("99999pt"), None);
-    assert_eq!(css_hex("#abc"), None);
+}
+
+#[test]
+fn reads_every_css_colour_an_editor_holds() {
+    assert_eq!(css_hex("#abc").as_deref(), Some("AABBCC"));
+    assert_eq!(css_hex("#ff000080").as_deref(), Some("FF0000"));
+    assert_eq!(css_hex("red").as_deref(), Some("FF0000"));
+    assert_eq!(css_hex("rgb(255, 0, 0)").as_deref(), Some("FF0000"));
+    assert_eq!(css_hex("rgba(0, 128, 0, 0.5)").as_deref(), Some("008000"));
+    assert_eq!(css_hex("rgb(0 0 255)").as_deref(), Some("0000FF"));
+    assert_eq!(css_hex("hsl(0, 100%, 50%)").as_deref(), Some("FF0000"));
+    assert_eq!(css_hex("hsl(120deg 100% 25%)").as_deref(), Some("008000"));
+    assert_eq!(css_hex("#ggg"), None);
+    assert_eq!(css_hex("url(x)"), None);
 }
 
 #[test]

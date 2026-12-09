@@ -268,6 +268,8 @@ fn takes_the_floating_images_out_of_a_paragraph() {
     let content = vec![
         text("a"),
         Inline::Image {
+            marks: Vec::new(),
+            picture: rely_office_core::PictureLook::default(),
             media: 0,
             alt: None,
             width: Some(80),
@@ -275,6 +277,8 @@ fn takes_the_floating_images_out_of_a_paragraph() {
             anchor: Some(Box::new(page)),
         },
         Inline::Image {
+            marks: Vec::new(),
+            picture: rely_office_core::PictureLook::default(),
             media: 0,
             alt: None,
             width: Some(8),

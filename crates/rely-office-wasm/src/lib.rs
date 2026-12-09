@@ -245,25 +245,39 @@ struct SectionOutput<'a> {
 
 impl PageOutput {
     fn of(layout: &PageLayout) -> Self {
+        let default = PageLayout::default();
         Self {
             width_twips: layout.width_twips,
             height_twips: layout.height_twips,
             margins_twips: layout.margins_twips,
+            columns: (layout.columns > 1).then_some(layout.columns),
+            column_gap_twips: (layout.columns > 1).then_some(layout.column_gap_twips),
+            header_distance_twips: (layout.header_distance_twips != default.header_distance_twips)
+                .then_some(layout.header_distance_twips),
+            footer_distance_twips: (layout.footer_distance_twips != default.footer_distance_twips)
+                .then_some(layout.footer_distance_twips),
         }
     }
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_field_names,
-    reason = "the fields mirror the JSON keys, which name their unit"
-)]
 struct PageOutput {
     width_twips: u32,
     height_twips: u32,
     /// Top, right, bottom, left.
     margins_twips: [u32; 4],
+    /// Text columns and the gap between them, for a page of more than one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    columns: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    column_gap_twips: Option<u32>,
+    /// The distance of the header from the top edge and of the footer from the bottom edge,
+    /// when not Word's default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    header_distance_twips: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    footer_distance_twips: Option<u32>,
 }
 
 /// The format of a document, read from its bytes: `docx`, `xlsx`, ... or `unknown`.
@@ -477,15 +491,19 @@ pub fn document_tree(
 /// out.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "the fields mirror the JSON keys, which name their unit"
-)]
 struct PageInput {
     width_twips: u32,
     height_twips: u32,
     /// Top, right, bottom, left.
     margins_twips: [u32; 4],
+    #[serde(default)]
+    columns: Option<u32>,
+    #[serde(default)]
+    column_gap_twips: Option<u32>,
+    #[serde(default)]
+    header_distance_twips: Option<u32>,
+    #[serde(default)]
+    footer_distance_twips: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -522,11 +540,26 @@ struct SectionInput {
 
 /// A page layout from its JSON, within the sizes Word accepts.
 fn layout_of(page: &PageInput) -> PageLayout {
+    let default = PageLayout::default();
     PageLayout {
         width_twips: page.width_twips.clamp(1_440, 31_680),
         height_twips: page.height_twips.clamp(1_440, 31_680),
         margins_twips: page.margins_twips.map(|margin| margin.min(15_840)),
-        ..PageLayout::default()
+        // Word has at most 45 columns.
+        columns: page.columns.unwrap_or(1).clamp(1, 45),
+        column_gap_twips: page
+            .column_gap_twips
+            .unwrap_or(default.column_gap_twips)
+            .min(15_840),
+        header_distance_twips: page
+            .header_distance_twips
+            .unwrap_or(default.header_distance_twips)
+            .min(15_840),
+        footer_distance_twips: page
+            .footer_distance_twips
+            .unwrap_or(default.footer_distance_twips)
+            .min(15_840),
+        ..default
     }
 }
 

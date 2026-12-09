@@ -267,6 +267,8 @@ fn an_ole_object_without_a_prog_id_is_written_without_one() {
     let tree = DocumentTree {
         blocks: vec![Block::Paragraph {
             content: vec![Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
                 media: 0,
                 alt: None,
                 width: Some(40),

@@ -141,6 +141,8 @@ impl Converter<'_, '_> {
             u32::try_from((emus.unsigned_abs() + EMUS_PER_PIXEL / 2) / EMUS_PER_PIXEL).ok()
         };
         content.push(Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media: self.media.len() - 1,
             alt: None,
             width: pixels(width),
@@ -176,6 +178,8 @@ impl Converter<'_, '_> {
             u32::try_from((emus.unsigned_abs() + EMUS_PER_PIXEL / 2) / EMUS_PER_PIXEL).ok()
         };
         content.push(Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media,
             alt: None,
             width: pixels(width),

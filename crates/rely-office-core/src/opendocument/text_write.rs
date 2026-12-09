@@ -711,6 +711,7 @@ impl OdtWriter<'_> {
                     width,
                     height,
                     anchor,
+                    ..
                 } => {
                     let image = self.image(*media, alt.as_deref(), *width, *height);
                     match anchor {
@@ -946,7 +947,11 @@ impl OdtWriter<'_> {
             None => "from-top",
         };
         let wrap = match anchor.wrap {
-            Wrap::Around | Wrap::Contour(_) => r#"style:wrap="parallel""#,
+            Wrap::Around => r#"style:wrap="parallel""#,
+            // The outline the text follows is the frame's contour polygon.
+            Wrap::Contour(_) => {
+                r#"style:wrap="parallel" style:wrap-contour="true" style:wrap-contour-mode="full""#
+            }
             Wrap::TopAndBottom => r#"style:wrap="none""#,
             Wrap::InFront => r#"style:wrap="run-through" style:run-through="foreground""#,
             Wrap::Behind => r#"style:wrap="run-through" style:run-through="background""#,
@@ -978,6 +983,26 @@ impl OdtWriter<'_> {
             )
         });
         let mut floated = frame.replacen(r#"text:anchor-type="as-char""#, &position, 1);
+        if let Wrap::Contour(outline) = anchor.wrap
+            && let Some(end) = floated.rfind("</draw:frame>")
+        {
+            let points: Vec<String> = outline
+                .polygon()
+                .iter()
+                .map(|(x, y)| format!("{x},{y}"))
+                .collect();
+            if points.len() >= 3 {
+                floated.insert_str(
+                    end,
+                    &format!(
+                        r#"<draw:contour-polygon svg:width="{}" svg:height="{}" svg:viewBox="0 0 21600 21600" draw:points="{}" draw:recreate-on-edit="false"/>"#,
+                        emu_length(anchor.width_emu.max(1)),
+                        emu_length(anchor.height_emu.max(1)),
+                        points.join(" ")
+                    ),
+                );
+            }
+        }
         if let Some(size) = size
             && let (Some(start), Some(end)) =
                 (floated.find("svg:width=\""), floated.find(" draw:z-index"))
@@ -1288,19 +1313,7 @@ fn settings_xml(spacing_adds_up: bool, embeds_fonts: bool) -> String {
 /// The size an image is drawn at: its own, or its pixels at 96 dots an inch, the other side
 /// following its proportions; nothing known, a 6 cm square.
 fn image_size(item: &Media, width: Option<u32>, height: Option<u32>) -> (u32, u32) {
-    let natural = crate::document::image_pixel_size(&item.bytes);
-    match (width, height, natural) {
-        (Some(width), Some(height), _) => (width, height),
-        (Some(width), None, Some((natural_width, natural_height))) if natural_width > 0 => {
-            (width, width * natural_height / natural_width)
-        }
-        (None, Some(height), Some((natural_width, natural_height))) if natural_height > 0 => {
-            (height * natural_width / natural_height, height)
-        }
-        (None, None, Some(natural)) => natural,
-        (Some(side), None, _) | (None, Some(side), _) => (side, side),
-        _ => (227, 227),
-    }
+    crate::document::shown_image_size(&item.bytes, width, height, (227, 227))
 }
 
 /// English Metric Units, 914,400 to the inch, as inches precise to the EMU.

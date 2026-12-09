@@ -221,6 +221,7 @@ fn puts_every_block_of_a_text_box_in_its_frame() {
             look: ParagraphLook::default(),
         },
         Block::ListItem {
+            numbering: None,
             ordered: false,
             level: 0,
             list_id: 0,

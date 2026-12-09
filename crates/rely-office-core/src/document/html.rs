@@ -632,6 +632,8 @@ impl Reader {
                     bytes,
                 });
                 self.inlines.push(Inline::Image {
+                    marks: Vec::new(),
+                    picture: crate::PictureLook::default(),
                     media: self.media.len() - 1,
                     alt,
                     width: size("width"),
@@ -693,6 +695,7 @@ impl Reader {
                 level,
                 list_id,
             } => Block::ListItem {
+                numbering: None,
                 ordered,
                 level,
                 list_id,
@@ -910,61 +913,150 @@ fn css_points(value: &str) -> Option<String> {
     })
 }
 
-/// A CSS colour as `#RRGGBB`: hex, `rgb()` and the named colours a document commonly uses.
-fn css_colour(value: &str) -> Option<String> {
+/// A CSS colour as `#RRGGBB`: hex of 3, 4, 6 or 8 digits, `rgb()`, `rgba()`, `hsl()`,
+/// `hsla()` and the named colours a document commonly uses; the alpha is dropped. Browsers give
+/// a pasted colour as `rgb(255, 0, 0)`, so every form an editor may hold is read.
+pub(crate) fn css_colour(value: &str) -> Option<String> {
     let value = value.trim().to_ascii_lowercase();
     if let Some(hex) = value.strip_prefix('#') {
+        if !hex.chars().all(|digit| digit.is_ascii_hexdigit()) {
+            return None;
+        }
         let hex = match hex.len() {
-            3 => hex
+            3 | 4 => hex
                 .chars()
+                .take(3)
                 .flat_map(|digit| [digit, digit])
                 .collect::<String>(),
-            6 => hex.to_owned(),
+            6 | 8 => hex[..6].to_owned(),
             _ => return None,
         };
-        return hex
-            .chars()
-            .all(|digit| digit.is_ascii_hexdigit())
-            .then(|| format!("#{}", hex.to_ascii_uppercase()));
+        return Some(format!("#{}", hex.to_ascii_uppercase()));
     }
-    if let Some(inner) = value
-        .strip_prefix("rgb(")
-        .or_else(|| value.strip_prefix("rgba("))
-    {
-        let channels: Vec<u8> = inner
-            .trim_end_matches(')')
-            .split(',')
+    let function = |name: &str| {
+        value
+            .strip_prefix(name)
+            .and_then(|rest| rest.trim_start().strip_prefix('('))
+            .and_then(|rest| rest.strip_suffix(')'))
+            .map(|inner| {
+                inner
+                    .split([',', ' ', '/'])
+                    .filter(|part| !part.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<String>>()
+            })
+    };
+    let number = |part: &str| -> Option<f64> {
+        let part = part.trim();
+        match part.strip_suffix('%') {
+            Some(percent) => percent.parse::<f64>().ok().map(|percent| percent / 100.0),
+            None => part.trim_end_matches("deg").parse::<f64>().ok(),
+        }
+    };
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 0..=255"
+    )]
+    let byte = |channel: f64| channel.clamp(0.0, 255.0).round() as u8;
+    if let Some(parts) = function("rgba").or_else(|| function("rgb")) {
+        let channels: Vec<u8> = parts
+            .iter()
             .take(3)
-            .filter_map(|channel| channel.trim().parse::<f64>().ok())
-            .map(|channel| {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "clamped to 0..=255"
-                )]
-                let byte = channel.clamp(0.0, 255.0).round() as u8;
-                byte
+            .filter_map(|part| {
+                let channel = number(part)?;
+                Some(byte(if part.ends_with('%') {
+                    channel * 255.0
+                } else {
+                    channel
+                }))
             })
             .collect();
         return (channels.len() == 3)
             .then(|| format!("#{:02X}{:02X}{:02X}", channels[0], channels[1], channels[2]));
+    }
+    if let Some(parts) = function("hsla").or_else(|| function("hsl")) {
+        return hsl_hex(&parts);
     }
     let named = match value.as_str() {
         "black" => "000000",
         "white" => "FFFFFF",
         "red" => "FF0000",
         "green" => "008000",
+        "lime" => "00FF00",
         "blue" => "0000FF",
         "yellow" => "FFFF00",
         "orange" => "FFA500",
         "gray" | "grey" => "808080",
+        "silver" | "lightgray" | "lightgrey" => "C0C0C0",
+        "darkgray" | "darkgrey" => "A9A9A9",
         "purple" => "800080",
-        "navy" => "000080",
-        "maroon" => "800000",
-        "teal" => "008080",
+        "navy" | "darkblue" => "000080",
+        "maroon" | "darkred" => "800000",
+        "teal" | "darkcyan" => "008080",
+        "olive" | "darkyellow" => "808000",
+        "darkgreen" => "006400",
+        "darkmagenta" => "8B008B",
+        "cyan" | "aqua" => "00FFFF",
+        "magenta" | "fuchsia" => "FF00FF",
+        "pink" => "FFC0CB",
+        "brown" => "A52A2A",
         _ => return None,
     };
     Some(format!("#{named}"))
+}
+
+/// `hsl()` channels, hue in degrees and saturation and lightness in percent, as `#RRGGBB`.
+fn hsl_hex(parts: &[String]) -> Option<String> {
+    // Saturation and lightness are percentages; without the sign the colour is not CSS.
+    if parts.len() < 3 || !parts[1].ends_with('%') || !parts[2].ends_with('%') {
+        return None;
+    }
+    let number = |part: &str| -> Option<f64> {
+        let part = part.trim();
+        match part.strip_suffix('%') {
+            Some(percent) => percent.parse::<f64>().ok().map(|percent| percent / 100.0),
+            None => part.trim_end_matches("deg").parse::<f64>().ok(),
+        }
+    };
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to 0..=255"
+    )]
+    let byte = |channel: f64| channel.clamp(0.0, 255.0).round() as u8;
+    let [hue, saturation, lightness] =
+        [parts.first(), parts.get(1), parts.get(2)].map(|part| part.and_then(|part| number(part)));
+    let (Some(hue), Some(saturation), Some(lightness)) = (hue, saturation, lightness) else {
+        return None;
+    };
+    let hue = hue.rem_euclid(360.0) / 360.0;
+    let (saturation, lightness) = (saturation.clamp(0.0, 1.0), lightness.clamp(0.0, 1.0));
+    let q = if lightness < 0.5 {
+        lightness * (1.0 + saturation)
+    } else {
+        lightness + saturation - lightness * saturation
+    };
+    let p = 2.0 * lightness - q;
+    let channel = |offset: f64| {
+        let t = (hue + offset).rem_euclid(1.0);
+        let value = if t < 1.0 / 6.0 {
+            p + (q - p) * 6.0 * t
+        } else if t < 0.5 {
+            q
+        } else if t < 2.0 / 3.0 {
+            p + (q - p) * (2.0 / 3.0 - t) * 6.0
+        } else {
+            p
+        };
+        byte(value * 255.0)
+    };
+    Some(format!(
+        "#{:02X}{:02X}{:02X}",
+        channel(1.0 / 3.0),
+        channel(0.0),
+        channel(-1.0 / 3.0)
+    ))
 }
 
 /// A document tree as a page of HTML that stands alone: its images in `data:` addresses, its
@@ -1244,6 +1336,7 @@ impl HtmlWriter<'_> {
                     width,
                     height,
                     anchor,
+                    ..
                 } => {
                     let Some(item) = self.tree.media.get(*media) else {
                         continue;

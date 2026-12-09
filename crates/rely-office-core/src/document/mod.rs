@@ -43,8 +43,8 @@ pub use format::{LineSpacingFormat, NamedStyle, ParagraphFormat};
 pub use html::{read_html_tree, write_html};
 pub use look::{LabelSuffix, LineSpacing, ListLabel, PageField, ParagraphLook, RunLook, TableLook};
 pub use markdown::{read_markdown_tree, write_markdown};
-pub(crate) use media::image_pixel_size;
 pub use media::sniff_image_type;
+pub(crate) use media::{image_pixel_size, shown_image_size};
 pub use objects::EmbeddedObject;
 pub use write::write_docx;
 pub(crate) use write::{escape as escape_xml, image_extension, zip_members};
@@ -251,6 +251,31 @@ impl Default for PageLayout {
     }
 }
 
+/// How one level of a list numbers its items: the definition a file gives the level, kept so a
+/// list that starts at 5 or labels its items `a)` is written back as it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "camelCase")
+)]
+pub struct ListNumbering {
+    /// The `w:numFmt` of the level: `decimal`, `lowerLetter`, `upperRoman`, `bullet`, ...
+    pub format: String,
+    /// The `w:lvlText` of the level, where `%1` to `%9` stand for the numbers of the levels;
+    /// the glyph of a bullet.
+    pub text: String,
+    /// The number this item shows at its level; a list starts each level at the number of its
+    /// first item.
+    pub start: u32,
+    /// The font of the label, the one a bullet glyph is drawn in.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Option::is_none")
+    )]
+    pub font: Option<String>,
+}
+
 /// How a paragraph's lines sit between the margins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
@@ -317,6 +342,13 @@ pub enum Block {
         level: u8,
         list_id: u32,
         content: Vec<Inline>,
+        /// How the item's level numbers its items, as the file defines it; `None` takes the
+        /// writer's own labels.
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Option::is_none")
+        )]
+        numbering: Option<ListNumbering>,
         #[cfg_attr(
             feature = "serde",
             serde(
@@ -425,6 +457,18 @@ pub enum Inline {
             serde(default, skip_serializing_if = "Option::is_none")
         )]
         anchor: Option<Box<Anchor>>,
+        /// The crop, rotation and mirroring of the picture and its size to the EMU.
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "PictureLook::is_plain")
+        )]
+        picture: PictureLook,
+        /// The tracked insertion or deletion the picture belongs to.
+        #[cfg_attr(
+            feature = "serde",
+            serde(default, skip_serializing_if = "Vec::is_empty")
+        )]
+        marks: Vec<Mark>,
     },
     /// The reference to a footnote or an endnote: `note` is its index in [`DocumentTree::notes`].
     /// The number it shows is its position among the notes of its kind.
@@ -435,6 +479,49 @@ pub enum Inline {
     /// An equation in LaTeX, `\frac{a}{b}`: set in the line, or on a line of its own when
     /// `display`.
     Math { latex: String, display: bool },
+}
+
+/// How a picture is drawn in its frame, as Word keeps it: the part of the image shown, a
+/// rotation and a mirroring, and the frame's size to the EMU while the pixel size still says it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "camelCase", default)
+)]
+pub struct PictureLook {
+    /// How much of the image is cut from its left, top, right and bottom, in thousandths of a
+    /// percent of its size (`a:srcRect`); negative values add space instead.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub crop: Option<[i32; 4]>,
+    /// Clockwise rotation in 60,000ths of a degree; the frame's size is before the rotation.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "is_zero"))]
+    pub rotation: i32,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "std::ops::Not::not"))]
+    pub flip_horizontal: bool,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "std::ops::Not::not"))]
+    pub flip_vertical: bool,
+    /// The width and height the file gives the picture in EMU, written back while the size in
+    /// pixels is still theirs, so a picture that was not resized keeps its exact size.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub extent_emu: Option<[i64; 2]>,
+}
+
+impl PictureLook {
+    /// Whether the picture is drawn whole, upright and at its pixel size.
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[cfg(feature = "serde")]
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the signature serde asks for"
+)]
+fn is_zero(value: &i32) -> bool {
+    *value == 0
 }
 
 /// A formatting mark of a text run, in this order when several apply.

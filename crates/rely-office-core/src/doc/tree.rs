@@ -839,6 +839,7 @@ impl Converter<'_> {
                 .or(level_look.indent_first_line.map(i32::from));
             look.list_label = label;
             return Block::ListItem {
+                numbering: None,
                 ordered,
                 level: properties.list_level,
                 list_id: u32::from(properties.list_override),
@@ -1206,6 +1207,8 @@ impl Converter<'_> {
             kept
         }?;
         Some(Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media,
             alt: None,
             width: Some(picture.width / TWIPS_PER_PIXEL).filter(|width| *width > 0),
@@ -1262,6 +1265,8 @@ impl Converter<'_> {
                     .filter(|pixels| *pixels > 0)
             };
             return Some(Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
                 media,
                 alt: None,
                 width: pixels(right - left),
@@ -1278,6 +1283,8 @@ impl Converter<'_> {
                 self.report.shapes += 1;
             }
             return drawn.map(|(media, width, height)| Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
                 media,
                 alt: None,
                 width: Some(width),
@@ -1359,6 +1366,8 @@ impl Converter<'_> {
         let pixels =
             |twips: i32| (u32::try_from(twips.max(0)).unwrap_or(0) / TWIPS_PER_PIXEL).max(1);
         Some(Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media,
             alt: None,
             width: Some(pixels(right - left)),

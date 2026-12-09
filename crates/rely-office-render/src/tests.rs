@@ -433,6 +433,7 @@ fn typesets_headers_footers_notes_tabs_labels_and_cell_looks() {
                 tabbed,
             ),
             Block::ListItem {
+                numbering: None,
                 ordered: true,
                 level: 0,
                 list_id: 1,
@@ -720,6 +721,8 @@ fn typesets_a_paragraph_between_two_pictures_with_tabs() {
         distance_emu: [0; 4],
     };
     let image = |align| Inline::Image {
+        marks: Vec::new(),
+        picture: rely_office_core::PictureLook::default(),
         media: 0,
         alt: None,
         width: Some(126),

@@ -22,8 +22,8 @@ use super::edges::{Border, BorderStyle, Borders, CellLook, TabKind, TabLeader, V
 use super::look::{LineSpacing, PageField, ParagraphLook, RunLook, TableLook};
 use super::objects::{self, EmbeddedObject};
 use super::{
-    Alignment, Anchor, Block, Comment, DocumentTree, Inline, Mark, Media, Note, NoteKind,
-    PageLayout, Section, TableRow, TextFrame,
+    Alignment, Anchor, Block, Comment, DocumentTree, Inline, ListNumbering, Mark, Media, Note,
+    NoteKind, PageLayout, PictureLook, Section, TableRow, TextFrame,
 };
 use crate::OfficeError;
 
@@ -84,6 +84,7 @@ pub fn write_docx(tree: &DocumentTree) -> Result<Vec<u8>, OfficeError> {
         relationship_base: MAIN_FIXED_RELATIONSHIPS,
         image_parts: BTreeMap::new(),
         lists: HashMap::new(),
+        list_levels: BTreeMap::new(),
         next_drawing_id: 1,
         text_width_twips: text_width(&tree.layout),
         written_notes: HashMap::new(),
@@ -184,7 +185,10 @@ pub fn write_docx(tree: &DocumentTree) -> Result<Vec<u8>, OfficeError> {
     add("_rels/.rels", package_relationships().as_bytes());
     add("word/document.xml", document.as_bytes());
     add("word/styles.xml", styles_part(&tree.layout).as_bytes());
-    add("word/numbering.xml", numbering(&lists).as_bytes());
+    add(
+        "word/numbering.xml",
+        numbering(&lists, &writer.list_levels).as_bytes(),
+    );
     let (font_table, font_relationships, font_parts) = super::docx_font_table(tree);
     add(
         "word/settings.xml",
@@ -343,6 +347,8 @@ struct DocxWriter<'a> {
     image_parts: BTreeMap<usize, String>,
     /// `(list id, ordered)` of the tree to the `w:num` id written for it.
     lists: HashMap<(u32, bool), u32>,
+    /// `(w:num id, level)` to the numbering its first item came with.
+    list_levels: BTreeMap<(u32, u8), ListNumbering>,
     next_drawing_id: u32,
     text_width_twips: u32,
     /// Note index of the tree to the kind and id written for it.
@@ -432,11 +438,20 @@ impl DocxWriter<'_> {
                     level,
                     list_id,
                     content,
+                    numbering,
                     look,
                 } => {
                     let next = u32::try_from(self.lists.len()).unwrap_or(u32::MAX - 1) + 1;
                     let num_id = *self.lists.entry((*list_id, *ordered)).or_insert(next);
                     let level = (*level).min(MAX_LIST_LEVEL);
+                    if let Some(numbering) = numbering
+                        .as_ref()
+                        .filter(|numbering| (numbering.format == "bullet") != *ordered)
+                    {
+                        self.list_levels
+                            .entry((num_id, level))
+                            .or_insert_with(|| numbering.clone());
+                    }
                     let look = ParagraphLook {
                         list_label: None,
                         ..look.clone()
@@ -569,13 +584,37 @@ impl DocxWriter<'_> {
                     width,
                     height,
                     anchor,
-                } => self.image(
-                    *media,
-                    alt.as_deref(),
-                    (*width, *height),
-                    anchor.as_deref(),
-                    xml,
-                ),
+                    picture,
+                    marks,
+                } => {
+                    // A picture inside a tracked insertion or deletion is written in one.
+                    let revision = marks.iter().find_map(|mark| match mark {
+                        Mark::Insertion { author, date } => Some(("ins", author, date)),
+                        Mark::Deletion { author, date } => Some(("del", author, date)),
+                        _ => None,
+                    });
+                    let mut drawing = String::new();
+                    self.image(
+                        *media,
+                        alt.as_deref(),
+                        (*width, *height),
+                        (anchor.as_deref(), picture),
+                        &mut drawing,
+                    );
+                    match revision {
+                        Some((element, author, date)) if !drawing.is_empty() => {
+                            let id = self.next_revision;
+                            self.next_revision += 1;
+                            let mut attributes =
+                                format!(r#" w:id="{id}" w:author="{}""#, escape(author));
+                            if let Some(date) = date.as_deref().filter(|date| is_date(date)) {
+                                let _ = write!(attributes, r#" w:date="{date}""#);
+                            }
+                            let _ = write!(xml, "<w:{element}{attributes}>{drawing}</w:{element}>");
+                        }
+                        _ => xml.push_str(&drawing),
+                    }
+                }
                 Inline::NoteReference { note } => self.note_reference(*note, xml),
                 Inline::Math { latex, display } => {
                     let math = crate::math::parse_latex(latex);
@@ -879,7 +918,7 @@ impl DocxWriter<'_> {
         media: usize,
         alt: Option<&str>,
         (width, height): (Option<u32>, Option<u32>),
-        anchor: Option<&Anchor>,
+        (anchor, picture): (Option<&Anchor>, &PictureLook),
         xml: &mut String,
     ) {
         let Some(relationship_id) = self.image_relationship(media) else {
@@ -894,22 +933,52 @@ impl DocxWriter<'_> {
         }
         // A width larger than the text is cut to it, the proportions kept.
         let max_pixels = u64::from(self.text_width_twips) * 96 / 1_440;
-        let width = u64::from(width.unwrap_or(300).max(1));
-        let height = u64::from(height.unwrap_or(200).max(1));
+        // A picture with no size, inserted or pasted, is saved at its natural size, as Word
+        // inserts it.
+        let bytes = self
+            .media
+            .get(media)
+            .map_or(&[][..], |item| item.bytes.as_slice());
+        let (width, height) = crate::document::shown_image_size(bytes, width, height, (300, 200));
+        let width = u64::from(width.max(1));
+        let height = u64::from(height.max(1));
         let (width, height) = if width > max_pixels && max_pixels > 0 {
             (max_pixels, (height * max_pixels / width).max(1))
         } else {
             (width, height)
         };
-        let (cx, cy) = match anchor {
-            Some(anchor) if anchor.width_emu > 0 && anchor.height_emu > 0 => {
+        // The size the file gave in EMU is kept while the size in pixels is still its own.
+        let rounded = |emus: i64| (emus.unsigned_abs() + EMUS_PER_PIXEL / 2) / EMUS_PER_PIXEL;
+        let (cx, cy) = match (anchor, picture.extent_emu) {
+            (Some(anchor), _) if anchor.width_emu > 0 && anchor.height_emu > 0 => {
                 (anchor.width_emu, anchor.height_emu)
             }
+            (None, Some([cx, cy])) if rounded(cx) == width && rounded(cy) == height => (cx, cy),
             _ => (
                 i64::try_from(width * EMUS_PER_PIXEL).unwrap_or(i64::MAX),
                 i64::try_from(height * EMUS_PER_PIXEL).unwrap_or(i64::MAX),
             ),
         };
+        let crop = picture
+            .crop
+            .map(|[left, top, right, bottom]| {
+                format!(r#"<a:srcRect l="{left}" t="{top}" r="{right}" b="{bottom}"/>"#)
+            })
+            .unwrap_or_default();
+        let mut transform = String::new();
+        if picture.rotation != 0 {
+            let _ = write!(
+                transform,
+                r#" rot="{}""#,
+                picture.rotation.rem_euclid(21_600_000)
+            );
+        }
+        if picture.flip_horizontal {
+            transform.push_str(r#" flipH="1""#);
+        }
+        if picture.flip_vertical {
+            transform.push_str(r#" flipV="1""#);
+        }
         let drawing_id = self.next_drawing_id;
         self.next_drawing_id += 1;
         let description = escape(alt.unwrap_or_default());
@@ -934,8 +1003,8 @@ impl DocxWriter<'_> {
                 r#"<w:r><w:drawing>{opening}"#,
                 r#"<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">"#,
                 r#"<pic:pic><pic:nvPicPr><pic:cNvPr id="{id}" name="Picture {id}" descr="{descr}"/><pic:cNvPicPr/></pic:nvPicPr>"#,
-                r#"<pic:blipFill><a:blip r:embed="{rel}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
-                r#"<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>"#,
+                r#"<pic:blipFill><a:blip r:embed="{rel}"/>{crop}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>"#,
+                r#"<pic:spPr><a:xfrm{transform}><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>"#,
                 r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>"#,
                 r#"</a:graphicData></a:graphic>{closing}</w:drawing></w:r>"#
             ),
@@ -946,6 +1015,8 @@ impl DocxWriter<'_> {
             id = drawing_id,
             descr = description,
             rel = relationship_id,
+            crop = crop,
+            transform = transform,
         );
     }
 
@@ -1410,10 +1481,10 @@ fn half_points(size: &str) -> Option<u32> {
         .then_some(value)
 }
 
-/// A CSS colour `#RRGGBB` as `RRGGBB`.
+/// A CSS colour, in any form an editor may hold (`#f00`, `red`, `rgb(255, 0, 0)`, `hsl()`), as
+/// `RRGGBB`.
 fn css_hex(colour: &str) -> Option<String> {
-    let hex = colour.trim().strip_prefix('#')?;
-    (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| hex.to_ascii_uppercase())
+    super::html::css_colour(colour).map(|hex| hex.trim_start_matches('#').to_owned())
 }
 
 /// What occupies one grid position of a row: a cell of the tree, or the continuation of a cell
@@ -1831,59 +1902,98 @@ fn relationships_part(relationships: &[Relationship], main: bool) -> String {
     xml
 }
 
-/// The numbering part: abstract list 0 bulleted, 1 numbered, and one instance per list of the
-/// tree, so each list counts from one.
-fn numbering(lists: &[(u32, bool, u32)]) -> String {
+/// The numbering part: an abstract definition of its own for each list, so no two lists share
+/// their numbers, with the levels its items came with (their start, format, label and bullet
+/// font) and the writer's own labels by level for the others.
+fn numbering(lists: &[(u32, bool, u32)], levels: &BTreeMap<(u32, u8), ListNumbering>) -> String {
     let mut xml = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering {NAMESPACES}>"#
     );
-    for (abstract_id, ordered) in [(0, false), (1, true)] {
+    for &(num_id, ordered, _) in lists {
         let _ = write!(
             xml,
-            r#"<w:abstractNum w:abstractNumId="{abstract_id}"><w:multiLevelType w:val="hybridMultilevel"/>"#
+            r#"<w:abstractNum w:abstractNumId="{num_id}"><w:multiLevelType w:val="hybridMultilevel"/>"#
         );
         for level in 0..=MAX_LIST_LEVEL {
             let indent = 720 * (u32::from(level) + 1);
-            let (format, text) = if ordered {
-                (
+            let own = levels
+                .get(&(num_id, level))
+                .filter(|numbering| known_number_format(&numbering.format));
+            let (format, text) = match own {
+                Some(numbering) => (numbering.format.as_str(), numbering.text.clone()),
+                None if ordered => (
                     ["decimal", "lowerLetter", "lowerRoman"][usize::from(level % 3)],
                     format!("%{}.", level + 1),
-                )
-            } else {
-                (
+                ),
+                None => (
                     "bullet",
                     ["\u{2022}", "o", "\u{25aa}"][usize::from(level % 3)].to_owned(),
-                )
+                ),
             };
+            let start = own.map_or(1, |numbering| numbering.start);
+            let font = own
+                .and_then(|numbering| numbering.font.as_deref())
+                .map(str::trim)
+                .filter(|font| !font.is_empty())
+                .map(|font| {
+                    let font = escape(font);
+                    format!(
+                        r#"<w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:hint="default"/></w:rPr>"#
+                    )
+                })
+                .unwrap_or_default();
             let _ = write!(
                 xml,
                 concat!(
-                    r#"<w:lvl w:ilvl="{level}"><w:start w:val="1"/><w:numFmt w:val="{format}"/>"#,
+                    r#"<w:lvl w:ilvl="{level}"><w:start w:val="{start}"/><w:numFmt w:val="{format}"/>"#,
                     r#"<w:lvlText w:val="{text}"/><w:lvlJc w:val="left"/>"#,
-                    r#"<w:pPr><w:ind w:left="{indent}" w:hanging="360"/></w:pPr></w:lvl>"#
+                    r#"<w:pPr><w:ind w:left="{indent}" w:hanging="360"/></w:pPr>{font}</w:lvl>"#
                 ),
                 level = level,
+                start = start,
                 format = format,
                 text = escape(&text),
                 indent = indent,
+                font = font,
             );
         }
         xml.push_str("</w:abstractNum>");
     }
-    // Each list is an abstract definition of its own, so no two lists share their numbers.
-    for (num_id, ordered, _) in lists {
+    for &(num_id, _, _) in lists {
         let _ = write!(
             xml,
-            concat!(
-                r#"<w:num w:numId="{num_id}"><w:abstractNumId w:val="{abstract_id}"/>"#,
-                r#"<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>"#
-            ),
-            num_id = num_id,
-            abstract_id = u8::from(*ordered),
+            r#"<w:num w:numId="{num_id}"><w:abstractNumId w:val="{num_id}"/></w:num>"#
         );
     }
     xml.push_str("</w:numbering>");
     xml
+}
+
+/// Whether Word knows `format` as a `w:numFmt`: a file that names another does not open.
+fn known_number_format(format: &str) -> bool {
+    matches!(
+        format,
+        "decimal"
+            | "upperRoman"
+            | "lowerRoman"
+            | "upperLetter"
+            | "lowerLetter"
+            | "ordinal"
+            | "cardinalText"
+            | "ordinalText"
+            | "decimalZero"
+            | "bullet"
+            | "none"
+            | "decimalEnclosedCircle"
+            | "decimalEnclosedFullstop"
+            | "decimalEnclosedParen"
+            | "decimalFullWidth"
+            | "decimalHalfWidth"
+            | "chicago"
+            | "russianLower"
+            | "russianUpper"
+            | "hex"
+    )
 }
 
 /// The styles part: the document's body font and size as its defaults, Calibri 11 when it

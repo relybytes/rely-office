@@ -56,6 +56,7 @@ fn without_looks(blocks: &[Block]) -> Vec<Block> {
                 content,
                 ..
             } => Block::ListItem {
+                numbering: None,
                 ordered,
                 level,
                 list_id,
@@ -399,6 +400,7 @@ fn reads_bullet_and_numbered_lists_with_their_levels() {
         without_looks(&read.blocks),
         vec![
             Block::ListItem {
+                numbering: None,
                 look: ParagraphLook::default(),
                 ordered: false,
                 level: 0,
@@ -406,6 +408,7 @@ fn reads_bullet_and_numbered_lists_with_their_levels() {
                 content: vec![text("punto")]
             },
             Block::ListItem {
+                numbering: None,
                 look: ParagraphLook::default(),
                 ordered: true,
                 level: 1,
@@ -413,6 +416,7 @@ fn reads_bullet_and_numbered_lists_with_their_levels() {
                 content: vec![text("sotto")]
             },
             Block::ListItem {
+                numbering: None,
                 look: ParagraphLook::default(),
                 ordered: true,
                 level: 0,
@@ -446,6 +450,7 @@ fn takes_list_numbering_from_the_paragraph_style() {
     assert_eq!(
         without_looks(&read.blocks),
         vec![Block::ListItem {
+            numbering: None,
             look: ParagraphLook::default(),
             ordered: false,
             level: 0,
@@ -559,7 +564,7 @@ fn groups_quotes_and_code_lines() {
 }
 
 #[test]
-fn reads_horizontal_rules_and_ignores_page_breaks() {
+fn reads_horizontal_rules_and_splits_a_paragraph_at_its_page_break() {
     let body = concat!(
         r#"<w:p><w:r><w:pict><v:rect o:hralign="center" o:hrstd="t" o:hr="t"/></w:pict></w:r></w:p>"#,
         r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6"/></w:pBdr></w:pPr></w:p>"#,
@@ -573,6 +578,10 @@ fn reads_horizontal_rules_and_ignores_page_breaks() {
         matches!(&read.blocks[2], Block::Paragraph { look, .. } if look.page_break_before),
         "the page break of the empty paragraph moves to the next one"
     );
+    assert!(
+        matches!(&read.blocks[3], Block::Paragraph { look, .. } if look.page_break_before && look.format.page_break_before),
+        "the text after a page break inside a paragraph starts a new page"
+    );
     assert_eq!(
         without_looks(&read.blocks),
         vec![
@@ -581,8 +590,13 @@ fn reads_horizontal_rules_and_ignores_page_breaks() {
             Block::Paragraph {
                 look: ParagraphLook::default(),
                 align: None,
+                content: vec![text("prima")]
+            },
+            Block::Paragraph {
+                look: ParagraphLook::default(),
+                align: None,
                 content: vec![
-                    text("primadopo"),
+                    text("dopo"),
                     Inline::HardBreak,
                     text("riga"),
                     Inline::HardBreak
@@ -611,6 +625,8 @@ fn returns_images_once_with_their_alt_text_size_and_type() {
         &[(RELS_PART, rels.as_bytes()), ("word/media/image1.png", PNG)],
     );
     let image = Inline::Image {
+        marks: Vec::new(),
+        picture: crate::PictureLook::default(),
         media: 0,
         alt: Some("Il logo".to_owned()),
         width: Some(100),
@@ -626,6 +642,8 @@ fn returns_images_once_with_their_alt_text_size_and_type() {
                 image.clone(),
                 image,
                 Inline::Image {
+                    marks: Vec::new(),
+                    picture: crate::PictureLook::default(),
                     media: 0,
                     alt: Some("vecchia".to_owned()),
                     width: Some(100),
@@ -1106,3 +1124,120 @@ fn gives_each_block_the_look_of_its_style_list_and_direct_formatting() {
 
 mod floats;
 mod parts;
+
+#[test]
+fn keeps_the_start_and_label_of_each_list_level() {
+    let numbering = concat!(
+        r#"<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#,
+        r#"<w:abstractNum w:abstractNumId="77"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>"#,
+        r#"<w:lvl w:ilvl="1"><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/></w:lvl></w:abstractNum>"#,
+        r#"<w:num w:numId="72"><w:abstractNumId w:val="77"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride></w:num></w:numbering>"#,
+    );
+    let item = |level: u8, value: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="72"/></w:numPr></w:pPr><w:r><w:t>{value}</w:t></w:r></w:p>"#
+        )
+    };
+    let body = [item(0, "Parte da cinque"), item(0, "Sei"), item(1, "Uno a")].concat();
+    let read = tree_with(&body, &[("word/numbering.xml", numbering.as_bytes())]);
+    let levels: Vec<(String, String, u32)> = read
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::ListItem {
+                numbering: Some(numbering),
+                ..
+            } => Some((
+                numbering.format.clone(),
+                numbering.text.clone(),
+                numbering.start,
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        levels,
+        [
+            ("decimal".to_owned(), "%1.".to_owned(), 5),
+            ("decimal".to_owned(), "%1.".to_owned(), 6),
+            ("lowerLetter".to_owned(), "%2)".to_owned(), 1),
+        ]
+    );
+    let written = read_document_tree(&write_docx(&read).unwrap(), &Limits::default()).unwrap();
+    let labels: Vec<String> = written
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::ListItem { look, .. } => {
+                look.list_label.as_ref().map(|label| label.text.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels, ["5.", "6.", "a)"]);
+}
+
+#[test]
+fn a_custom_paragraph_style_gives_its_runs_their_formatting() {
+    let styles = styles_xml(&[
+        ("Normal", "Normal", r#"<w:rPr><w:sz w:val="22"/></w:rPr>"#),
+        (
+            "RelyCustom",
+            "Rely Custom",
+            r#"<w:basedOn w:val="Normal"/><w:rPr><w:b/><w:color w:val="C00000"/><w:sz w:val="26"/></w:rPr>"#,
+        ),
+    ]);
+    let body = concat!(
+        r#"<w:p><w:pPr><w:pStyle w:val="RelyCustom"/></w:pPr><w:r><w:t>Custom styled</w:t></w:r>"#,
+        r#"<w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t> plain</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t>Normal</w:t></w:r></w:p>"#,
+    );
+    let read = tree_with(body, &[("word/styles.xml", styles.as_bytes())]);
+    let style = Mark::TextStyle {
+        font_family: None,
+        font_size: Some("13pt".to_owned()),
+        color: Some("#C00000".to_owned()),
+    };
+    assert_eq!(
+        without_looks(&read.blocks),
+        vec![
+            Block::Paragraph {
+                look: ParagraphLook::default(),
+                align: None,
+                content: vec![
+                    marked("Custom styled", vec![Mark::Bold, style.clone()]),
+                    marked(" plain", vec![style]),
+                ]
+            },
+            paragraph("Normal"),
+        ]
+    );
+}
+
+#[test]
+fn a_page_break_inside_a_paragraph_starts_the_text_after_it_on_a_new_page() {
+    let read = tree(concat!(
+        r#"<w:p><w:r><w:t>Prima della interruzione</w:t></w:r><w:r><w:br w:type="page"/></w:r>"#,
+        r#"<w:r><w:t>dopo la interruzione</w:t></w:r></w:p><w:p><w:r><w:t>Poi</w:t></w:r></w:p>"#,
+    ));
+    let pages: Vec<(String, bool)> = read
+        .blocks
+        .iter()
+        .map(|block| match block {
+            Block::Paragraph { content, look, .. } => {
+                (plain_text(content), look.format.page_break_before)
+            }
+            _ => (String::new(), false),
+        })
+        .collect();
+    assert_eq!(
+        pages,
+        [
+            ("Prima della interruzione".to_owned(), false),
+            ("dopo la interruzione".to_owned(), true),
+            ("Poi".to_owned(), false),
+        ]
+    );
+    let written = read_document_tree(&write_docx(&read).unwrap(), &Limits::default()).unwrap();
+    assert_eq!(written.blocks.len(), 3);
+}

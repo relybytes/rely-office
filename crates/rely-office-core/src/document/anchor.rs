@@ -78,6 +78,12 @@ pub struct WrapOutline {
 }
 
 impl WrapOutline {
+    /// The outline of the whole frame, for a contour the file does not draw.
+    pub const FULL: Self = Self {
+        left: [0; OUTLINE_BANDS],
+        right: [u8::MAX; OUTLINE_BANDS],
+    };
+
     /// The outline of a polygon in Word's wrap space, 21,600 units each way; `None` for one of
     /// fewer than three points.
     #[must_use]

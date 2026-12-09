@@ -195,6 +195,7 @@ fn keeps_two_lists_apart_and_writes_what_markdown_lacks_as_html() {
     let tree = DocumentTree {
         blocks: vec![
             Block::ListItem {
+                numbering: None,
                 ordered: false,
                 level: 0,
                 list_id: 1,
@@ -202,6 +203,7 @@ fn keeps_two_lists_apart_and_writes_what_markdown_lacks_as_html() {
                 look: ParagraphLook::default(),
             },
             Block::ListItem {
+                numbering: None,
                 ordered: false,
                 level: 0,
                 list_id: 2,

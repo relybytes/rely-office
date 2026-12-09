@@ -28,6 +28,7 @@ fn paragraph(content: Vec<Inline>, align: Option<Alignment>) -> Block {
 
 fn item(ordered: bool, level: u8, list_id: u32, value: &str) -> Block {
     Block::ListItem {
+        numbering: None,
         ordered,
         level,
         list_id,
@@ -92,6 +93,7 @@ fn normalized(blocks: &[Block], lists: &mut Vec<u32>) -> Vec<Block> {
                         lists.len() - 1
                     });
                 Block::ListItem {
+                    numbering: None,
                     ordered,
                     level,
                     list_id: u32::try_from(index).unwrap(),
@@ -315,6 +317,8 @@ fn writes_images_and_drops_those_word_cannot_show() {
     let blocks = vec![paragraph(
         vec![
             Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
                 media: 0,
                 alt: Some("Il \"logo\"".to_owned()),
                 width: Some(100),
@@ -322,6 +326,8 @@ fn writes_images_and_drops_those_word_cannot_show() {
                 anchor: None,
             },
             Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
                 media: 0,
                 alt: None,
                 width: Some(10_000),
@@ -329,6 +335,8 @@ fn writes_images_and_drops_those_word_cannot_show() {
                 anchor: None,
             },
             Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
                 media: 1,
                 alt: Some("grafico".to_owned()),
                 width: None,
@@ -336,6 +344,8 @@ fn writes_images_and_drops_those_word_cannot_show() {
                 anchor: None,
             },
             Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
                 media: 9,
                 alt: None,
                 width: None,
@@ -354,6 +364,8 @@ fn writes_images_and_drops_those_word_cannot_show() {
     assert_eq!(
         content[0],
         Inline::Image {
+            marks: Vec::new(),
+            picture: crate::PictureLook::default(),
             media: 0,
             alt: Some("Il \"logo\"".to_owned()),
             width: Some(100),
@@ -481,6 +493,8 @@ fn writes_floating_pictures_and_text_boxes_where_they_float() {
             vec![
                 text("Ancora", Vec::new()),
                 Inline::Image {
+                    marks: Vec::new(),
+                    picture: crate::PictureLook::default(),
                     media: 0,
                     alt: Some("logo".to_owned()),
                     width: Some(192),
@@ -582,6 +596,8 @@ fn keeps_metafile_pictures_word_shows() {
         },
     ];
     let image = |media: usize| Inline::Image {
+        marks: Vec::new(),
+        picture: crate::PictureLook::default(),
         media,
         alt: None,
         width: Some(10),
@@ -901,5 +917,132 @@ fn writes_and_reads_back_a_tracked_formatting_change() {
         marks,
         &vec![Mark::Bold],
         "accepted, the new formatting stays"
+    );
+}
+
+fn part(bytes: &[u8], name: &str) -> String {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut text).unwrap();
+    text
+}
+
+fn numbered(list_id: u32, level: u8, value: &str, numbering: ListNumbering) -> Block {
+    Block::ListItem {
+        ordered: numbering.format != "bullet",
+        numbering: Some(numbering),
+        level,
+        list_id,
+        content: vec![text(value, Vec::new())],
+        look: ParagraphLook::default(),
+    }
+}
+
+fn labels(tree: &DocumentTree) -> Vec<String> {
+    tree.blocks
+        .iter()
+        .filter_map(|block| match block {
+            Block::ListItem { look, .. } => {
+                look.list_label.as_ref().map(|label| label.text.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_list_keeps_its_start_and_label_format() {
+    let level = |format: &str, text: &str, start: u32| ListNumbering {
+        format: format.to_owned(),
+        text: text.to_owned(),
+        start,
+        font: None,
+    };
+    let original = tree(
+        vec![
+            numbered(7, 0, "Parte da cinque", level("decimal", "%1.", 5)),
+            numbered(7, 0, "Sei", level("decimal", "%1.", 6)),
+            numbered(7, 1, "Uno a", level("lowerLetter", "%2)", 1)),
+        ],
+        Vec::new(),
+    );
+    let read = round_trip(&original);
+    assert_eq!(labels(&read), ["5.", "6.", "a)"]);
+    let Block::ListItem { numbering, .. } = &read.blocks[2] else {
+        panic!("a list item")
+    };
+    assert_eq!(
+        numbering.as_ref().map(|level| level.text.as_str()),
+        Some("%2)")
+    );
+}
+
+#[test]
+fn a_list_between_the_items_of_another_does_not_restart_it() {
+    let original = tree(
+        vec![
+            item(true, 0, 1, "Numero 1"),
+            item(true, 0, 1, "Numero 2"),
+            item(true, 0, 2, "Numero 2.a"),
+            paragraph(vec![text("Interruzione", Vec::new())], None),
+            item(true, 0, 1, "Numero 3"),
+        ],
+        Vec::new(),
+    );
+    let bytes = write_docx(&original).unwrap();
+    let numbering = part(&bytes, "word/numbering.xml");
+    assert_eq!(numbering.matches("<w:abstractNum ").count(), 2);
+    let read = read_document_tree(&bytes, &Limits::default()).unwrap();
+    assert_eq!(labels(&read), ["1.", "2.", "1.", "3."]);
+}
+
+#[test]
+fn a_numbering_format_word_does_not_know_is_not_written() {
+    let original = tree(
+        vec![numbered(
+            1,
+            0,
+            "voce",
+            ListNumbering {
+                format: "<bad/>".to_owned(),
+                text: "%1)".to_owned(),
+                start: 3,
+                font: None,
+            },
+        )],
+        Vec::new(),
+    );
+    let numbering = part(&write_docx(&original).unwrap(), "word/numbering.xml");
+    assert!(!numbering.contains("bad"));
+    assert!(numbering.contains(r#"<w:numFmt w:val="decimal"/>"#));
+}
+
+#[test]
+fn a_picture_with_no_size_is_written_at_its_natural_size() {
+    let mut png = PNG.to_vec();
+    png[16..20].copy_from_slice(&30_u32.to_be_bytes());
+    png[20..24].copy_from_slice(&90_u32.to_be_bytes());
+    let original = tree(
+        vec![paragraph(
+            vec![Inline::Image {
+                marks: Vec::new(),
+                picture: crate::PictureLook::default(),
+                media: 0,
+                alt: None,
+                width: None,
+                height: None,
+                anchor: None,
+            }],
+            None,
+        )],
+        vec![Media {
+            content_type: "image/png",
+            bytes: png,
+        }],
+    );
+    let document = part(&write_docx(&original).unwrap(), "word/document.xml");
+    assert!(
+        document.contains(r#"<wp:extent cx="285750" cy="857250"/>"#),
+        "{document}"
     );
 }

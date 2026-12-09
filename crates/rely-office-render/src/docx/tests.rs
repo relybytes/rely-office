@@ -313,6 +313,8 @@ fn sizes_images_within_the_text_width_and_frames_what_typst_cannot_read() {
     let blocks = vec![Block::Paragraph {
         content: vec![
             Inline::Image {
+                marks: Vec::new(),
+                picture: rely_office_core::PictureLook::default(),
                 media: 0,
                 alt: None,
                 width: Some(1_000),
@@ -320,6 +322,8 @@ fn sizes_images_within_the_text_width_and_frames_what_typst_cannot_read() {
                 anchor: None,
             },
             Inline::Image {
+                marks: Vec::new(),
+                picture: rely_office_core::PictureLook::default(),
                 media: 1,
                 alt: None,
                 width: Some(100),
@@ -327,6 +331,8 @@ fn sizes_images_within_the_text_width_and_frames_what_typst_cannot_read() {
                 anchor: None,
             },
             Inline::Image {
+                marks: Vec::new(),
+                picture: rely_office_core::PictureLook::default(),
                 media: 0,
                 alt: None,
                 width: None,
