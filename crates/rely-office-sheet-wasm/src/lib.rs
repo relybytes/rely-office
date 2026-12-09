@@ -1194,6 +1194,15 @@ impl SheetDocument {
         self.workbook.delimiter().map(String::from)
     }
 
+    /// Whether the workbook counts its dates in the 1904 system, from 1 January 1904, as the
+    /// file read says (`date1904` in an xlsx, the 1904 record of an xls, the null date of an
+    /// ods). Dates are shown and computed from that day and the saved file keeps it.
+    #[wasm_bindgen(js_name = date1904)]
+    #[must_use]
+    pub fn date1904(&self) -> bool {
+        self.workbook.date1904()
+    }
+
     /// The macros of the file read, never run: `kept` for an xlsm, which `save` writes back as
     /// an xlsm, `dropped` for an xls, `none` otherwise.
     #[must_use]
@@ -2645,7 +2654,8 @@ impl SheetDocument {
         serde_json::to_string(&function_names(self.locale)).unwrap_or_else(|_| "[]".to_owned())
     }
 
-    /// Set today's date, as a serial day count, for `TODAY` and `NOW`; a negative one unsets it.
+    /// Set today's date, as a serial day count since 30 December 1899 (also for a workbook in
+    /// the 1904 system), for `TODAY` and `NOW`; a negative one unsets it.
     #[wasm_bindgen(js_name = setToday)]
     pub fn set_today(&mut self, serial: f64) {
         self.workbook.set_today((serial >= 0.0).then_some(serial));

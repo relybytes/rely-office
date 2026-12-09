@@ -101,9 +101,15 @@ impl<'a> ShownFormats<'a> {
             && let Some(inferred) = self.inferred(sheet, cell)
         {
             let (format, code) = inferred.parts();
-            return crate::display::display(&value, format, code.as_deref(), locale);
+            return crate::display::display_in(
+                &value,
+                format,
+                code.as_deref(),
+                locale,
+                self.workbook.dates,
+            );
         }
-        crate::display::display(&value, format, code, locale)
+        crate::display::display_in(&value, format, code, locale, self.workbook.dates)
     }
 
     /// The format a cell is saved with when it has none of its own and its formula infers one

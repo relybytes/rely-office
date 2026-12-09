@@ -29,4 +29,5 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 serde = ["dep:serde", "rely-office-core/serde"]
 
 [dev-dependencies]
+cfb = "0.15.0"
 rust_xlsxwriter = "0.101"

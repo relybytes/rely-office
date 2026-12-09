@@ -19,6 +19,8 @@ mod arrange;
 mod charts;
 mod csv;
 mod cut;
+#[cfg(test)]
+mod date_system_tests;
 mod dates;
 mod display;
 mod edit;
@@ -67,8 +69,8 @@ pub use region::{MAX_REGION_CELLS, Region, RegionCell, RegionComment, RegionRepl
 pub use rely_office_core::{
     Border, BorderStyle, CellBorders, CellFont, CellRange, CellStyle, ChartSeriesSpec, ChartSpec,
     ChartType, ComparisonOperator, Condition, ConditionalFormat, ConditionalRule, DataValidation,
-    DifferentialLook, ErrorStyle, HorizontalAlignment, ScalePoint, ScaleValue, TextOperator,
-    ValidationKind, VerticalAlignment,
+    DateSystem, DifferentialLook, ErrorStyle, HorizontalAlignment, ScalePoint, ScaleValue,
+    TextOperator, ValidationKind, VerticalAlignment,
 };
 pub use rules::MAX_RULES;
 pub use snapshot::{MAX_SNAPSHOT_BYTES, SheetSnapshot};

@@ -212,7 +212,10 @@ impl Evaluator<'_> {
                     None => None,
                     Some(omitted) if omitted.is_omitted() => None,
                     Some(expression) => {
-                        let precision = self.scalar(sheet, expression).as_number()?.trunc();
+                        let precision = self
+                            .scalar(sheet, expression)
+                            .as_number_in(self.workbook.dates)?
+                            .trunc();
                         if !(3.0..=15.0).contains(&precision) {
                             return Err(ErrorKind::Value);
                         }

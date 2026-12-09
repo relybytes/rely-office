@@ -5,13 +5,15 @@
 //! text, lookups, dates and times, and the financial functions of loans and investments. Each
 //! family answers `None` for a name that is not its own.
 
-use rely_office_core::{NumberLocale, format_number, format_text};
+use rely_office_core::{NumberLocale, format_number_dated, format_text};
 
 use super::{Criterion, Evaluator, Operand, compare, same_shapes, wildcard};
 use crate::address::MAX_ROWS;
-use crate::dates::{date_from_serial, parse_date, parse_time, serial_from_date};
+use crate::dates::{
+    date_from_serial, date_in, parse_date, parse_time, serial_from_date, serial_in,
+};
 use crate::formula::Expr;
-use crate::value::{ErrorKind, Value, number_from_text, significant};
+use crate::value::{ErrorKind, Value, number_from_text_in, significant};
 
 /// The longest text a formula may build, as Excel's cells hold.
 const MAX_TEXT_CHARS: usize = 32_767;
@@ -89,7 +91,9 @@ impl Evaluator<'_> {
     ) -> Result<f64, ErrorKind> {
         match argument {
             Some(omitted) if omitted.is_omitted() => Ok(default),
-            Some(argument) => self.scalar(sheet, argument).as_number(),
+            Some(argument) => self
+                .scalar(sheet, argument)
+                .as_number_in(self.workbook.dates),
             None => Ok(default),
         }
     }
@@ -530,7 +534,7 @@ impl Evaluator<'_> {
             "ISLOGICAL" => first().map(|value| Value::Bool(matches!(value, Value::Bool(_)))),
             "ISNONTEXT" => first().map(|value| Value::Bool(!matches!(value, Value::Text(_)))),
             "ISEVEN" | "ISODD" => (|| {
-                let value = integer(first()?.as_number()?)?;
+                let value = integer(first()?.as_number_in(self.workbook.dates)?)?;
                 Ok(Value::Bool((value % 2 == 0) == (name == "ISEVEN")))
             })(),
             _ => return None,
@@ -552,15 +556,18 @@ impl Evaluator<'_> {
                     Value::Error(kind) => Err(kind),
                     Value::Text(shown) => Ok(Value::Text(format_text(&shown, &code))),
                     other => {
-                        let number = other.as_number()?;
+                        let number = other.as_number_in(self.workbook.dates)?;
                         let (code, locale) = text_code(&code);
-                        Ok(Value::Text(format_number(number, &code, locale).text))
+                        let dates = self.workbook.dates;
+                        Ok(Value::Text(
+                            format_number_dated(number, &code, locale, dates).text,
+                        ))
                     }
                 }
             })(),
             "VALUE" => (|| {
                 let shown = text(0)?;
-                number_from_text(&shown)
+                number_from_text_in(&shown, self.workbook.dates)
                     .map(Value::Number)
                     .ok_or(ErrorKind::Value)
             })(),
@@ -866,9 +873,13 @@ impl Evaluator<'_> {
     fn calendar(&self, sheet: usize, name: &str, arguments: &[Expr]) -> Answer {
         let argument = |index: usize| arguments.get(index);
         let number = |index: usize| self.number(sheet, argument(index));
+        let dates = self.workbook.dates;
         let date = |index: usize| -> Result<(i64, i64, i64), ErrorKind> {
-            date_from_serial(number(index)?).ok_or(ErrorKind::Num)
+            date_in(dates, number(index)?).ok_or(ErrorKind::Num)
         };
+        // The day of the week, 0 for Sunday, counted from the serial of the 1900 system.
+        let weekday_of =
+            |serial: f64| (integer(dates.to_1900(serial)).unwrap_or(0) + 6).rem_euclid(7);
         Some(match name {
             "DATEDIF" => (|| {
                 let start = number(0)?.floor();
@@ -901,7 +912,7 @@ impl Evaluator<'_> {
                         } else {
                             end_year - 1
                         };
-                        end - serial_from_date(year, start_month, start_day)
+                        end - serial_in(dates, year, start_month, start_day)
                             .ok_or(ErrorKind::Num)?
                     }
                     _ => return Err(ErrorKind::Num),
@@ -912,20 +923,19 @@ impl Evaluator<'_> {
                 let (year, month, day) = date(0)?;
                 let months = integer(number(1)?)?;
                 let serial = if name == "EOMONTH" {
-                    serial_from_date(year, month + months + 1, 0)
+                    serial_in(dates, year, month + months + 1, 0)
                 } else {
                     let last =
-                        serial_from_date(year, month + months + 1, 0).ok_or(ErrorKind::Num)?;
-                    serial_from_date(year, month + months, day).map(|serial| serial.min(last))
+                        serial_in(dates, year, month + months + 1, 0).ok_or(ErrorKind::Num)?;
+                    serial_in(dates, year, month + months, day).map(|serial| serial.min(last))
                 };
                 serial.map(Value::Number).ok_or(ErrorKind::Num)
             })(),
             "WEEKDAY" => (|| {
                 let serial = number(0)?;
-                date_from_serial(serial).ok_or(ErrorKind::Num)?;
+                date_in(dates, serial).ok_or(ErrorKind::Num)?;
                 let kind = integer(self.optional_number(sheet, argument(1), 1.0)?)?;
-                // 0 for Sunday.
-                let sunday_based = (integer(serial.floor())? + 6).rem_euclid(7);
+                let sunday_based = weekday_of(serial.floor());
                 let shown = match kind {
                     1 | 17 => sunday_based + 1,
                     2 | 11 => (sunday_based + 6) % 7 + 1,
@@ -944,11 +954,11 @@ impl Evaluator<'_> {
                 } else {
                     integer(self.optional_number(sheet, argument(1), 1.0)?)?
                 };
-                week_number(serial, year, kind).map(Value::Number)
+                week_number(dates.to_1900(serial), year, kind).map(Value::Number)
             })(),
             "NETWORKDAYS" | "WORKDAY" => (|| {
                 let start = number(0)?.floor();
-                date_from_serial(start).ok_or(ErrorKind::Num)?;
+                date_in(dates, start).ok_or(ErrorKind::Num)?;
                 let holidays: Vec<f64> = match argument(2) {
                     Some(expression) => self
                         .numbers(sheet, std::slice::from_ref(expression))?
@@ -958,12 +968,12 @@ impl Evaluator<'_> {
                     None => Vec::new(),
                 };
                 let working = |serial: f64| {
-                    let weekday = (integer(serial).unwrap_or(0) + 6).rem_euclid(7);
+                    let weekday = weekday_of(serial);
                     weekday != 0 && weekday != 6 && !holidays.contains(&serial)
                 };
                 if name == "NETWORKDAYS" {
                     let end = number(1)?.floor();
-                    date_from_serial(end).ok_or(ErrorKind::Num)?;
+                    date_in(dates, end).ok_or(ErrorKind::Num)?;
                     let (low, high, sign) = if start <= end {
                         (start, end, 1.0)
                     } else {
@@ -995,7 +1005,7 @@ impl Evaluator<'_> {
                             remaining -= 1;
                         }
                     }
-                    date_from_serial(day).ok_or(ErrorKind::Num)?;
+                    date_in(dates, day).ok_or(ErrorKind::Num)?;
                     Ok(Value::Number(day))
                 }
             })(),
@@ -1024,7 +1034,12 @@ impl Evaluator<'_> {
             })(),
             "DATEVALUE" => self
                 .text(sheet, argument(0))
-                .and_then(|shown| parse_date(shown.trim()).ok_or(ErrorKind::Value))
+                .and_then(|shown| {
+                    parse_date(shown.trim())
+                        .map(|serial| dates.from_1900(serial))
+                        .filter(|serial| *serial >= 0.0)
+                        .ok_or(ErrorKind::Value)
+                })
                 .map(Value::Number),
             "TIMEVALUE" => self
                 .text(sheet, argument(0))
@@ -1032,8 +1047,12 @@ impl Evaluator<'_> {
                 .map(Value::Number),
             "YEARFRAC" => (|| {
                 let basis = integer(self.optional_number(sheet, argument(2), 0.0)?)?;
-                super::securities::year_fraction(number(0)?.floor(), number(1)?.floor(), basis)
-                    .map(Value::Number)
+                super::securities::year_fraction(
+                    dates.to_1900(number(0)?.floor()),
+                    dates.to_1900(number(1)?.floor()),
+                    basis,
+                )
+                .map(Value::Number)
             })(),
             _ => return None,
         })

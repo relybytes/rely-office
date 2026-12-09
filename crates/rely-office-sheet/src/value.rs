@@ -4,6 +4,8 @@
 //! What a cell holds: the input a person typed, the value it computes to, and how a value is
 //! shown.
 
+use rely_office_core::DateSystem;
+
 use crate::formula::{
     Expr, FormulaError, number_text, parse_formula_in, print_formula, print_formula_in,
 };
@@ -88,6 +90,15 @@ impl Value {
         }
     }
 
+    /// The value as a number, as [`Value::as_number`] reads it, with a date written as text
+    /// counted in `dates`: `"2026-10-27"` is 44860 in the 1904 system.
+    pub(crate) fn as_number_in(&self, dates: DateSystem) -> Result<f64, ErrorKind> {
+        match self {
+            Self::Text(text) => number_from_text_in(text, dates).ok_or(ErrorKind::Value),
+            other => other.as_number(),
+        }
+    }
+
     /// The value as text, as `&` sees it: a number to 15 significant digits, as Excel shows it.
     pub(crate) fn as_text(&self) -> Result<String, ErrorKind> {
         match self {
@@ -141,8 +152,15 @@ pub(crate) fn general_text(value: f64) -> String {
 
 /// The number a text stands for when a formula computes with it, as `VALUE` reads it: a
 /// number with grouping, a percentage, a currency or an accounting negative such as `(3)`, a
-/// date or a time. A `,` and no `.` is a decimal comma, as in Italian.
+/// date or a time. A `,` and no `.` is a decimal comma, as in Italian. A date is a serial of the
+/// 1900 system; [`number_from_text_in`] counts it in another.
 pub(crate) fn number_from_text(text: &str) -> Option<f64> {
+    number_from_text_in(text, DateSystem::Excel1900)
+}
+
+/// The number a text stands for, as [`number_from_text`] reads it, with a date counted in
+/// `dates`; a date before the first day of `dates` is no number.
+pub(crate) fn number_from_text_in(text: &str, dates: DateSystem) -> Option<f64> {
     let trimmed = text.trim();
     // The usual case, a plain number; Rust would also read words such as `inf`.
     if let Ok(number) = trimmed.parse::<f64>()
@@ -157,7 +175,7 @@ pub(crate) fn number_from_text(text: &str) -> Option<f64> {
         .strip_prefix('(')
         .and_then(|rest| rest.strip_suffix(')'))
     {
-        return number_from_text(inner)
+        return number_from_text_in(inner, dates)
             .filter(|number| *number >= 0.0)
             .map(|number| -number);
     }
@@ -170,7 +188,11 @@ pub(crate) fn number_from_text(text: &str) -> Option<f64> {
             .or_else(|| Locale::Italian.parse_number(bare))
     };
     number
-        .or_else(|| crate::dates::parse_date(trimmed))
+        .or_else(|| {
+            crate::dates::parse_date(trimmed)
+                .map(|serial| dates.from_1900(serial))
+                .filter(|serial| *serial >= 0.0)
+        })
         .or_else(|| crate::dates::parse_time(trimmed))
 }
 
@@ -205,16 +227,18 @@ impl Input {
         typed: &str,
         locale: Locale,
     ) -> Result<Option<(Self, Option<TypedLook>)>, FormulaError> {
-        Self::parse_typed_on(typed, locale, None)
+        Self::parse_typed_on(typed, locale, None, DateSystem::Excel1900)
     }
 
-    /// Read what a person typed, as [`Input::parse_typed`], on the day `today` (a serial): a day
-    /// and a month typed without the year (`27/10`, `1-2`) are a date of today's year, as Excel
-    /// reads them. Without a day known they stay text.
+    /// Read what a person typed, as [`Input::parse_typed`], on the day `today` (a serial of the
+    /// 1900 system): a day and a month typed without the year (`27/10`, `1-2`) are a date of
+    /// today's year, as Excel reads them. Without a day known they stay text. A date is the
+    /// serial `dates` counts it with; one before the first day of `dates` stays text.
     pub(crate) fn parse_typed_on(
         typed: &str,
         locale: Locale,
         today: Option<f64>,
+        dates: DateSystem,
     ) -> Result<Option<(Self, Option<TypedLook>)>, FormulaError> {
         if typed.is_empty() {
             return Ok(None);
@@ -236,10 +260,21 @@ impl Input {
         if let Some((number, look)) = locale.read_number(typed) {
             return Ok(Some((Self::Number(number), look)));
         }
+        // A serial of the 1900 system as `dates` counts it; a time alone is no day and stays.
+        let counted = |serial: f64| Some(dates.from_1900(serial)).filter(|serial| *serial >= 0.0);
         if let Some((serial, look)) = locale.read_date_time(typed) {
-            return Ok(Some((Self::Number(serial), Some(look))));
+            let serial = match look {
+                TypedLook::Date | TypedLook::DateTime => counted(serial),
+                _ => Some(serial),
+            };
+            if let Some(serial) = serial {
+                return Ok(Some((Self::Number(serial), Some(look))));
+            }
         }
-        if let Some(serial) = today.and_then(|today| locale.day_and_month(typed, today)) {
+        if let Some(serial) = today
+            .and_then(|today| locale.day_and_month(typed, today))
+            .and_then(counted)
+        {
             return Ok(Some((
                 Self::Number(serial),
                 Some(TypedLook::Code("dd-mmm".to_owned())),

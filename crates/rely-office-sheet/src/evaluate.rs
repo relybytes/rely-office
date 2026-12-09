@@ -14,10 +14,10 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use rely_office_core::CellRange;
+use rely_office_core::{CellRange, DateSystem};
 
 use crate::address::{CellRef, MAX_COLUMNS, MAX_ROWS};
-use crate::dates::{date_from_serial, serial_from_date};
+use crate::dates::{date_in, serial_in};
 use crate::formula::{BinaryOperator, Expr, RangeAddress, UnaryOperator};
 use crate::model::Workbook;
 use crate::value::{ErrorKind, Input, Value, significant};
@@ -152,7 +152,7 @@ impl<'a> FormulaContext<'a> {
 
 /// Whether two values compare as an operator says, as a formula compares them.
 pub(crate) fn holds(operator: BinaryOperator, left: &Value, right: &Value) -> bool {
-    binary(operator, left, right) == Value::Bool(true)
+    binary(operator, left, right, DateSystem::Excel1900) == Value::Bool(true)
 }
 
 struct Evaluator<'a> {
@@ -498,7 +498,7 @@ impl<'a> Evaluator<'a> {
                     .collect(),
             ),
             Expr::Unary(operator, operand) => {
-                let negate = |value: &Value| match value.as_number() {
+                let negate = |value: &Value| match value.as_number_in(self.workbook.dates) {
                     Ok(number) => Value::Number(match operator {
                         UnaryOperator::Plus => number,
                         UnaryOperator::Minus => -number,
@@ -507,12 +507,12 @@ impl<'a> Evaluator<'a> {
                 };
                 self.lift_one(sheet, operand, negate)
             }
-            Expr::Percent(operand) => {
-                self.lift_one(sheet, operand, |value| match value.as_number() {
+            Expr::Percent(operand) => self.lift_one(sheet, operand, |value| {
+                match value.as_number_in(self.workbook.dates) {
                     Ok(number) => Value::Number(number / 100.0),
                     Err(kind) => Value::Error(kind),
-                })
-            }
+                }
+            }),
             Expr::Binary(
                 operator @ (BinaryOperator::Range
                 | BinaryOperator::Intersect
@@ -525,12 +525,12 @@ impl<'a> Evaluator<'a> {
                 let right = self.evaluate(sheet, right);
                 match (left, right) {
                     (Operand::Value(left), Operand::Value(right)) => {
-                        Operand::Value(binary(*operator, &left, &right))
+                        Operand::Value(binary(*operator, &left, &right, self.workbook.dates))
                     }
                     (left, right) => match (self.operand_grid(left), self.operand_grid(right)) {
                         (Ok(left), Ok(right)) => {
                             Operand::Array(broadcast(&left, &right, |first, second| {
-                                binary(*operator, first, second)
+                                binary(*operator, first, second, self.workbook.dates)
                             }))
                         }
                         (Err(kind), _) | (_, Err(kind)) => Operand::Value(Value::Error(kind)),
@@ -749,7 +749,7 @@ impl<'a> Evaluator<'a> {
                     (Value::Error(kind), _) => error = Some(kind),
                     (Value::Empty | Value::Text(_) | Value::Bool(_), true)
                     | (Value::Empty, false) => {}
-                    (other, false) => match other.as_number() {
+                    (other, false) => match other.as_number_in(self.workbook.dates) {
                         Ok(number) => numbers.push(number),
                         Err(kind) => error = Some(kind),
                     },
@@ -761,7 +761,9 @@ impl<'a> Evaluator<'a> {
 
     fn number(&self, sheet: usize, argument: Option<&Expr>) -> Result<f64, ErrorKind> {
         match argument {
-            Some(argument) => self.scalar(sheet, argument).as_number(),
+            Some(argument) => self
+                .scalar(sheet, argument)
+                .as_number_in(self.workbook.dates),
             None => Err(ErrorKind::Value),
         }
     }
@@ -880,7 +882,9 @@ impl<'a> Evaluator<'a> {
                                 // Booleans and numbers as text typed as arguments count too.
                                 "COUNT" if !from_range => match &value {
                                     Value::Number(_) | Value::Bool(_) => true,
-                                    Value::Text(_) => value.as_number().is_ok(),
+                                    Value::Text(_) => {
+                                        value.as_number_in(self.workbook.dates).is_ok()
+                                    }
                                     _ => false,
                                 },
                                 "COUNT" => matches!(value, Value::Number(_)),
@@ -1226,11 +1230,15 @@ impl<'a> Evaluator<'a> {
                     if (0..1900).contains(&year) {
                         year += 1900;
                     }
-                    Value::Number(serial_from_date(year, part(1)?, part(2)?).ok_or(ErrorKind::Num)?)
+                    Value::Number(
+                        serial_in(self.workbook.dates, year, part(1)?, part(2)?)
+                            .ok_or(ErrorKind::Num)?,
+                    )
                 }
                 "YEAR" | "MONTH" | "DAY" => {
                     let (year, month, day) =
-                        date_from_serial(self.number(sheet, argument(0))?).ok_or(ErrorKind::Num)?;
+                        date_in(self.workbook.dates, self.number(sheet, argument(0))?)
+                            .ok_or(ErrorKind::Num)?;
                     #[allow(clippy::cast_precision_loss)]
                     Value::Number(match name {
                         "YEAR" => year,
@@ -1238,10 +1246,17 @@ impl<'a> Evaluator<'a> {
                         _ => day,
                     } as f64)
                 }
-                "TODAY" => {
-                    Value::Number(self.workbook.today.ok_or(ErrorKind::NotAvailable)?.floor())
-                }
-                "NOW" => Value::Number(self.workbook.today.ok_or(ErrorKind::NotAvailable)?),
+                "TODAY" => Value::Number(
+                    self.workbook
+                        .today_serial()
+                        .ok_or(ErrorKind::NotAvailable)?
+                        .floor(),
+                ),
+                "NOW" => Value::Number(
+                    self.workbook
+                        .today_serial()
+                        .ok_or(ErrorKind::NotAvailable)?,
+                ),
                 _ => match self.extended(sheet, name, arguments) {
                     Some(result) => result?,
                     None => return Err(ErrorKind::Name),
@@ -1448,19 +1463,21 @@ fn compare(left: &Value, right: &Value) -> Ordering {
     }
 }
 
-fn binary(operator: BinaryOperator, left: &Value, right: &Value) -> Value {
+/// A binary operator over two values; a date written as text counts in `dates`.
+fn binary(operator: BinaryOperator, left: &Value, right: &Value, dates: DateSystem) -> Value {
     if let Value::Error(kind) = left {
         return Value::Error(*kind);
     }
     if let Value::Error(kind) = right {
         return Value::Error(*kind);
     }
-    let arithmetic =
-        |apply: fn(f64, f64) -> Result<f64, ErrorKind>| match (left.as_number(), right.as_number())
-        {
-            (Ok(a), Ok(b)) => apply(a, b).map_or_else(Value::Error, Value::Number),
-            (Err(kind), _) | (_, Err(kind)) => Value::Error(kind),
-        };
+    let arithmetic = |apply: fn(f64, f64) -> Result<f64, ErrorKind>| match (
+        left.as_number_in(dates),
+        right.as_number_in(dates),
+    ) {
+        (Ok(a), Ok(b)) => apply(a, b).map_or_else(Value::Error, Value::Number),
+        (Err(kind), _) | (_, Err(kind)) => Value::Error(kind),
+    };
     match operator {
         BinaryOperator::Add => arithmetic(|a, b| Ok(a + b)),
         BinaryOperator::Subtract => arithmetic(|a, b| Ok(a - b)),
@@ -1586,7 +1603,7 @@ impl Criterion {
             };
         }
         matches!(
-            binary(self.operator, value, &self.operand),
+            binary(self.operator, value, &self.operand, DateSystem::Excel1900),
             Value::Bool(true)
         )
     }

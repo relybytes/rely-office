@@ -454,10 +454,14 @@ impl Evaluator<'_> {
     pub(super) fn securities(&self, sheet: usize, name: &str, arguments: &[Expr]) -> Answer {
         let argument = |index: usize| arguments.get(index);
         let number = |index: usize| self.number(sheet, argument(index));
-        let date = |index: usize| number(index).map(f64::trunc);
+        // The functions count dates in the 1900 system; a date they give is counted back.
+        let dates = self.workbook.dates;
+        let date = |index: usize| number(index).map(|serial| dates.to_1900(serial.trunc()));
         let optional = |index: usize, default: f64| match argument(index) {
             Some(omitted) if omitted.is_omitted() => Ok(default),
-            Some(expression) => self.scalar(sheet, expression).as_number(),
+            Some(expression) => self
+                .scalar(sheet, expression)
+                .as_number_in(self.workbook.dates),
             None => Ok(default),
         };
         let basis_at = |index: usize| -> Result<i64, ErrorKind> {
@@ -501,8 +505,8 @@ impl Evaluator<'_> {
                     "COUPDAYBS" => current.accrued,
                     "COUPDAYS" => current.length,
                     "COUPDAYSNC" => current.remaining,
-                    "COUPNCD" => current.coupons.next,
-                    "COUPPCD" => current.coupons.previous,
+                    "COUPNCD" => dates.from_1900(current.coupons.next),
+                    "COUPPCD" => dates.from_1900(current.coupons.previous),
                     _ => current.coupons.count,
                 })
             })(

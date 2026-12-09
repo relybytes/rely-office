@@ -149,7 +149,9 @@ impl Evaluator<'_> {
             match argument(index) {
                 None => Ok(default),
                 Some(omitted) if omitted.is_omitted() => Ok(default),
-                Some(expression) => self.scalar(sheet, expression).as_number(),
+                Some(expression) => self
+                    .scalar(sheet, expression)
+                    .as_number_in(self.workbook.dates),
             }
         };
         let flag = |index: usize| -> Result<bool, ErrorKind> {
@@ -161,7 +163,7 @@ impl Evaluator<'_> {
             grid(index)?
                 .into_iter()
                 .flatten()
-                .map(|value| value.as_number())
+                .map(|value| value.as_number_in(self.workbook.dates))
                 .collect()
         };
         Some((|| match name {
@@ -173,9 +175,11 @@ impl Evaluator<'_> {
                     values
                         .iter()
                         .map(|value| {
-                            value
-                                .as_bool()
-                                .or_else(|_| value.as_number().map(|number| number != 0.0))
+                            value.as_bool().or_else(|_| {
+                                value
+                                    .as_number_in(self.workbook.dates)
+                                    .map(|number| number != 0.0)
+                            })
                         })
                         .collect()
                 };

@@ -347,7 +347,10 @@ impl Evaluator<'_> {
             return Err(ErrorKind::Value);
         };
         let count = |argument: &Expr| -> Result<usize, ErrorKind> {
-            let number = self.scalar(sheet, argument).as_number()?.trunc();
+            let number = self
+                .scalar(sheet, argument)
+                .as_number_in(self.workbook.dates)?
+                .trunc();
             #[expect(
                 clippy::cast_precision_loss,
                 reason = "the spill limit is far below 2^52"

@@ -273,7 +273,9 @@ impl Evaluator<'_> {
         let number = |index: usize| self.number(sheet, argument(index));
         let optional = |index: usize, default: f64| match argument(index) {
             Some(omitted) if omitted.is_omitted() => Ok(default),
-            Some(expression) => self.scalar(sheet, expression).as_number(),
+            Some(expression) => self
+                .scalar(sheet, expression)
+                .as_number_in(self.workbook.dates),
             None => Ok(default),
         };
         let flag = |index: usize| -> Result<bool, ErrorKind> {
