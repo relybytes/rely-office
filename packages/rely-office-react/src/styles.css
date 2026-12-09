@@ -1285,6 +1285,10 @@
   pointer-events: none;
 }
 
+.rely-sheet-picture-frame {
+  overflow: hidden;
+}
+
 .rely-sheet-chart-frame {
   position: absolute;
   box-sizing: border-box;

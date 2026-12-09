@@ -104,3 +104,20 @@ describe('charts in the grid', () => {
     expect(new TextDecoder().decode(Uint8Array.from(atob(url.split(',')[1]!), (character) => character.charCodeAt(0)))).toBe('<svg>è</svg>');
   });
 });
+
+describe('pictures in frozen panes', () => {
+  test('a chart anchored in frozen rows is drawn in the frozen pane, over the cells it covers', async () => {
+    vi.stubGlobal('URL', { ...URL, createObjectURL: undefined, revokeObjectURL: undefined });
+    sheet.setFrozen(0, 3, 0);
+    const { container } = render(<SheetGrid sheet={sheet} />);
+    await waitFor(() => expect(container.querySelectorAll('.rely-sheet-pane-top img.rely-sheet-picture')).toHaveLength(1));
+  });
+
+  test('a chart outside the frozen columns is not drawn in their pane', async () => {
+    vi.stubGlobal('URL', { ...URL, createObjectURL: undefined, revokeObjectURL: undefined });
+    sheet.setFrozen(0, 0, 2);
+    const { container } = render(<SheetGrid sheet={sheet} />);
+    await waitFor(() => expect(container.querySelectorAll('img.rely-sheet-picture')).toHaveLength(1));
+    expect(container.querySelectorAll('.rely-sheet-pane-left img.rely-sheet-picture')).toHaveLength(0);
+  });
+});
