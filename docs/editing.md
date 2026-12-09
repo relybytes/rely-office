@@ -28,7 +28,7 @@ this crate read the file the same way:
 | --- | --- |
 | `heading` 1 to 6 | paragraph styles `Heading1` to `Heading6` (`heading 1` ...), with the look of Word's default template |
 | `paragraph` with `align` | a paragraph with `w:jc` |
-| `listItem` | `List Paragraph` with `w:numPr`; one numbering instance per `listId`, so each list counts from one; bullets and numbers by level (`1.`, `a.`, `i.`) |
+| `listItem` | `List Paragraph` with `w:numPr`; one numbering instance per `listId`, so each list counts from one and items with the same `listId` apart in the text go on counting; bullets and numbers by level (`1.`, `a.`, `i.`) |
 | `table` | `w:gridSpan` for column spans, `w:vMerge` with continuation cells for row spans, `w:tblHeader` for header rows; a table with no looks in `Table Grid` with equal columns over the text width, one with `columnWidthsTwips`, `borders` or `cellMarginsTwips` with its grid, `w:tblBorders` and `w:tblCellMar` and no grid style |
 | a cell's `fill`, `borders` and `verticalAlign` | `w:shd`, `w:tcBorders` and `w:vAlign` in its `w:tcPr` |
 | a paragraph's `format.borders` and `format.shading` | `w:pBdr` (`between` as `w:between`) and `w:shd` in its `w:pPr` |
@@ -208,8 +208,31 @@ Tested in `src/document/format-painter.test.tsx` and, shared, in `test/collab-ed
 - **Clear formatting**, in the context menu and the toolbar, removes `FORMATTING_MARKS` only
   (`removeFormattingMarks`) and turns the blocks into paragraphs: tracked changes, comment ranges
   and links stay.
+- **A picture deleted while changes are tracked** (or an equation, a note reference, a comment
+  anchor) goes at once instead of staying marked deleted (`markDeleted` in `track-changes.ts`):
+  the document tree records a tracked deletion of text only, so a picture kept marked deleted
+  would come back unmarked once the file is saved. Deleted text around it is still tracked.
 
-Tested in `src/document/editor-fixes.test.tsx`.
+Tested in `src/document/editor-fixes.test.tsx` and `test/document-editor-regressions.test.tsx`.
+
+### Lists, the style select and the line after the last block
+
+- **Lists keep their `listId`** from the editor back to the tree (`editorToDocumentTree`): two
+  lists apart in the text with the same id, as Word writes a numbered list that a paragraph or
+  another list interrupts, stay one numbering instance, so a list that counted `1. 2.` before a
+  paragraph goes on with `3.` after it, as in the file that was opened. A list made in the editor
+  has no id and gets a new one, so it counts from one.
+- **The Text style select** names the named style before the heading level: Word's Title, which
+  the reader keeps as a top heading with the `title` style, reads Title, not Heading 1.
+- **The line after the last block**: the editor keeps an empty paragraph after a last list, table
+  or heading (`RelyTrailingParagraph`, in place of StarterKit's `TrailingNode`), so there is a line
+  to type on below it. That paragraph is the editor's: `editorToDocumentTree` leaves it out while
+  it stays empty, and adding it is not reported to `onChange`, so opening a file and saving it adds
+  nothing. A remote change of a shared document never adds it; the client that made the last
+  block does.
+
+Tested in `test/document-editor-regressions.test.tsx` and `test/document-roundtrip.test.ts` (with
+a docx made by python-docx when python-docx is installed).
 
 ## Writing an odt
 
