@@ -63,19 +63,19 @@ A document is a `Uint8Array` (a Node `Buffer` is one), an `ArrayBuffer` or any t
 
 | Function | Reads | Returns |
 | --- | --- | --- |
-| `detectFormat(bytes, fileName?)` | anything | `'docx' \| 'xlsx' \| 'pptx' \| 'odt' \| 'ods' \| 'odp' \| 'doc' \| 'xls' \| 'ppt' \| 'csv' \| 'tsv' \| 'unknown'` |
+| `detectFormat(bytes, fileName?)` | anything | `'docx' \| 'xlsx' \| 'pptx' \| 'odt' \| 'ods' \| 'odp' \| 'doc' \| 'xls' \| 'xmlss' \| 'ppt' \| 'csv' \| 'tsv' \| 'md' \| 'html' \| 'rboard' \| 'unknown'` (`xmlss` is Excel 2003 XML) |
 | `extractText(bytes, fileName?, limits?)` | every format above | `{ format, text, truncated }` |
-| `readSheets(bytes, fileName?, limits?)` | xlsx, xls, ods, csv, tsv | `{ format, sheets: [{ name, rows, totalRows, totalColumns }], date1904 }` |
+| `readSheets(bytes, fileName?, limits?)` | xlsx, xls, Excel 2003 XML, ods, csv, tsv | `{ format, sheets: [{ name, rows, totalRows, totalColumns }], date1904 }` |
 | `readDocumentTree(bytes, limits?, options?, fileName?)` | docx, doc (Word 97-2003, 6 and 95), odt; Markdown and HTML given their name | `{ blocks, media, report, notes, headersFooters, page, sections?, comments?, objects? }` |
 | `readPresentation(bytes, limits?)` | pptx, odp, ppt | `{ widthEmu, heightEmu, slides, media, truncated }` |
-| `render(bytes, fileName?, options?)` | docx, doc, odt, xlsx, xls, ods, csv, tsv, pptx, ppt, odp (layout); a doc or ppt that cannot be read (text) | `{ format, fidelity, pageCount, truncated, pdf, thumbnail, pageImages }` |
+| `render(bytes, fileName?, options?)` | docx, doc, odt, xlsx, xls, Excel 2003 XML, ods, csv, tsv, pptx, ppt, odp (layout); a doc or ppt that cannot be read (text) | `{ format, fidelity, pageCount, truncated, pdf, thumbnail, pageImages }` |
 | `writeDocx({ blocks, media?, page?, sections?, comments?, objects? })` | a document tree | the docx bytes |
 | `writeOdt(tree)`, `writeMarkdown(tree)`, `writeHtml(tree, title?)` | a document tree | the odt bytes, the Markdown or the HTML page as UTF-8 bytes |
 | `writePptx({ widthEmu, heightEmu, slides, media? })`, `writeOdp(...)` | slides | the pptx or the odp bytes |
 | `fontStack(family, generic?)`, `fontSubstitute(family, generic?)` | a font family | a CSS stack ending with the bundled family of the same metrics, or that family |
 | `convertToDocx(bytes, limits?)` | doc, odt, docx | the docx bytes |
 | `convertToPptx(bytes, limits?)` | ppt, odp, pptx | the pptx bytes |
-| `createSheet(options?)`, `openSheet(bytes, fileName?, options?)` | xlsx, xls, ods, csv, tsv | a `SheetDocument` |
+| `createSheet(options?)`, `openSheet(bytes, fileName?, options?)` | xlsx, xls, Excel 2003 XML (read only: `save` writes an xlsx), ods, csv, tsv | a `SheetDocument` |
 | `version` | | the library version |
 
 The bytes decide the format; the file name only tells CSV from TSV, which carry no signature.

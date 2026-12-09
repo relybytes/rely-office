@@ -17,6 +17,8 @@ export type DocumentFormat =
   | 'odp'
   | 'doc'
   | 'xls'
+  /** Excel 2003 XML (SpreadsheetML), read only: saving writes an xlsx. */
+  | 'xmlss'
   | 'ppt'
   | 'csv'
   | 'tsv'
