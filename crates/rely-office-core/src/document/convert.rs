@@ -1088,7 +1088,7 @@ impl<'a, 'p> Converter<'a, 'p> {
         };
         // The size in EMU is kept when whole pixels do not say it; a floating picture keeps it
         // in its anchor.
-        let exact = |emus: i64| emus.unsigned_abs() % EMUS_PER_PIXEL == 0;
+        let exact = |emus: i64| emus.unsigned_abs().is_multiple_of(EMUS_PER_PIXEL);
         let picture = PictureLook {
             extent_emu: emus("cx")
                 .zip(emus("cy"))
@@ -1826,7 +1826,7 @@ fn continued_paragraph(
 }
 
 /// The crop (`a:srcRect`), rotation and mirroring (`a:xfrm`) of a picture's `a:graphicData`.
-fn picture_look(graphic_data: Option<&Element>) -> PictureLook {
+pub(crate) fn picture_look(graphic_data: Option<&Element>) -> PictureLook {
     let Some(data) = graphic_data else {
         return PictureLook::default();
     };
