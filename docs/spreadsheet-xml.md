@@ -139,8 +139,11 @@ and the tab colour of the format are not read.
 `Limits::max_input_bytes` bounds the input. A workbook holds at most `MAX_XML_SHEETS` (256) sheets
 and `MAX_XML_CELLS` (2,000,000) cells with content, past which reading fails with `TooLarge`, as the
 editable model's own limits do. Past 2,000,000 styled cells, 100,000 merges, 65,536 comments,
-65,536 styles, 10,000 names and 100,000 rows given a height or a style per sheet (a `ss:Span` over
-the whole grid included) the rest is left out.
+65,536 styles, 10,000 names, 100,000 rows given a height or a style per sheet (a `ss:Span` over
+the whole grid included), 65,536 columns given a width or hidden per sheet (counted over every
+`Column`, spans included), 1,024 `Column` styles per sheet and 100,000 array formulas per sheet
+the rest is left out. An array formula whose `ss:ArrayRange` is a single cell spills nothing and is
+read as a plain formula.
 
 ## Trying it
 

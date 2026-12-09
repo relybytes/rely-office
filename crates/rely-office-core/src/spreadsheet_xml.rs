@@ -48,6 +48,13 @@ const MAX_COMMENTS: usize = 65_536;
 const MAX_NAMES: usize = 10_000;
 /// The most rows of a sheet given a height or a style, a `ss:Span` over a million rows included.
 const MAX_ROW_ENTRIES: usize = 100_000;
+/// The most columns of a sheet given a width or hidden, counted over every `Column`, so that many
+/// `ss:Span`s over the whole grid cannot keep the reader busy.
+const MAX_COLUMN_ENTRIES: usize = 65_536;
+/// The most `Column` styles of a sheet: each cell without a style of its own looks them up in turn.
+const MAX_COLUMN_STYLES: usize = 1_024;
+/// The most array formulas of a sheet, as the xlsx and ods readers keep.
+const MAX_ARRAY_FORMULAS: usize = 100_000;
 /// Excel's tallest row, 409 points, in twentieths.
 const MAX_ROW_HEIGHT: u32 = 8_180;
 /// The height and width a hidden row or column shows with again when none is given.
@@ -324,6 +331,7 @@ struct SheetBuild {
     next_row: u32,
     next_column: u32,
     row_entries: usize,
+    column_entries: usize,
     styled_cells: usize,
 }
 
@@ -564,6 +572,10 @@ impl Parser {
             }
             let shown = width.map(width_of_points);
             for column in first..=last {
+                if sheet.column_entries >= MAX_COLUMN_ENTRIES {
+                    break;
+                }
+                sheet.column_entries += 1;
                 let slot = usize::try_from(column).unwrap_or(usize::MAX);
                 if hidden {
                     sheet.layout.column_widths[slot] = Some(0);
@@ -576,7 +588,9 @@ impl Parser {
                 }
             }
         }
-        if let Some(style) = style {
+        if let Some(style) = style
+            && sheet.layout.column_styles.len() < MAX_COLUMN_STYLES
+        {
             sheet.layout.column_styles.push((first, last, style));
         }
         Ok(())
@@ -701,9 +715,12 @@ impl Parser {
             .formula
             .as_deref()
             .and_then(|formula| excel_formula_from_r1c1(formula, cell.row, cell.column));
+        // A range of one cell spills nothing, so only wider ones are kept.
         if let (Some(_), Some(array)) = (&formula, &cell.array)
+            && sheet.layout.array_formulas.len() < MAX_ARRAY_FORMULAS
             && let Some(range) = excel_formula_from_r1c1(array, cell.row, cell.column)
                 .and_then(|range| CellRange::parse(&range))
+            && (range.first_row != range.last_row || range.first_column != range.last_column)
         {
             sheet
                 .layout
