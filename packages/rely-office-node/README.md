@@ -312,7 +312,8 @@ docx, a doc and an odt give the same tree; `writeDocx` writes it back as a docx.
   `justify`, absent when unset), `listItem` (`ordered`, `level` from 0,
   `listId`: consecutive items with the same id form one list), `table` (rows with `header`, cells
   with `colSpan`, `rowSpan` and their own blocks), `blockquote` (consecutive quote paragraphs),
-  `codeBlock` (consecutive code paragraphs as lines of `text`), `horizontalRule`.
+  `codeBlock` (consecutive code paragraphs as lines of `text`, with the `language` a Markdown
+  fence or an HTML class names), `horizontalRule`.
 - **Inline content**: `text` with optional `marks` (`bold`, `italic`, `underline`, `strike`,
   `code`, `superscript`, `subscript`, `textStyle` with `fontFamily`, `fontSize` and `color`,
   `highlight` with `color`, `link` with `href`, `comment` with the index of its comment, and with

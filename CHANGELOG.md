@@ -3,6 +3,21 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## Unreleased
+
+### Added
+
+- Documents: a code block keeps its language. `Block::CodeBlock` has a `language: Option<String>`
+  (`{ type: 'codeBlock'; text: string; language?: string }` in TypeScript, left out of the JSON
+  when there is none), read from the info string of a Markdown fence and from a
+  `class="language-x"` or `class="lang-x"` on an HTML `code` or `pre`, and written back as
+  ` ```x ` and `<pre><code class="language-x">`. `DocumentEditor` keeps it in the `language`
+  attribute of its `codeBlock` node, and a PDF or PNG colours the code of a language Typst knows.
+  `code_language` in `rely-office-core` keeps only a first word of 1 to 32 letters, digits or
+  `_ + # . -`, so a hostile info string or class is no language. Two code paragraphs in a row join
+  into one block only when their languages match. A docx, a doc and an odt have no place for the
+  language: it is not read from them nor written to them.
+
 ## 0.20.0
 
 ### Changed
