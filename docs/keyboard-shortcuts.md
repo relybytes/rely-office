@@ -89,8 +89,8 @@ tracked change; only what this person types is.
 | Keys | What they do |
 | --- | --- |
 | Ctrl+C | Copy the selection as tab-separated text. Inside the workbook a paste moves the formulas' relative references. The copied range is framed by a dashed line. |
-| Ctrl+X | Cut: the range is framed and nothing goes yet. The paste moves the cells (`moveRange`): values, formulas, look and comments, the source left empty, as one undo step; the formulas keep reading the cells they read, and those that read the moved cells follow them (see `editing.md`). A cut pastes once, and any other change of the workbook (an edit, an undo, another client's operation) calls it off, as in Excel. A copy is forgotten when its sheet moved or went. |
-| Ctrl+V | Paste at the active cell: the workbook's own copy or cut, else text from elsewhere as typed cells. |
+| Ctrl+X | Cut: the range is framed and nothing goes yet. The paste moves the cells (`moveRange`): values, formulas, look and comments, the source left empty, as one undo step; the formulas keep reading the cells they read, and those that read the moved cells follow them (see `editing.md`). A cut pastes once (its text, still on the system clipboard, brings nothing back after), and any other change of the workbook (an edit, an undo, another client's operation) calls it off, as in Excel. A copy is forgotten when its sheet moved or went. |
+| Ctrl+V | Paste at the top-left cell of the selection, the pasted cells chosen after: the workbook's own copy (repeated over a larger selection that holds it a whole number of times) or cut, else text from elsewhere as typed cells, else the first table of an HTML clipboard. A copy leaves out the rows a filter hides. |
 | Ctrl+C, Ctrl+X in the cell editor or the formula bar | The browser's copy and cut of the text chosen there. |
 | Ctrl+Z | Undo (this client's changes in a shared workbook). |
 | Ctrl+Y, Ctrl+Shift+Z | Redo. |
@@ -98,10 +98,12 @@ tracked change; only what this person types is.
 | Delete, Backspace | Clear the selection, or remove the chosen chart. |
 | Ctrl+D | Fill down from the first row of the selection; on one row, from the row above. Ctrl+D is fill down here, not duplicate. |
 | Ctrl+R | Fill right from the first column; on one column, from the column to the left. |
-| Escape | Closes the choices of a list validation first, the focus back on the grid. Else leaves the cell editor without writing. On the grid: deselects a chart, stops the format painter, else takes the copy frame away, calls off a cut and shrinks the selection to the active cell. |
+| Escape | Closes the choices of a list validation first, the focus back on the grid. Else leaves the cell editor without writing, a refused edit included, also from the grid. Stops a drag of the fill handle. On the grid: deselects a chart, stops the format painter, else takes the copy frame away, calls off a cut and shrinks the selection to the active cell. |
 | Alt+Down | On a cell with a list validation, from the grid or the cell editor: open its choices. Arrows, Home, End and typing move through them, Enter or Space choose, Escape or Tab close. |
-| F2 | Edit the active cell. Typing a character (AltGr ones included) replaces it. |
-| Enter, Shift+Enter, Tab, Shift+Tab | Move down, up, right and left, as in Excel; in the editor they write the cell first. |
+| F2 | Edit the active cell (Edit mode: the arrows move the caret). Typing a character (AltGr ones included) replaces it (Enter mode: the arrows write the cell and move, or point at cells in a formula). |
+| Enter, Shift+Enter, Tab, Shift+Tab | Move down, up, right and left, as in Excel; in the editor they write the cell first. In a chosen range they move the active cell inside it, wrapping round, and keep the range. An Enter after a run of Tabs goes back to the column the run started from. |
+| Ctrl+Enter | In the editor: write the entry into every chosen cell, formulas moving with each cell. |
+| Arrows while typing a formula | After `=`, an operator, `(` or a separator, point at a cell and put its reference in; Shift grows it to a range. |
 | Arrows, Shift+Arrows | Move, extend. Hidden and filtered-out rows and columns are passed over, by the arrows, Tab, Enter, Page Up and Page Down alike. |
 | Ctrl+Arrows | Jump to the edge of the data: the end of the run of filled cells, or the next filled cell past a gap. With Shift, extend. |
 | Home, Ctrl+Home, Ctrl+End | First column of the row, A1, the last used cell. |

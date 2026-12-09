@@ -114,34 +114,49 @@ export function rowHeightPixels(points: number): number {
  * Offsets are sums of sizes from the first; the overrides are few, so they are summed directly.
  */
 export class GridAxis {
-  private readonly overrides: [number, number][];
+  /** The indexes of a size of their own, in order. */
+  private readonly indexes: number[];
+  /** The sizes of their own, by index. */
+  private readonly sizes: Map<number, number>;
+  /** `deltas[k]`: what the first `k` overrides add to the default sizes before them. */
+  private readonly deltas: number[];
+  private readonly smallest: number;
 
   constructor(
     readonly defaultSize: number,
     sizes: Iterable<[number, number]>,
   ) {
-    this.overrides = [...sizes].filter(([, size]) => size !== defaultSize).sort((a, b) => a[0] - b[0]);
+    const overrides = [...new Map(sizes)].filter(([, size]) => size !== defaultSize).sort((a, b) => a[0] - b[0]);
+    // Offsets are asked for every cell drawn: a workbook from Excel often gives every row a
+    // height of its own, so they come from running sums found by a binary search, not a scan.
+    this.indexes = overrides.map(([at]) => at);
+    this.sizes = new Map(overrides);
+    this.deltas = [0];
+    for (const [, size] of overrides) this.deltas.push(this.deltas[this.deltas.length - 1]! + size - defaultSize);
+    this.smallest = overrides.reduce((smallest, [, size]) => (size > 0 ? Math.min(smallest, size) : smallest), defaultSize);
   }
 
   size(index: number): number {
-    const override = this.overrides.find(([at]) => at === index);
-    return override === undefined ? this.defaultSize : override[1];
+    return this.sizes.get(index) ?? this.defaultSize;
   }
 
   /** Where an index starts. */
   offset(index: number): number {
-    let offset = index * this.defaultSize;
-    for (const [at, size] of this.overrides) {
-      if (at >= index) break;
-      offset += size - this.defaultSize;
+    // How many overrides come before `index`.
+    let low = 0;
+    let high = this.indexes.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (this.indexes[middle]! < index) low = middle + 1;
+      else high = middle;
     }
-    return offset;
+    return index * this.defaultSize + this.deltas[low]!;
   }
 
   /** The index at an offset; past the end, the index the offset would reach. */
   indexAt(offset: number): number {
     let low = 0;
-    let high = Math.max(1, Math.ceil(offset / Math.max(1, this.minimumSize())) + 1);
+    let high = Math.max(1, Math.ceil(offset / Math.max(1, this.smallest)) + 1);
     while (this.offset(high) <= offset) high *= 2;
     while (low < high) {
       const middle = Math.floor((low + high + 1) / 2);
@@ -149,10 +164,6 @@ export class GridAxis {
       else high = middle - 1;
     }
     return low;
-  }
-
-  private minimumSize(): number {
-    return this.overrides.reduce((smallest, [, size]) => (size > 0 ? Math.min(smallest, size) : smallest), this.defaultSize);
   }
 }
 
@@ -198,4 +209,53 @@ export function parseTabSeparated(text: string): string[][] {
   row.push(field);
   rows.push(row);
   return rows;
+}
+
+/** The window a name like `B2`, `b2:c4` or `C4:B2` names, as the name box takes it, or null. */
+export function parseRangeName(name: string): CellWindow | null {
+  const [first, second, ...rest] = name.split(':');
+  if (first === undefined || rest.length > 0) return null;
+  const from = parseCellName(first);
+  const to = second === undefined ? from : parseCellName(second);
+  if (!from || !to) return null;
+  return windowBetween(from, to);
+}
+
+/**
+ * The cells of the first table of an HTML clipboard, as rows of their text: what a page or a
+ * spreadsheet that puts no plain text on the clipboard gives. Null when there is no table.
+ */
+export function htmlTableRows(html: string): string[][] | null {
+  if (typeof DOMParser === 'undefined') return null;
+  const table = new DOMParser().parseFromString(html, 'text/html').querySelector('table');
+  if (!table) return null;
+  const rows = [...table.querySelectorAll('tr')].map((row) =>
+    [...row.querySelectorAll('td, th')].map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim()),
+  );
+  const filled = rows.filter((row) => row.length > 0);
+  return filled.length > 0 ? filled : null;
+}
+
+/**
+ * A formula written `rows` rows and `columns` columns away, its relative references moved as a
+ * paste or Ctrl+Enter moves them: `$` keeps a row or a column, a reference moved off the sheet
+ * becomes `#REF!`, and what stands in quotes is left alone.
+ */
+export function shiftFormula(formula: string, rows: number, columns: number): string {
+  if (!formula.startsWith('=') || (rows === 0 && columns === 0)) return formula;
+  const reference = /(^|[^A-Za-z0-9_.$])(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})(?![A-Za-z0-9_(])/g;
+  const shift = (part: string) =>
+    part.replace(reference, (_whole: string, before: string, fixedColumn: string, letters: string, fixedRow: string, digits: string) => {
+      const column = [...letters.toUpperCase()].reduce((value, letter) => value * 26 + letter.charCodeAt(0) - 64, 0) - 1;
+      const row = Number(digits) - 1;
+      const movedColumn = fixedColumn ? column : column + columns;
+      const movedRow = fixedRow ? row : row + rows;
+      if (movedColumn < 0 || movedRow < 0) return `${before}#REF!`;
+      return `${before}${fixedColumn}${columnName(movedColumn)}${fixedRow}${movedRow + 1}`;
+    });
+  // Texts in double quotes and sheet names in single quotes are kept as they are.
+  return formula
+    .split(/("(?:[^"]|"")*"|'(?:[^']|'')*')/)
+    .map((part, index) => (index % 2 === 1 ? part : shift(part)))
+    .join('');
 }

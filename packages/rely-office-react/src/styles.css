@@ -1142,6 +1142,7 @@
 }
 
 .rely-sheet-formula-bar {
+  position: relative;
   display: flex;
   gap: 6px;
   padding: 4px 8px;
@@ -1172,6 +1173,19 @@
   padding: 4px 8px;
   background: #fff5f5;
   color: var(--rely-danger);
+}
+
+/* A refused edit floats over the grid under the formula bar, so the grid does not move. */
+.rely-sheet-message-floating {
+  position: absolute;
+  top: 100%;
+  right: 8px;
+  left: 8px;
+  z-index: 6;
+  border: 1px solid var(--rely-danger);
+  border-radius: var(--rely-radius);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  pointer-events: none;
 }
 
 .rely-sheet-formula-wrap {
@@ -1221,28 +1235,32 @@
 .rely-sheet-resize-column,
 .rely-sheet-resize-row {
   position: absolute;
-  z-index: 1;
+  z-index: 2;
 }
 
+/* An 8 pixel grab zone across the border, the line drawn in its middle on hover. */
 .rely-sheet-resize-column {
   top: 0;
-  right: -3px;
+  right: -4px;
   bottom: 0;
-  width: 6px;
+  width: 8px;
   cursor: col-resize;
 }
 
 .rely-sheet-resize-row {
   right: 0;
-  bottom: -3px;
+  bottom: -4px;
   left: 0;
-  height: 6px;
+  height: 8px;
   cursor: row-resize;
 }
 
-.rely-sheet-resize-column:hover,
+.rely-sheet-resize-column:hover {
+  background: linear-gradient(to right, transparent 3px, var(--rely-accent) 3px, var(--rely-accent) 5px, transparent 5px);
+}
+
 .rely-sheet-resize-row:hover {
-  background: var(--rely-accent);
+  background: linear-gradient(to bottom, transparent 3px, var(--rely-accent) 3px, var(--rely-accent) 5px, transparent 5px);
 }
 
 .rely-sheet-fill-handle {
@@ -1950,6 +1968,15 @@
   .rely-sheet-marquee {
     animation: none;
   }
+}
+
+/* The cells a formula being typed points at. */
+.rely-sheet-point {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  border: 2px dashed #1e8e3e;
+  pointer-events: none;
 }
 
 .rely-sheet-active {
@@ -3350,6 +3377,20 @@
   display: inline-flex;
   flex-shrink: 0;
   width: 14px;
+}
+
+.rely-context-menu-swatch {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--rely-border, #d0d7de);
+  border-radius: 3px;
+}
+
+/* "No colour": an empty square crossed by a line. */
+.rely-context-menu-swatch-none {
+  background: linear-gradient(to top right, transparent 45%, var(--rely-danger, #cf222e) 45%, var(--rely-danger, #cf222e) 55%, transparent 55%);
 }
 
 .rely-context-menu-shortcut {

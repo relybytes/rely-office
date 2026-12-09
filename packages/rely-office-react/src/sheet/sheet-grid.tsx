@@ -46,10 +46,12 @@ import {
   columnWidthPixels,
   coverMerges,
   fillTarget,
-  parseCellName,
+  htmlTableRows,
+  parseRangeName,
   parseTabSeparated,
   rowHeightPixels,
   rowHeightPoints,
+  shiftFormula,
   toTabSeparated,
   windowBetween,
   type CellPosition,
@@ -114,6 +116,11 @@ interface Selection {
    * and `all` when Ctrl+A chose the whole sheet.
    */
   whole?: 'rows' | 'columns' | 'all';
+  /**
+   * The active cell when Enter or Tab moved it inside the selected range, which stays chosen,
+   * as in Excel; the anchor otherwise.
+   */
+  active?: CellPosition;
 }
 
 type Axis = 'row' | 'column';
@@ -136,9 +143,25 @@ interface Painter {
   sticky: boolean;
 }
 
+/** The cells a formula being typed points at, and where their reference stands in its text. */
+interface Pointed {
+  start: number;
+  end: number;
+  anchor: CellPosition;
+  focus: CellPosition;
+}
+
 interface Editing extends CellPosition {
   text: string;
   source: 'cell' | 'bar';
+  /**
+   * `enter` when the edit started from a key typed on the cell: the arrows then write it and
+   * move, or point at cells in a formula, as Excel's Enter mode; `edit` (F2, a double click, the
+   * bar) leaves the arrows to the caret.
+   */
+  mode: 'enter' | 'edit';
+  /** The reference the last click or arrow put in the formula, replaced by the next one. */
+  point?: Pointed;
 }
 
 interface Resizing {
@@ -264,6 +287,46 @@ interface CopiedRange {
   window: CellWindow;
   /** A cut moves the cells on its paste, once; a copy copies them, formulas following. */
   mode: 'copy' | 'cut';
+  /** The rows of `window` the copy took, when a filter hid some of them: they paste one under another. */
+  rows?: number[];
+}
+
+/** Clipboard text compared without its line ends, which Windows turns into CRLF. */
+function clipboardKey(text: string): string {
+  return text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+}
+
+/** Whether a formula's caret stands where a reference can go: after `=`, an operator, `(` or a separator. */
+function pointable(text: string, caret: number): boolean {
+  if (!text.startsWith('=') || caret < 1) return false;
+  const before = text.slice(0, caret).trimEnd();
+  const after = text.slice(caret);
+  return /[=(,;+\-*/^&<>:]$/.test(before) && !/^[A-Za-z0-9_$.!]/.test(after);
+}
+
+/**
+ * The next cell of a chosen range after `from`: Enter goes down the columns, Tab along the
+ * rows, Shift backwards, wrapping round at the ends, as Excel moves the active cell in a range.
+ */
+function advanceInRange(window: CellWindow, from: CellPosition, key: 'Enter' | 'Tab', backwards: boolean): CellPosition {
+  const step = backwards ? -1 : 1;
+  let { row, column } = from;
+  if (key === 'Enter') {
+    row += step;
+    if (row > window.bottom || row < window.top) {
+      row = backwards ? window.bottom : window.top;
+      column += step;
+      if (column > window.right || column < window.left) column = backwards ? window.right : window.left;
+    }
+  } else {
+    column += step;
+    if (column > window.right || column < window.left) {
+      column = backwards ? window.right : window.left;
+      row += step;
+      if (row > window.bottom || row < window.top) row = backwards ? window.bottom : window.top;
+    }
+  }
+  return { row, column };
 }
 
 interface SheetGridViewProps extends SheetGridProps {
@@ -391,6 +454,14 @@ const SheetGridView = forwardRef(function SheetGridView(
   const pendingCopy = useRef<'copy' | 'cut' | null>(null);
   // Set while an edit is being closed on purpose, so the blur that follows does not commit it.
   const closing = useRef(false);
+  // The text of a cut already pasted: Excel empties the clipboard then, so it pastes nothing more.
+  const pastedCut = useRef<string | null>(null);
+  // The column a run of Tabs started from, where the Enter that ends the row goes back to.
+  const tabStart = useRef<number | null>(null);
+  // Set while the mouse drags over cells to point a formula at a range.
+  const pointing = useRef(false);
+  // A press on a row or column header not yet let go: passing over others chooses them too.
+  const headerSelecting = useRef<{ axis: Axis; from: number } | null>(null);
 
   // The sheet shown at the last render, by name: what `settleAfterChange` keeps open.
   const openSheet = useRef({ name: '', index: 0 });
@@ -474,6 +545,8 @@ const SheetGridView = forwardRef(function SheetGridView(
     () => coverMerges(windowBetween(selection.anchor, selection.focus), workbook.merges),
     [selection, workbook.merges],
   );
+  // The active cell: where typing writes and Enter or Tab moves from.
+  const active = selection.active ?? selection.anchor;
   // Read by the window's mouseup, which outlives a render.
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
@@ -585,14 +658,15 @@ const SheetGridView = forwardRef(function SheetGridView(
 
   /** Why rely-office refused an edit, in the grid's words when it has its own. */
   const refusal = useCallback(
-    (error: unknown): string =>
-      reportEngineFailure(error)
-        ? words.engineFailed
-        : error instanceof WorkbookTooLargeToEditError
-          ? words.tooLargeToEdit(error.limit)
-          : error instanceof Error
-            ? error.message
-            : String(error),
+    (error: unknown): string => {
+      if (reportEngineFailure(error)) return words.engineFailed;
+      if (error instanceof WorkbookTooLargeToEditError) return words.tooLargeToEdit(error.limit);
+      if (error instanceof RelyOfficeError && error.code === 'INVALID_FORMULA') {
+        const found = /^invalid formula at character (\d+): (.+)$/.exec(error.message);
+        if (found) return words.invalidFormula(Number(found[1]), words.formulaErrors[found[2]!] ?? found[2]!);
+      }
+      return error instanceof Error ? error.message : String(error);
+    },
     [words, reportEngineFailure],
   );
 
@@ -632,26 +706,114 @@ const SheetGridView = forwardRef(function SheetGridView(
     [mutate, sheet, workbook.index],
   );
 
-  useEffect(() => {
-    const release = () => {
-      const selecting = dragging.current;
-      dragging.current = false;
-      if (selecting && painterRef.current) paint(selectedRef.current);
-      // The fill runs here, not in a state updater, which React may call twice.
+  /**
+   * End a drag of the fill handle: `apply` fills the target, else the drag is dropped. It runs
+   * here, not in a state updater, which React may call twice; the second of a pointerup and the
+   * mouseup that follows it finds nothing left to do.
+   */
+  const endFill = useCallback(
+    (apply: boolean) => {
       const current = fillingRef.current;
       if (!current) return;
       fillingRef.current = null;
       setFilling(null);
+      if (!apply) return;
       const { source, target } = current;
       const grew =
         source.top !== target.top || source.left !== target.left || source.bottom !== target.bottom || source.right !== target.right;
       if (grew && mutate(() => sheet.fillRange(workbook.index, source, target))) {
         setSelection({ anchor: { row: target.top, column: target.left }, focus: { row: target.bottom, column: target.right } });
       }
+    },
+    [mutate, sheet, workbook.index],
+  );
+  const endFillRef = useRef(endFill);
+  endFillRef.current = endFill;
+
+  /** Aim the fill at a cell: the target changes, and the grid draws again, only when it moved. */
+  const aimFill = useCallback((cell: CellPosition) => {
+    const fill = fillingRef.current;
+    if (!fill) return;
+    const target = fillTarget(fill.source, cell);
+    const same =
+      target.top === fill.target.top && target.left === fill.target.left && target.bottom === fill.target.bottom && target.right === fill.target.right;
+    if (same) return;
+    const next = { ...fill, target };
+    fillingRef.current = next;
+    setFilling(next);
+  }, []);
+
+  useEffect(() => {
+    const release = () => {
+      const selecting = dragging.current;
+      dragging.current = false;
+      pointing.current = false;
+      headerSelecting.current = null;
+      if (selecting && painterRef.current) paint(selectedRef.current);
+      endFill(true);
     };
     window.addEventListener('mouseup', release);
     return () => window.removeEventListener('mouseup', release);
-  }, [mutate, sheet, workbook.index, paint]);
+  }, [endFill, paint]);
+
+  /** The cell under a point of the window, over whichever pane it is; past the grid, its nearest. */
+  const cellAtPoint = (x: number, y: number): CellPosition => {
+    const element = viewport.current;
+    const box = element?.getBoundingClientRect();
+    const localX = x - (box?.left ?? 0);
+    const localY = y - (box?.top ?? 0);
+    const canvasX = localX < frozenWidth ? localX : localX + (element?.scrollLeft ?? 0);
+    const canvasY = localY < frozenHeight ? localY : localY + (element?.scrollTop ?? 0);
+    return {
+      row: Math.min(rowCount - 1, rows.indexAt(Math.max(0, canvasY))),
+      column: Math.min(columnCount - 1, columns.indexAt(Math.max(0, canvasX))),
+    };
+  };
+  const cellAtPointRef = useRef(cellAtPoint);
+  cellAtPointRef.current = cellAtPoint;
+
+  // A drag of the fill handle by a pointer: the target follows at most once a frame, however
+  // many moves come, and the release fills wherever it happens; a cancelled pointer or a
+  // window losing the focus drops the drag.
+  const fillActive = filling !== null;
+  useEffect(() => {
+    if (!fillActive) return;
+    let frame: number | null = null;
+    let last: { x: number; y: number } | null = null;
+    const aim = () => {
+      frame = null;
+      if (last) aimFill(cellAtPointRef.current(last.x, last.y));
+    };
+    const schedule = (run: () => void): number =>
+      typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : (setTimeout(run, 16) as unknown as number);
+    const unschedule = (id: number) =>
+      typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame(id) : clearTimeout(id);
+    const move = (event: PointerEvent) => {
+      last = { x: event.clientX, y: event.clientY };
+      if (frame === null) frame = schedule(aim);
+    };
+    const up = (event: PointerEvent) => {
+      if (frame !== null) unschedule(frame);
+      frame = null;
+      if (last) {
+        last = { x: event.clientX, y: event.clientY };
+        aim();
+      }
+      endFillRef.current(true);
+    };
+    const drop = () => endFillRef.current(false);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', drop);
+    window.addEventListener('blur', drop);
+    return () => {
+      if (frame !== null) unschedule(frame);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', drop);
+      window.removeEventListener('blur', drop);
+    };
+  }, [fillActive, aimFill]);
 
   useEffect(() => {
     if (!resizing) return;
@@ -702,6 +864,8 @@ const SheetGridView = forwardRef(function SheetGridView(
   const moveTo = useCallback(
     (position: CellPosition, extend = false) => {
       const target = { row: Math.max(0, position.row), column: Math.max(0, position.column) };
+      // Any move but a Tab, which sets it again after, ends the row a run of Tabs typed.
+      tabStart.current = null;
       setSelection((current) => (extend ? { anchor: current.anchor, focus: target } : { anchor: target, focus: target }));
       scrollIntoView(target);
     },
@@ -731,6 +895,55 @@ const SheetGridView = forwardRef(function SheetGridView(
     [rows, columns],
   );
 
+  /** The cell `rowStep` rows and `columnStep` columns on, from the far side of a merge `from` is in. */
+  const stepOut = (from: CellPosition, rowStep: number, columnStep: number): CellPosition => {
+    const merge = workbook.merges.find(
+      (each) => from.row >= each.firstRow && from.row <= each.lastRow && from.column >= each.firstColumn && from.column <= each.lastColumn,
+    );
+    const base = merge
+      ? {
+          row: rowStep > 0 ? merge.lastRow : rowStep < 0 ? merge.firstRow : from.row,
+          column: columnStep > 0 ? merge.lastColumn : columnStep < 0 ? merge.firstColumn : from.column,
+        }
+      : from;
+    return shownStep(base, rowStep, columnStep);
+  };
+
+  /** Whether the selection is a range of cells, more than the cell (or merge) at `cell`, not whole rows or columns. */
+  const choosesMore = (window: CellWindow, cell: CellPosition): boolean => {
+    if (selection.whole !== undefined) return false;
+    const own = coverMerges(windowBetween(cell, cell), workbook.merges);
+    return own.top !== window.top || own.left !== window.left || own.bottom !== window.bottom || own.right !== window.right;
+  };
+
+  /** Move the active cell inside the chosen range, which stays chosen. */
+  const moveActive = (position: CellPosition) => {
+    setSelection((current) => ({ ...current, active: position }));
+    scrollIntoView(position);
+  };
+
+  /**
+   * Where Enter (down) or Tab (right) goes from `from`, Shift going back: within a chosen range
+   * the active cell moves inside it, wrapping round; an Enter that ends a run of Tabs goes back
+   * to the column the run started from, as Excel does.
+   */
+  const follow = (from: CellPosition, key: 'Enter' | 'Tab', backwards: boolean) => {
+    const window = selectedRef.current;
+    if (choosesMore(window, from)) {
+      moveActive(advanceInRange(window, from, key, backwards));
+      return;
+    }
+    if (key === 'Tab') {
+      const origin = tabStart.current ?? from.column;
+      moveTo(stepOut(from, 0, backwards ? -1 : 1));
+      tabStart.current = origin;
+      return;
+    }
+    const origin = tabStart.current;
+    const next = stepOut(from, backwards ? -1 : 1, 0);
+    moveTo(origin !== null && !backwards ? { row: next.row, column: origin } : next);
+  };
+
   const focusGrid = () => viewport.current?.focus();
 
   /**
@@ -746,7 +959,7 @@ const SheetGridView = forwardRef(function SheetGridView(
   // The choices of a list belong to the cell they opened from: moving away, or to another sheet, closes them.
   useEffect(() => {
     dropListMenu();
-  }, [dropListMenu, workbook.index, selection.anchor.row, selection.anchor.column]);
+  }, [dropListMenu, workbook.index, active.row, active.column]);
 
   const updateHints = (text: string, caret: number | null) => {
     const token = caret === null ? null : functionTokenAt(text, caret);
@@ -755,7 +968,8 @@ const SheetGridView = forwardRef(function SheetGridView(
   };
 
   const typeInto = (text: string, caret: number | null) => {
-    setEditing((current) => (current ? { ...current, text } : current));
+    // Typing ends pointing: the next click or arrow puts a new reference in.
+    setEditing((current) => (current ? { ...current, text, point: undefined } : current));
     updateHints(text, caret);
   };
 
@@ -775,28 +989,84 @@ const SheetGridView = forwardRef(function SheetGridView(
     [sheet, workbook.index, mutate, words.invalidValue],
   );
 
-  const commit = useCallback(
-    (move?: { rows: number; columns: number }) => {
-      if (!editing) return;
-      const { row, column, text } = editing;
-      const done = writeInput(row, column, text);
-      if (!done) return;
-      closing.current = true;
-      setEditing(null);
-      setHints(null);
-      if (move) moveTo(shownStep({ row, column }, move.rows, move.columns));
-      focusGrid();
-    },
-    [editing, writeInput, moveTo, shownStep],
-  );
+  /**
+   * Write the edit and close it, then move as Enter or Tab asked; `all` (Ctrl+Enter) writes it in
+   * every chosen cell, a formula's references moving with each. False when the edit was refused:
+   * it stays open, with the reason shown.
+   */
+  const commit = (move?: { key: 'Enter' | 'Tab'; backwards: boolean }, all = false): boolean => {
+    if (!editing) return true;
+    const { row, column, text } = editing;
+    const window = selectedRef.current;
+    let done: boolean;
+    if (all && choosesMore(window, { row, column })) {
+      const inputs: [number, number, string][] = [];
+      for (let target = window.top; target <= window.bottom; target += 1) {
+        for (let side = window.left; side <= window.right; side += 1) {
+          inputs.push([target, side, shiftFormula(text, target - row, side - column)]);
+        }
+      }
+      done = mutate(() => sheet.setInputs(workbook.index, inputs));
+    } else {
+      done = writeInput(row, column, text);
+    }
+    if (!done) return false;
+    closing.current = true;
+    setEditing(null);
+    setHints(null);
+    if (move && !all) follow({ row, column }, move.key, move.backwards);
+    focusGrid();
+    return true;
+  };
+
+  /** Drop the edit under way, the cell keeping what it held. */
+  const cancelEditing = () => {
+    closing.current = true;
+    setEditing(null);
+    setHints(null);
+    setMessage(null);
+    pointing.current = false;
+    focusGrid();
+  };
 
   const startEditing = (text?: string) => {
     if (!editable) return;
     closing.current = false;
-    const { anchor } = selection;
-    const initial = text ?? sheet.input(workbook.index, anchor.row, anchor.column);
-    setEditing({ ...anchor, text: initial, source: 'cell' });
+    const initial = text ?? sheet.input(workbook.index, active.row, active.column);
+    setEditing({ ...active, text: initial, source: 'cell', mode: text === undefined ? 'edit' : 'enter' });
     updateHints(initial, text === undefined ? null : initial.length);
+  };
+
+  /** The field the edit is typed in: the cell's editor or the formula bar. */
+  const editorInput = (): HTMLInputElement | null => (editing?.source === 'bar' ? barEditor.current : cellEditor.current);
+
+  /**
+   * Point the formula being typed at the cells from `anchor` to `focus`: their reference goes in
+   * at the caret, or takes the place of the one pointed at last.
+   */
+  const pointAt = (anchor: CellPosition, focus: CellPosition, drag: boolean) => {
+    if (!editing) return;
+    const caret = editorInput()?.selectionStart ?? editing.text.length;
+    const replace = editing.point !== undefined && (drag || caret === editing.point.end);
+    const [start, end] = replace && editing.point ? [editing.point.start, editing.point.end] : [caret, caret];
+    const window = coverMerges(windowBetween(anchor, focus), workbook.merges);
+    const one = coverMerges(windowBetween(anchor, anchor), workbook.merges);
+    const same = window.top === one.top && window.left === one.left && window.bottom === one.bottom && window.right === one.right;
+    const reference = same
+      ? cellName({ row: window.top, column: window.left })
+      : `${cellName({ row: window.top, column: window.left })}:${cellName({ row: window.bottom, column: window.right })}`;
+    const text = `${editing.text.slice(0, start)}${reference}${editing.text.slice(end)}`;
+    pendingCaret.current = start + reference.length;
+    setEditing({ ...editing, text, point: { start, end: start + reference.length, anchor, focus } });
+    setHints(null);
+  };
+
+  /** Whether a click or an arrow now points the formula being typed at a cell. */
+  const canPoint = (): boolean => {
+    if (!editing || !editing.text.startsWith('=')) return false;
+    const caret = editorInput()?.selectionStart ?? editing.text.length;
+    if (editing.point && caret === editing.point.end) return true;
+    return pointable(editing.text, caret);
   };
 
   const step = (direction: 'undo' | 'redo') => {
@@ -816,7 +1086,7 @@ const SheetGridView = forwardRef(function SheetGridView(
     onChange?.();
   };
 
-  const activeStyle = workbook.styles[cellAt(selection.anchor)?.style ?? 0] ?? workbook.styles[0];
+  const activeStyle = workbook.styles[cellAt(active)?.style ?? 0] ?? workbook.styles[0];
   const toggle = (key: 'bold' | 'italic' | 'underline' | 'strike') =>
     mutate(() => sheet.setStyle(workbook.index, selected, { [key]: !(activeStyle?.font[key] ?? false) }));
   const applyStyle = (patch: StylePatch) => mutate(() => sheet.setStyle(workbook.index, selected, patch));
@@ -1252,10 +1522,17 @@ const SheetGridView = forwardRef(function SheetGridView(
         label: words.tabColour,
         onSelect: () => undefined,
         submenu: [
-          { id: 'colour-none', label: words.noTabColour, checked: colour === undefined, run: () => void mutate(() => sheet.setSheetTabColor(tab, null)) },
+          {
+            id: 'colour-none',
+            label: words.noTabColour,
+            swatch: 'none',
+            checked: colour === undefined,
+            run: () => void mutate(() => sheet.setSheetTabColor(tab, null)),
+          },
           ...Object.entries(words.tabColours).map(([value, name]) => ({
             id: `colour-${value.slice(1).toLowerCase()}`,
             label: name,
+            swatch: value,
             checked: colour === value.toUpperCase(),
             run: () => void mutate(() => sheet.setSheetTabColor(tab, value)),
           })),
@@ -1326,9 +1603,22 @@ const SheetGridView = forwardRef(function SheetGridView(
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (editing) return;
-    const { anchor, focus } = selection;
-    const from = event.shiftKey ? focus : anchor;
+    if (editing) {
+      // An edit whose field lost the focus (a refused formula, then a click elsewhere) still
+      // ends with Escape; the editor's own Escape has done its work already.
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault();
+        cancelEditing();
+      }
+      return;
+    }
+    if (event.key === 'Escape' && fillingRef.current) {
+      event.preventDefault();
+      endFill(false);
+      return;
+    }
+    const { focus } = selection;
+    const from = event.shiftKey ? focus : active;
     const command = isCommand(event);
     const steps: Record<string, [number, number]> = {
       ArrowUp: [-1, 0],
@@ -1385,7 +1675,7 @@ const SheetGridView = forwardRef(function SheetGridView(
       moveTo(dataEdge(from, rowStep, columnStep), event.shiftKey);
     } else if (event.key in steps) {
       const [rowStep, columnStep] = steps[event.key];
-      moveTo(shownStep(from, rowStep, columnStep), event.shiftKey);
+      moveTo(event.shiftKey ? shownStep(from, rowStep, columnStep) : stepOut(from, rowStep, columnStep), event.shiftKey);
     } else if (event.key === 'Home') {
       moveTo(command ? { row: 0, column: 0 } : { row: from.row, column: 0 }, event.shiftKey);
     } else if (event.key === 'End' && command) {
@@ -1394,9 +1684,7 @@ const SheetGridView = forwardRef(function SheetGridView(
       const page = Math.max(1, visible.bottom - visible.top - 1);
       moveTo(shownStep(from, Math.max(-from.row, event.key === 'PageDown' ? page : -page), 0), event.shiftKey);
     } else if (event.key === 'Tab' || event.key === 'Enter') {
-      const backwards = event.shiftKey;
-      const step = event.key === 'Tab' ? { row: 0, column: backwards ? -1 : 1 } : { row: backwards ? -1 : 1, column: 0 };
-      moveTo(shownStep(anchor, step.row, step.column));
+      follow(active, event.key, event.shiftKey);
     } else if (event.key === 'F2') {
       startEditing();
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && editable && chosenChart !== null) {
@@ -1416,7 +1704,7 @@ const SheetGridView = forwardRef(function SheetGridView(
       // to its active cell.
       if (copied.current?.mode === 'cut') copied.current = null;
       setMarquee(null);
-      setSelection({ anchor, focus: anchor });
+      setSelection({ anchor: active, focus: active });
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && editable) {
       mutate(() => sheet.clearRange(workbook.index, selected));
     } else if (command && ['b', 'i', 'u'].includes(key) && editable) {
@@ -1516,11 +1804,19 @@ const SheetGridView = forwardRef(function SheetGridView(
     );
   };
 
+  /** The rows of the selection a copy takes: those a filter hides are left out, as Excel leaves them. */
+  const copiedRows = (): number[] => {
+    const filtered = new Set(filter?.hiddenRows ?? []);
+    const rows: number[] = [];
+    for (let row = selected.top; row <= selected.bottom; row += 1) if (!filtered.has(row)) rows.push(row);
+    return rows;
+  };
+
   /** The selected cells as they show, tab separated, as the clipboard gets them. */
   const selectionText = (): string => {
     const grid: string[][] = [];
     const found = new Map(sheet.cells(workbook.index, selected).map((cell) => [`${cell.row}:${cell.column}`, cell.display]));
-    for (let row = selected.top; row <= selected.bottom; row += 1) {
+    for (const row of copiedRows()) {
       const line: string[] = [];
       for (let column = selected.left; column <= selected.right; column += 1) line.push(found.get(`${row}:${column}`) ?? '');
       grid.push(line);
@@ -1530,8 +1826,11 @@ const SheetGridView = forwardRef(function SheetGridView(
 
   /** Keep a copy or a cut of the selection for a paste in this workbook, and frame it. */
   const remember = (text: string, mode: 'copy' | 'cut') => {
+    const rows = copiedRows();
     const range: CopiedRange = { text, sheet: workbook.index, sheetName: workbook.summary.name, window: selected, mode };
+    if (rows.length < selected.bottom - selected.top + 1) range.rows = rows;
     copied.current = range;
+    pastedCut.current = null;
     setMarquee(range);
   };
 
@@ -1598,71 +1897,135 @@ const SheetGridView = forwardRef(function SheetGridView(
 
   const paste = (event: ClipboardEvent<HTMLDivElement>) => {
     if (!editable || editing || isTypingTarget(event.target)) return;
-    const text = event.clipboardData.getData('text/plain');
+    let text = event.clipboardData.getData('text/plain');
     event.preventDefault();
+    if (text === '') {
+      // No plain text: a table in HTML alone still pastes its cells; a picture, files or
+      // nothing at all change nothing, unless it is this workbook's copy of empty cells.
+      const table = htmlTableRows(event.clipboardData.getData('text/html'));
+      if (table) text = toTabSeparated(table);
+      else if (copied.current?.text !== '') return;
+    }
     pasteText(text, 'all');
   };
 
   /**
-   * Paste text at the selection. This workbook's own copy pastes its cells, formulas following
-   * (a cut moves them, once); other text is split on tabs and lines. `values` pastes what the
-   * cells show, never their formulas or looks; `formats` pastes the looks of a copy of this
-   * workbook alone.
+   * Paste text at the top-left cell of the selection. This workbook's own copy pastes its cells,
+   * formulas following (a cut moves them, once), repeated over a larger selection that holds it
+   * a whole number of times, as Excel pastes; other text is split on tabs and lines. The cells
+   * pasted are chosen after. `values` pastes what the cells show, never their formulas
+   * or looks; `formats` pastes the looks of a copy of this workbook alone.
    */
   const pasteText = (text: string, mode: PasteMode) => {
     if (!editable) return;
-    const { anchor } = selection;
-    const own = copied.current !== null && copied.current.text === text ? copied.current : null;
+    const key = clipboardKey(text);
+    const own = copied.current !== null && clipboardKey(copied.current.text) === key ? copied.current : null;
+    // A cut is pasted once: its text, still on the system clipboard, brings nothing back.
+    if (own === null && (text === '' || pastedCut.current === key)) return;
+    const at = { row: selected.top, column: selected.left };
+    const targetHeight = selected.bottom - selected.top + 1;
+    const targetWidth = selected.right - selected.left + 1;
+    const repeats = (height: number, width: number) =>
+      selection.whole === undefined && targetHeight % height === 0 && targetWidth % width === 0
+        ? { down: targetHeight / height, across: targetWidth / width }
+        : { down: 1, across: 1 };
+    const choose = (height: number, width: number) =>
+      setSelection({ anchor: at, focus: { row: at.row + height - 1, column: at.column + width - 1 } });
     if (own !== null && mode === 'formats') {
       const height = own.window.bottom - own.window.top;
       const width = own.window.right - own.window.left;
       const target = {
-        top: anchor.row,
-        left: anchor.column,
-        bottom: Math.max(selected.bottom, anchor.row + height),
-        right: Math.max(selected.right, anchor.column + width),
+        top: at.row,
+        left: at.column,
+        bottom: Math.max(selected.bottom, at.row + height),
+        right: Math.max(selected.right, at.column + width),
       };
       mutate(() => sheet.copyStyles(own.sheet, own.window, workbook.index, target));
       return;
     }
     if (mode === 'formats') return;
+    const ownRows = own === null ? [] : (own.rows ?? Array.from({ length: own.window.bottom - own.window.top + 1 }, (_, index) => own.window.top + index));
     if (own !== null && mode === 'values') {
       // What the cells show, typed again: no formula, no look.
       const shown = new Map(sheet.cells(own.sheet, own.window).map((cell) => [`${cell.row}:${cell.column}`, cell]));
       const inputs: [number, number, string][] = [];
-      for (let row = own.window.top; row <= own.window.bottom; row += 1) {
+      ownRows.forEach((row, offset) => {
         for (let column = own.window.left; column <= own.window.right; column += 1) {
           const cell = shown.get(`${row}:${column}`);
           const value = cell === undefined ? '' : cell.input.startsWith('=') ? cell.display : cell.input;
-          inputs.push([anchor.row + row - own.window.top, anchor.column + column - own.window.left, value]);
+          inputs.push([at.row + offset, at.column + column - own.window.left, value]);
         }
-      }
-      mutate(() => sheet.setInputs(workbook.index, inputs));
+      });
+      if (mutate(() => sheet.setInputs(workbook.index, inputs))) choose(ownRows.length, own.window.right - own.window.left + 1);
       return;
     }
     if (own !== null && own.mode === 'cut') {
       // A cut from this workbook moves its cells, once.
       const { window } = own;
-      const moved = mutate(() => sheet.moveRange(own.sheet, window, workbook.index, anchor.row, anchor.column));
+      const moved = mutate(() => sheet.moveRange(own.sheet, window, workbook.index, at.row, at.column));
       if (!moved) return;
       copied.current = null;
+      pastedCut.current = key;
       setMarquee(null);
-      setSelection({
-        anchor,
-        focus: { row: anchor.row + window.bottom - window.top, column: anchor.column + window.right - window.left },
-      });
+      choose(window.bottom - window.top + 1, window.right - window.left + 1);
       return;
     }
     if (own !== null) {
       // From this workbook: the formulas move with their relative references, as a spreadsheet does.
-      mutate(() => sheet.copyRange(own.sheet, own.window, workbook.index, anchor.row, anchor.column));
+      const { window } = own;
+      const height = window.bottom - window.top + 1;
+      const width = window.right - window.left + 1;
+      if (own.rows) {
+        // A copy of filtered rows: each run of rows it took lands under the last.
+        const runs: [number, number][] = [];
+        for (const row of own.rows) {
+          const last = runs[runs.length - 1];
+          if (last && last[1] === row - 1) last[1] = row;
+          else runs.push([row, row]);
+        }
+        const done = mutate(() => {
+          let target = at.row;
+          for (const [top, bottom] of runs) {
+            sheet.copyRange(own.sheet, { ...window, top, bottom }, workbook.index, target, at.column);
+            target += bottom - top + 1;
+          }
+        });
+        if (done) choose(own.rows.length, width);
+        return;
+      }
+      const { down, across } = repeats(height, width);
+      if (down * across === 1) {
+        if (mutate(() => sheet.copyRange(own.sheet, window, workbook.index, at.row, at.column))) choose(height, width);
+        return;
+      }
+      const sources = new Map(sheet.cells(own.sheet, window).map((cell) => [`${cell.row}:${cell.column}`, cell.input]));
+      const inputs: [number, number, string][] = [];
+      for (let tileRow = 0; tileRow < down; tileRow += 1) {
+        for (let tileColumn = 0; tileColumn < across; tileColumn += 1) {
+          for (let row = window.top; row <= window.bottom; row += 1) {
+            for (let column = window.left; column <= window.right; column += 1) {
+              const targetRow = at.row + tileRow * height + row - window.top;
+              const targetColumn = at.column + tileColumn * width + column - window.left;
+              const input = sources.get(`${row}:${column}`) ?? '';
+              inputs.push([targetRow, targetColumn, shiftFormula(input, targetRow - row, targetColumn - column)]);
+            }
+          }
+        }
+      }
+      const done = mutate(() => {
+        sheet.copyStyles(own.sheet, window, workbook.index, selected);
+        sheet.setInputs(workbook.index, inputs);
+      });
+      if (done) choose(targetHeight, targetWidth);
       return;
     }
+    // Text from elsewhere lands once, from the top-left cell, as Excel pastes it.
+    const lines = parseTabSeparated(text);
     const inputs: [number, number, string][] = [];
-    parseTabSeparated(text).forEach((line, rowOffset) =>
-      line.forEach((value, columnOffset) => inputs.push([anchor.row + rowOffset, anchor.column + columnOffset, value])),
+    lines.forEach((line, rowOffset) =>
+      line.forEach((value, columnOffset) => inputs.push([at.row + rowOffset, at.column + columnOffset, value])),
     );
-    mutate(() => sheet.setInputs(workbook.index, inputs));
+    if (mutate(() => sheet.setInputs(workbook.index, inputs))) choose(lines.length, Math.max(1, ...lines.map((line) => line.length)));
   };
 
   useImperativeHandle(
@@ -1671,14 +2034,50 @@ const SheetGridView = forwardRef(function SheetGridView(
     [workbook.index, selected],
   );
 
-  const coveredBy = new Map<string, CellRange>();
-  for (const merge of workbook.merges) {
-    for (let row = merge.firstRow; row <= merge.lastRow; row += 1) {
-      for (let column = merge.firstColumn; column <= merge.lastColumn; column += 1) {
-        coveredBy.set(`${row}:${column}`, merge);
+  // Kept from one drawing to the next: a drag redraws the grid on every cell it passes.
+  const coveredBy = useMemo(() => {
+    const map = new Map<string, CellRange>();
+    for (const merge of workbook.merges) {
+      for (let row = merge.firstRow; row <= merge.lastRow; row += 1) {
+        for (let column = merge.firstColumn; column <= merge.lastColumn; column += 1) {
+          map.set(`${row}:${column}`, merge);
+        }
       }
     }
-  }
+    return map;
+  }, [workbook.merges]);
+
+  /**
+   * Text too long for its cell runs on over the empty cells to its right, as in Excel: a text
+   * aligned left or not aligned, not wrapped, out of any merge. `widths` gives such a cell the
+   * width its text takes; `open` holds the cells whose right gridline the text runs over.
+   */
+  const overflow = useMemo(() => {
+    const widths = new Map<string, number>();
+    const open = new Set<string>();
+    for (const cell of cells.values()) {
+      if (cell.kind !== 'text' || cell.display === '') continue;
+      const key = `${cell.row}:${cell.column}`;
+      const style = workbook.styles[cell.style];
+      if (style?.wrap || (style?.horizontal && style.horizontal !== 'left')) continue;
+      const look = workbook.looks.get(key);
+      if (look?.bar || look?.icon || coveredBy.has(key)) continue;
+      const needed = textWidth(cell.display) + 8 + (style?.indent ?? 0) * 13;
+      let width = columns.size(cell.column);
+      if (width >= needed) continue;
+      const covered: number[] = [];
+      for (let next = cell.column + 1; width < needed && next < columnCount; next += 1) {
+        const neighbour = cells.get(`${cell.row}:${next}`);
+        if ((neighbour && (neighbour.display !== '' || neighbour.input !== '')) || coveredBy.has(`${cell.row}:${next}`)) break;
+        covered.push(next - 1);
+        width += columns.size(next);
+      }
+      if (covered.length === 0) continue;
+      widths.set(key, width);
+      for (const column of covered) open.add(`${cell.row}:${column}`);
+    }
+    return { widths, open };
+  }, [cells, workbook, coveredBy, columns, columnCount]);
 
   const rectangle = (window: CellWindow): CSSProperties => ({
     top: rows.offset(window.top),
@@ -1716,6 +2115,11 @@ const SheetGridView = forwardRef(function SheetGridView(
     const filterButton = filter !== null && row === filter.top && column >= filter.left && column <= filter.right;
     const filtered = filterButton && filter.columns.some((entry) => entry.column === column - filter.left);
     const comment = workbook.commented.get(key);
+    const runsOn = span || filterButton ? undefined : overflow.widths.get(key);
+    const css = cellCss(cell, style, look);
+    if (runsOn !== undefined) css.overflow = 'visible';
+    // The gridline under a text running on is not drawn, a border of the cell's own still is.
+    if (overflow.open.has(key) && !style?.borders.right) css.borderRightColor = 'transparent';
     return (
       <div
         key={key}
@@ -1731,21 +2135,38 @@ const SheetGridView = forwardRef(function SheetGridView(
         ]
           .filter(Boolean)
           .join(' ')}
-        style={{ ...area, ...cellCss(cell, style, look) }}
+        style={{ ...area, ...css }}
         onMouseDown={(event) => {
           if (event.button !== 0) return;
-          if (editing) commit();
-          moveTo({ row, column }, event.shiftKey);
+          const here = { row, column };
+          if (editing && canPoint()) {
+            // Point mode: the formula being typed takes the cell's reference, a drag a range;
+            // the edit stays open and keeps the focus.
+            event.preventDefault();
+            pointing.current = true;
+            pointAt(event.shiftKey && editing.point ? editing.point.anchor : here, here, false);
+            return;
+          }
+          if (editing && !commit()) {
+            // A refused edit stays open where it is, with the reason shown, as Excel keeps it.
+            event.preventDefault();
+            editorInput()?.focus();
+            return;
+          }
+          moveTo(here, event.shiftKey);
           dragging.current = true;
           focusGrid();
         }}
         onMouseEnter={() => {
-          const fill = fillingRef.current;
-          if (fill) {
-            const next = { ...fill, target: fillTarget(fill.source, { row, column }) };
-            fillingRef.current = next;
-            setFilling(next);
-          } else if (dragging.current) setSelection((current) => ({ anchor: current.anchor, focus: { row, column } }));
+          if (fillingRef.current) aimFill({ row, column });
+          else if (pointing.current && editing?.point) pointAt(editing.point.anchor, { row, column }, true);
+          else if (dragging.current) {
+            setSelection((current) =>
+              current.focus.row === row && current.focus.column === column && current.active === undefined
+                ? current
+                : { anchor: current.anchor, focus: { row, column } },
+            );
+          }
         }}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -1762,7 +2183,11 @@ const SheetGridView = forwardRef(function SheetGridView(
             {'●'}
           </span>
         ) : null}
-        {showValue ? <span className="rely-sheet-value">{cell?.display ?? ''}</span> : null}
+        {showValue ? (
+          <span className="rely-sheet-value" style={runsOn === undefined ? undefined : { flex: 'none', width: runsOn - 8 }}>
+            {cell?.display ?? ''}
+          </span>
+        ) : null}
         {filterButton ? (
           <button
             type="button"
@@ -1819,7 +2244,8 @@ const SheetGridView = forwardRef(function SheetGridView(
   };
 
   const editorKeys = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (hints) {
+    const command = isCommand(event);
+    if (hints && !command) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         const delta = event.key === 'ArrowDown' ? 1 : -1;
@@ -1837,22 +2263,40 @@ const SheetGridView = forwardRef(function SheetGridView(
         return;
       }
     }
+    const arrows: Record<string, [number, number]> = {
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
+    };
     if (event.key === 'ArrowDown' && event.altKey && activeList) {
       event.preventDefault();
       openListMenu();
+    } else if (event.key === 'Enter' && command) {
+      // Ctrl+Enter: the entry goes into every chosen cell, the selection staying.
+      event.preventDefault();
+      commit(undefined, true);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      commit({ rows: event.shiftKey ? -1 : 1, columns: 0 });
+      commit({ key: 'Enter', backwards: event.shiftKey });
     } else if (event.key === 'Tab') {
       event.preventDefault();
-      commit({ rows: 0, columns: event.shiftKey ? -1 : 1 });
+      commit({ key: 'Tab', backwards: event.shiftKey });
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      closing.current = true;
-      setEditing(null);
-      setHints(null);
-      setMessage(null);
-      focusGrid();
+      cancelEditing();
+    } else if (editing?.mode === 'enter' && event.key in arrows && !command && !event.altKey) {
+      // Excel's Enter mode: in a formula where a reference can go the arrows point at cells
+      // (Shift grows the range), elsewhere they write the entry and move.
+      event.preventDefault();
+      const [rowStep, columnStep] = arrows[event.key]!;
+      if (canPoint()) {
+        const from = editing.point?.focus ?? { row: editing.row, column: editing.column };
+        const next = shownStep(from, rowStep, columnStep);
+        pointAt(event.shiftKey && editing.point ? editing.point.anchor : next, next, true);
+      } else if (commit()) {
+        moveTo(stepOut({ row: editing.row, column: editing.column }, rowStep, columnStep));
+      }
     }
   };
 
@@ -1876,10 +2320,10 @@ const SheetGridView = forwardRef(function SheetGridView(
     ) : null;
 
   const activeArea = (() => {
-    const merge = coveredBy.get(`${selection.anchor.row}:${selection.anchor.column}`);
+    const merge = coveredBy.get(`${active.row}:${active.column}`);
     return merge
       ? { top: merge.firstRow, left: merge.firstColumn, bottom: merge.lastRow, right: merge.lastColumn }
-      : { top: selection.anchor.row, left: selection.anchor.column, bottom: selection.anchor.row, right: selection.anchor.column };
+      : { top: active.row, left: active.column, bottom: active.row, right: active.column };
   })();
 
   /**
@@ -1888,7 +2332,7 @@ const SheetGridView = forwardRef(function SheetGridView(
    */
   const activeList = (() => {
     if (!editable) return null;
-    const { row, column } = selection.anchor;
+    const { row, column } = active;
     const check = sheet.validation(workbook.index, row, column);
     const rule = check.validation;
     if (!rule || rule.kind !== 'list' || rule.dropdown === false || check.items.length === 0) return null;
@@ -1952,18 +2396,12 @@ const SheetGridView = forwardRef(function SheetGridView(
       row < frozenRows ? (column < frozenColumns ? 'corner' : 'top') : column < frozenColumns ? 'left' : 'main';
     const selectionRectangle = rectangle(selected);
     const handleHere = editable && !editing && paneOf({ row: selected.bottom, column: selected.right }) === pane;
-    // The arrow sits just outside the cell's right edge, as in Excel, so it covers neither the
-    // cell's text, its editor nor its filter button. On the last column of a frozen pane, or of
-    // the sheet, there is no room outside: it goes inside, left of a filter button, and hides
-    // while the cell is typed into.
-    const arrowInside =
-      (frozenColumns > 0 && activeArea.right === frozenColumns - 1) || activeArea.right >= columnCount - 1;
+    // The arrow sits inside the cell, against its right edge and left of a filter button, so it
+    // never covers the next column; it hides while the cell is typed into, under its editor.
     const arrowOverFilter =
       filter !== null && activeArea.top === filter.top && activeArea.right >= filter.left && activeArea.right <= filter.right;
-    const arrowHere =
-      activeList !== null &&
-      !(arrowInside && editing) &&
-      paneOf({ row: activeArea.top, column: activeArea.right }) === pane;
+    const arrowHere = activeList !== null && !editing && paneOf({ row: activeArea.top, column: activeArea.right }) === pane;
+    const point = editing?.point ? coverMerges(windowBetween(editing.point.anchor, editing.point.focus), workbook.merges) : null;
     return (
       <>
         {others.map((other) => (
@@ -1997,6 +2435,7 @@ const SheetGridView = forwardRef(function SheetGridView(
           />
         ) : null}
         <div className="rely-sheet-active" style={rectangle(activeArea)} />
+        {point ? <div className="rely-sheet-point" style={rectangle(point)} /> : null}
         {filling ? <div className="rely-sheet-fill-target" style={rectangle(filling.target)} /> : null}
         {arrowHere ? (
           <button
@@ -2009,9 +2448,7 @@ const SheetGridView = forwardRef(function SheetGridView(
             aria-expanded={listMenu !== null}
             style={{
               top: rows.offset(activeArea.top) + 2,
-              left: arrowInside
-                ? columns.offset(activeArea.right + 1) - 20 - (arrowOverFilter ? 20 : 0)
-                : columns.offset(activeArea.right + 1) + 1,
+              left: columns.offset(activeArea.right + 1) - 20 - (arrowOverFilter ? 20 : 0),
               height: Math.max(8, rows.offset(activeArea.bottom + 1) - rows.offset(activeArea.top) - 4),
             }}
             onMouseDown={(event) => {
@@ -2043,9 +2480,20 @@ const SheetGridView = forwardRef(function SheetGridView(
               top: rows.offset(selected.bottom + 1) - 4,
               left: columns.offset(selected.right + 1) - 4,
             }}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              // The pointer is captured, so its moves and its release reach the grid wherever
+              // they happen, over another pane or outside the page; no mouse events follow.
+              event.preventDefault();
+              event.stopPropagation();
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              fillingRef.current = { source: selected, target: selected };
+              setFilling(fillingRef.current);
+            }}
             onMouseDown={(event) => {
               event.preventDefault();
               event.stopPropagation();
+              if (fillingRef.current) return;
               fillingRef.current = { source: selected, target: selected };
               setFilling(fillingRef.current);
             }}
@@ -2132,8 +2580,18 @@ const SheetGridView = forwardRef(function SheetGridView(
       setHeaderDrag({ axis, from: first, count: last - first + 1, pressed: index, to: null });
       return;
     }
-    const anchor = axis === 'row' ? selection.anchor.row : selection.anchor.column;
-    (axis === 'row' ? selectRows : selectColumns)(event.shiftKey && selection.whole === whole ? anchor : index, index);
+    // Shift+click reaches from the active cell's row or column, as Excel does; a drag goes on
+    // choosing the headers it passes over until the button is let go.
+    const from = event.shiftKey ? (axis === 'row' ? selection.anchor.row : selection.anchor.column) : index;
+    (axis === 'row' ? selectRows : selectColumns)(from, index);
+    headerSelecting.current = { axis, from };
+  };
+
+  /** The pointer passing over a header while one is pressed chooses every header from the first. */
+  const passHeader = (axis: Axis, index: number) => {
+    const pressed = headerSelecting.current;
+    if (!pressed || pressed.axis !== axis) return;
+    (axis === 'row' ? selectRows : selectColumns)(pressed.from, index);
   };
 
   /** The arrows beside a run of hidden rows or columns, from its first: a click shows the run. */
@@ -2181,6 +2639,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         className={headerClass(column >= selected.left && column <= selected.right, selection.whole === 'columns')}
         style={{ left: columns.offset(column), width: columns.size(column), height: HEADER_HEIGHT }}
         onMouseDown={(event) => pressHeader('column', column, event)}
+        onMouseEnter={() => passHeader('column', column)}
         onContextMenu={(event) => {
           event.preventDefault();
           openMenu('column', { x: event.clientX, y: event.clientY });
@@ -2216,6 +2675,7 @@ const SheetGridView = forwardRef(function SheetGridView(
         className={headerClass(row >= selected.top && row <= selected.bottom, selection.whole === 'rows')}
         style={{ top: rows.offset(row), height: rows.size(row), width: HEADER_WIDTH }}
         onMouseDown={(event) => pressHeader('row', row, event)}
+        onMouseEnter={() => passHeader('row', row)}
         onContextMenu={(event) => {
           event.preventDefault();
           openMenu('row', { x: event.clientX, y: event.clientY });
@@ -2506,10 +2966,24 @@ const SheetGridView = forwardRef(function SheetGridView(
           key={rangeName}
           defaultValue={rangeName}
           onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.currentTarget.value = rangeName;
+              focusGrid();
+              return;
+            }
             if (event.key !== 'Enter') return;
-            const target = parseCellName(event.currentTarget.value);
-            if (target) moveTo(target);
+            const target = parseRangeName(event.currentTarget.value);
+            // What names no cell changes nothing, and the box shows the selection again.
+            event.currentTarget.value = rangeName;
+            if (target) {
+              const from = { row: target.top, column: target.left };
+              moveTo(from);
+              setSelection({ anchor: from, focus: { row: target.bottom, column: target.right } });
+            }
             focusGrid();
+          }}
+          onBlur={(event) => {
+            event.currentTarget.value = rangeName;
           }}
         />
         <span className="rely-sheet-formula-wrap">
@@ -2518,11 +2992,16 @@ const SheetGridView = forwardRef(function SheetGridView(
             className="rely-sheet-formula"
             aria-label={words.formula}
             readOnly={!editable}
-            value={editing ? editing.text : sheet.input(workbook.index, selection.anchor.row, selection.anchor.column)}
+            value={
+              // The bar shows the edit of the active cell, and nothing typed for a cell left behind.
+              editing && editing.row === active.row && editing.column === active.column
+                ? editing.text
+                : sheet.input(workbook.index, active.row, active.column)
+            }
             onFocus={() => {
               if (editable && !editing) {
                 closing.current = false;
-                setEditing({ ...selection.anchor, text: sheet.input(workbook.index, selection.anchor.row, selection.anchor.column), source: 'bar' });
+                setEditing({ ...active, text: sheet.input(workbook.index, active.row, active.column), source: 'bar', mode: 'edit' });
               }
             }}
             onChange={(event) => typeInto(event.target.value, event.target.selectionStart)}
@@ -2536,19 +3015,32 @@ const SheetGridView = forwardRef(function SheetGridView(
           />
           {editing?.source === 'bar' ? hintList({ top: '100%', left: 0 }) : null}
         </span>
+        {message ? (
+          <div className="rely-sheet-message rely-sheet-message-floating" role="alert">
+            {message}
+          </div>
+        ) : null}
       </div>
-      {message ? (
-        <div className="rely-sheet-message" role="alert">
-          {message}
-        </div>
-      ) : null}
 
       <div className="rely-sheet-body">
         <div className="rely-sheet-frame">
-          <div className="rely-sheet-corner" style={{ width: HEADER_WIDTH, height: HEADER_HEIGHT }} />
+          <div
+            className="rely-sheet-corner"
+            role="button"
+            aria-label={words.selectAll}
+            title={words.selectAll}
+            style={{ width: HEADER_WIDTH, height: HEADER_HEIGHT }}
+            onMouseDown={(event) => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+              if (editing && !commit()) return;
+              setSelection({ anchor: { row: 0, column: 0 }, focus: { row: rowCount - 1, column: columnCount - 1 }, whole: 'all' });
+              focusGrid();
+            }}
+          />
           <div ref={columnHeaders} className="rely-sheet-column-headers" style={{ left: HEADER_WIDTH, height: HEADER_HEIGHT }}>
             <div style={{ transform: `translateX(${-scroll.left}px)` }}>
-              {range(Math.max(0, visible.left - 1), visible.right).map(columnHeader)}
+              {range(Math.max(frozenColumns, visible.left - 1), visible.right).map(columnHeader)}
               {headerDrag?.axis === 'column' && headerDrag.to !== null ? (
                 <div className="rely-sheet-drop-line" style={{ top: 0, left: columns.offset(headerDrag.to) - 1, width: 3, height: HEADER_HEIGHT }} />
               ) : null}
@@ -2561,7 +3053,7 @@ const SheetGridView = forwardRef(function SheetGridView(
           </div>
           <div ref={rowHeaders} className="rely-sheet-row-headers" style={{ top: HEADER_HEIGHT, width: HEADER_WIDTH }}>
             <div style={{ transform: `translateY(${-scroll.top}px)` }}>
-              {range(Math.max(0, visible.top - 1), visible.bottom).map(rowHeader)}
+              {range(Math.max(frozenRows, visible.top - 1), visible.bottom).map(rowHeader)}
               {headerDrag?.axis === 'row' && headerDrag.to !== null ? (
                 <div className="rely-sheet-drop-line" style={{ top: rows.offset(headerDrag.to) - 1, left: 0, width: HEADER_WIDTH, height: 3 }} />
               ) : null}

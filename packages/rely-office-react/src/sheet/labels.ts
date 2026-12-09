@@ -41,6 +41,13 @@ export interface SheetGridLabels {
   /** The name a new sheet gets, from its number. */
   newSheetName: (number: number) => string;
   invalidValue: string;
+  /** A formula the engine cannot read: where it stopped (from 1) and why, in `formulaErrors`' words. */
+  invalidFormula: (position: number, reason: string) => string;
+  /**
+   * The reasons the engine gives for a formula it cannot read, by its English text, in the
+   * grid's language; a reason missing here is shown as the engine gives it.
+   */
+  formulaErrors: Record<string, string>;
   /** The button on a cell with a list validation that opens its choices. */
   validationChoices: string;
   /** The choice of that list that empties the cell. */
@@ -335,6 +342,8 @@ export const ENGLISH_SHEET_GRID_LABELS: SheetGridLabels = {
   renameSheet: 'Sheet name',
   newSheetName: (number) => `Sheet${number}`,
   invalidValue: 'This value is not accepted',
+  invalidFormula: (position, reason) => `Invalid formula at character ${position}: ${reason}`,
+  formulaErrors: {},
   validationChoices: 'Show choices',
   validationClear: '(Empty)',
   sortAscending: 'Sort A to Z',
@@ -617,6 +626,31 @@ export const ITALIAN_SHEET_GRID_LABELS: SheetGridLabels = {
   renameSheet: 'Nome del foglio',
   newSheetName: (number) => `Foglio${number}`,
   invalidValue: 'Questo valore non è accettato',
+  invalidFormula: (position, reason) => `Formula non valida al carattere ${position}: ${reason}`,
+  formulaErrors: {
+    'the formula is too long': 'la formula è troppo lunga',
+    'unexpected text after the formula': 'testo inatteso dopo la formula',
+    'a text is not closed': 'un testo non è chiuso',
+    'a sheet name is not closed': 'il nome di un foglio non è chiuso',
+    'a quoted sheet name must be followed by !': 'il nome di un foglio tra apici deve essere seguito da !',
+    'unknown error value': 'valore di errore sconosciuto',
+    'a number cannot be followed by letters': 'un numero non può essere seguito da lettere',
+    'invalid number': 'numero non valido',
+    'unexpected character': 'carattere inatteso',
+    'the formula is nested too deeply': 'la formula ha troppi livelli annidati',
+    'the formula ends too early': 'la formula finisce troppo presto',
+    'a parenthesis is not closed': 'una parentesi non è chiusa',
+    'a sheet name must be followed by a cell': 'il nome di un foglio deve essere seguito da una cella',
+    'expected a value': 'manca un valore',
+    'an array holds only constants': 'una matrice contiene solo costanti',
+    'an array is not closed': 'una matrice non è chiusa',
+    'the rows of an array differ in length': 'le righe di una matrice hanno lunghezze diverse',
+    'expected arguments': 'mancano gli argomenti',
+    'expected , or ) in the arguments': 'manca un separatore o una ) tra gli argomenti',
+    'a range must end with a cell': 'un intervallo deve finire con una cella',
+    'not a range of cells': 'non è un intervallo di celle',
+    'not a cell': 'non è una cella',
+  },
   validationChoices: 'Mostra le scelte',
   validationClear: '(Vuoto)',
   sortAscending: 'Ordina dalla A alla Z',

@@ -73,13 +73,12 @@ describe('SheetGrid keyboard shortcuts', () => {
     expect(sheet.input(0, 2, 0)).toBe('');
     expect(grid.querySelector('.rely-sheet-marquee')).toBeNull();
 
-    // A cut pastes once: a second paste of the same text writes it as typed values.
+    // A cut pastes once: Excel empties the clipboard then, so a second paste of its text brings nothing.
     fireEvent.mouseDown(cell('E1'));
     fireEvent.paste(grid, { clipboardData });
-    expect(sheet.input(0, 0, 4)).toBe('10');
+    expect(sheet.input(0, 0, 4)).toBe('');
     expect(sheet.input(0, 3, 2)).toBe('=SOMMA(C2:C3)');
 
-    fireEvent.keyDown(grid, { key: 'z', ctrlKey: true });
     fireEvent.keyDown(grid, { key: 'z', ctrlKey: true });
     expect(sheet.input(0, 0, 0)).toBe('10');
     expect(sheet.input(0, 2, 0)).toBe('=SOMMA(A1:A2)');
