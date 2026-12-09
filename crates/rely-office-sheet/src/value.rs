@@ -205,6 +205,17 @@ impl Input {
         typed: &str,
         locale: Locale,
     ) -> Result<Option<(Self, Option<TypedLook>)>, FormulaError> {
+        Self::parse_typed_on(typed, locale, None)
+    }
+
+    /// Read what a person typed, as [`Input::parse_typed`], on the day `today` (a serial): a day
+    /// and a month typed without the year (`27/10`, `1-2`) are a date of today's year, as Excel
+    /// reads them. Without a day known they stay text.
+    pub(crate) fn parse_typed_on(
+        typed: &str,
+        locale: Locale,
+        today: Option<f64>,
+    ) -> Result<Option<(Self, Option<TypedLook>)>, FormulaError> {
         if typed.is_empty() {
             return Ok(None);
         }
@@ -227,6 +238,12 @@ impl Input {
         }
         if let Some((serial, look)) = locale.read_date_time(typed) {
             return Ok(Some((Self::Number(serial), Some(look))));
+        }
+        if let Some(serial) = today.and_then(|today| locale.day_and_month(typed, today)) {
+            return Ok(Some((
+                Self::Number(serial),
+                Some(TypedLook::Code("dd-mmm".to_owned())),
+            )));
         }
         Ok(Some((Self::Text(typed.to_owned()), None)))
     }
@@ -375,6 +392,31 @@ impl Locale {
                 Some((serial + fraction, TypedLook::DateTime))
             }
         }
+    }
+
+    /// The serial of a day and a month typed without the year, in this locale's order, in the
+    /// year of the day `today`: `27/10` or `1-2` in Italian, `10/27` in English.
+    fn day_and_month(self, typed: &str, today: f64) -> Option<f64> {
+        let text = typed.trim();
+        let separator = if text.contains('/') { '/' } else { '-' };
+        let (first, second) = text.split_once(separator)?;
+        let valid = |part: &str| {
+            (1..=2).contains(&part.len()) && part.chars().all(|digit| digit.is_ascii_digit())
+        };
+        if !valid(first) || !valid(second) {
+            return None;
+        }
+        let (first, second) = (first.parse::<i64>().ok()?, second.parse::<i64>().ok()?);
+        let (month, day) = match self {
+            Self::Italian => (second, first),
+            Self::English => (first, second),
+        };
+        if !(1..=12).contains(&month) {
+            return None;
+        }
+        let (year, _, _) = crate::dates::date_from_serial(today.floor())?;
+        let serial = crate::dates::serial_from_date(year, month, day)?;
+        (crate::dates::date_from_serial(serial) == Some((year, month, day))).then_some(serial)
     }
 
     /// The serial of a date typed in this locale's order or as ISO `yyyy-mm-dd`.

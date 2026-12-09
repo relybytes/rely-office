@@ -248,6 +248,9 @@ struct PictureSummary<'a> {
     height_emu: i64,
     content_type: &'a str,
     description: Option<&'a str>,
+    /// The crop, rotation and mirroring of a picture, when it has any.
+    #[serde(skip_serializing_if = "rely_office_core::PictureLook::is_plain")]
+    picture: &'a rely_office_core::PictureLook,
 }
 
 #[derive(Deserialize)]
@@ -634,6 +637,7 @@ impl SheetDocument {
                 height_emu: picture.height_emu,
                 content_type: picture.content_type,
                 description: picture.description.as_deref(),
+                picture: &picture.picture,
             })
             .collect();
         to_json(&pictures)

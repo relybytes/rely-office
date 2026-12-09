@@ -148,9 +148,46 @@ struct Objects {
     frames: Vec<HashMap<CellRef, String>>,
     files: Vec<(String, Vec<u8>)>,
     manifest: String,
+    /// The graphic styles of cropped or mirrored pictures.
+    styles: String,
 }
 
 const EMU_PER_INCH: f64 = 914_400.0;
+
+/// The graphic style of a cropped or mirrored picture, as `LibreOffice` writes one: the crop as
+/// `fo:clip` in lengths of the image at 96 pixels to the inch, the mirroring as `style:mirror`.
+fn picture_style(drawing: &rely_office_core::SheetDrawing, name: &str) -> Option<String> {
+    let look = &drawing.picture;
+    let mut properties = String::new();
+    if let Some(crop) = look.crop
+        && let Some((width, height)) = rely_office_core::image_pixel_size(&drawing.bytes)
+    {
+        let inches = |share: i32, side: u32| f64::from(share) / 100_000.0 * f64::from(side) / 96.0;
+        let [left, top, right, bottom] = crop;
+        let _ = write!(
+            properties,
+            r#" fo:clip="rect({:.4}in, {:.4}in, {:.4}in, {:.4}in)""#,
+            inches(top, height),
+            inches(right, width),
+            inches(bottom, height),
+            inches(left, width)
+        );
+    }
+    let mirror = match (look.flip_horizontal, look.flip_vertical) {
+        (true, true) => Some("horizontal vertical"),
+        (true, false) => Some("horizontal"),
+        (false, true) => Some("vertical"),
+        (false, false) => None,
+    };
+    if let Some(mirror) = mirror {
+        let _ = write!(properties, r#" style:mirror="{mirror}""#);
+    }
+    (!properties.is_empty()).then(|| {
+        format!(
+            r#"<style:style style:name="{name}" style:family="graphic"><style:graphic-properties{properties}/></style:style>"#
+        )
+    })
+}
 
 impl Objects {
     fn new(workbook: &Workbook) -> Self {
@@ -158,6 +195,7 @@ impl Objects {
             frames: Vec::with_capacity(workbook.sheets.len()),
             files: Vec::new(),
             manifest: String::new(),
+            styles: String::new(),
         };
         let mut number = 0;
         for index in 0..workbook.sheets.len() {
@@ -213,6 +251,12 @@ impl Objects {
                         escape(&name)
                     )
                 };
+                let style_name = format!("grPicture{number}");
+                let style =
+                    picture_style(&drawing, &style_name).map_or_else(String::new, |style| {
+                        objects.styles.push_str(&style);
+                        format!(r#" draw:style-name="{style_name}""#)
+                    });
                 let title = drawing
                     .description
                     .as_deref()
@@ -223,7 +267,7 @@ impl Objects {
                     frames
                         .entry(CellRef::new(drawing.row, drawing.column))
                         .or_default(),
-                    r#"<draw:frame draw:z-index="{number}" draw:name="Object {number}" {geometry}>{content}{title}</draw:frame>"#
+                    r#"<draw:frame draw:z-index="{number}" draw:name="Object {number}"{style} {geometry}>{content}{title}</draw:frame>"#
                 );
             }
             objects.frames.push(frames);
@@ -497,15 +541,22 @@ fn content_part(workbook: &Workbook, conditional: &ConditionalStyles, objects: &
         );
     }
     automatic.push_str(&styles.xml);
+    automatic.push_str(&objects.styles);
     format!(
         concat!(
             r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content {}>"#,
             "<office:automatic-styles>{}</office:automatic-styles>",
-            "<office:body><office:spreadsheet>{}{}{}{}{}</office:spreadsheet></office:body>",
+            "<office:body><office:spreadsheet>{}{}{}{}{}{}</office:spreadsheet></office:body>",
             "</office:document-content>"
         ),
         NAMESPACES,
         automatic,
+        // Criteria match as in Excel and in the engine: wildcards, no regular expressions, case
+        // ignored. Without this LibreOffice takes the ODF defaults and SUMIF("a*") finds nothing.
+        concat!(
+            r#"<table:calculation-settings table:case-sensitive="false" table:automatic-find-labels="false" "#,
+            r#"table:use-regular-expressions="false" table:use-wildcards="true"/>"#
+        ),
         content_validations_xml(workbook),
         tables,
         named_expressions_xml(workbook, None),

@@ -256,6 +256,7 @@ fn the_pictures_of_an_ods_are_kept_in_its_drawing() {
         bytes: vec![0x89, b'P', b'N', b'G'],
         description: Some("Logo".to_owned()),
         chart: None,
+        picture: rely_office_core::PictureLook::default(),
     };
     let mut counter = 0;
     let drawing = drawing_of_pictures(std::slice::from_ref(&picture), &mut counter).unwrap();
@@ -568,4 +569,149 @@ fn keeps_a_series_whose_cells_were_deleted() {
         1,
         "an ods has no address for a deleted range: the chart is kept as it was drawn"
     );
+}
+
+/// A 64 by 48 PNG header, enough for its size to be read.
+fn png_64_by_48() -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    bytes.extend_from_slice(&64_u32.to_be_bytes());
+    bytes.extend_from_slice(&48_u32.to_be_bytes());
+    bytes.extend_from_slice(&[8, 6, 0, 0, 0]);
+    bytes
+}
+
+fn with_picture(
+    row: u32,
+    column: u32,
+    offset_emu: (i64, i64),
+    look: rely_office_core::PictureLook,
+) -> Workbook {
+    let mut workbook = sales();
+    workbook.sheets[0].pictures.push(SheetDrawing {
+        row,
+        column,
+        offset_emu,
+        width_emu: 609_600,
+        height_emu: 457_200,
+        content_type: "image/png",
+        bytes: png_64_by_48(),
+        description: Some("Logo".to_owned()),
+        chart: None,
+        picture: look,
+    });
+    workbook
+}
+
+fn content_xml(bytes: &[u8]) -> String {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name("content.xml").unwrap(), &mut xml).unwrap();
+    xml
+}
+
+#[test]
+fn an_ods_keeps_the_offset_of_a_picture_inside_its_cell() {
+    let workbook = with_picture(
+        2,
+        7,
+        (47_625, 28_575),
+        rely_office_core::PictureLook::default(),
+    );
+    let read = reopened(&write_ods(&workbook).unwrap(), "p.ods");
+    let picture = &read.pictures(0)[0];
+    assert_eq!((picture.row, picture.column), (2, 7));
+    // Lengths go through inches to four places, a few EMU either way.
+    assert!(
+        (picture.offset_emu.0 - 47_625).abs() < 100,
+        "{:?}",
+        picture.offset_emu
+    );
+    assert!(
+        (picture.offset_emu.1 - 28_575).abs() < 100,
+        "{:?}",
+        picture.offset_emu
+    );
+    // Saved again, it stays where it was.
+    let again = reopened(&write_ods(&read).unwrap(), "p.ods");
+    assert_eq!(again.pictures(0)[0].row, 2);
+    assert!((again.pictures(0)[0].offset_emu.0 - 47_625).abs() < 200);
+}
+
+#[test]
+fn a_picture_placed_on_the_sheet_of_an_ods_is_anchored_in_the_cell_it_starts_in() {
+    let content = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
+        r#"xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" "#,
+        r#"xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" "#,
+        r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet>"#,
+        r#"<table:table table:name="Foglio1"><table:shapes><draw:frame svg:x="0.5in" svg:y="7in" svg:width="2in" svg:height="1in">"#,
+        r#"<draw:image xlink:href="Pictures/a.png"/></draw:frame></table:shapes><table:table-column/>"#,
+        r#"<table:table-row><table:table-cell office:value-type="string"><text:p>a</text:p></table:table-cell></table:table-row>"#,
+        r#"</table:table></office:spreadsheet></office:body></office:document-content>"#,
+    );
+    let mut bytes = Vec::new();
+    {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut bytes));
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("mimetype", stored).unwrap();
+        std::io::Write::write_all(&mut zip, b"application/vnd.oasis.opendocument.spreadsheet")
+            .unwrap();
+        zip.start_file("META-INF/manifest.xml", stored).unwrap();
+        std::io::Write::write_all(
+            &mut zip,
+            concat!(
+                r#"<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">"#,
+                r#"<manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/>"#,
+                r#"<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>"#
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        zip.start_file("content.xml", stored).unwrap();
+        std::io::Write::write_all(&mut zip, content.as_bytes()).unwrap();
+        zip.start_file("Pictures/a.png", stored).unwrap();
+        std::io::Write::write_all(&mut zip, &png_64_by_48()).unwrap();
+        zip.finish().unwrap();
+    }
+    let read = reopened(&bytes, "page.ods");
+    let picture = &read.pictures(0)[0];
+    // 7 inches down rows of 12.8 points is row 39 (from 0), half an inch across column A.
+    assert_eq!((picture.row, picture.column), (39, 0));
+    // 0.375 of a 12.8 point row, as LibreOffice anchors it.
+    assert!(
+        (picture.offset_emu.1 - 60_960).abs() < 200,
+        "{:?}",
+        picture.offset_emu
+    );
+    assert_eq!(picture.offset_emu.0, 457_200);
+    // Written to xlsx, the anchor names that cell with an offset inside it.
+    let xlsx = reopened(&write_xlsx(&read).unwrap(), "page.xlsx");
+    assert_eq!(xlsx.pictures(0)[0].row, 39);
+}
+
+#[test]
+fn an_ods_tells_libreoffice_to_match_criteria_as_excel_does() {
+    let xml = content_xml(&write_ods(&sales()).unwrap());
+    assert!(xml.contains(r#"table:use-wildcards="true""#));
+    assert!(xml.contains(r#"table:use-regular-expressions="false""#));
+    let settings = xml.find("<table:calculation-settings").unwrap();
+    assert!(settings < xml.find("<table:table ").unwrap());
+}
+
+#[test]
+fn a_cropped_and_mirrored_picture_keeps_both_in_an_ods() {
+    let look = rely_office_core::PictureLook {
+        crop: Some([10_000, 5_000, 20_000, 0]),
+        flip_horizontal: true,
+        ..rely_office_core::PictureLook::default()
+    };
+    let xml = content_xml(&write_ods(&with_picture(0, 0, (0, 0), look)).unwrap());
+    // 10% of 64 pixels, 5% of 48 and 20% of 64, at 96 to the inch.
+    assert!(
+        xml.contains(r#"fo:clip="rect(0.0250in, 0.1333in, 0.0000in, 0.0667in)""#),
+        "{xml}"
+    );
+    assert!(xml.contains(r#"style:mirror="horizontal""#));
+    assert!(xml.contains(r#"draw:style-name="grPicture1""#));
 }

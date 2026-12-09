@@ -91,7 +91,8 @@ fn typing_a_date_or_a_time_makes_its_serial_with_a_date_format() {
     assert_eq!(book.display(0, at("A6"), IT), "15/01/2024 12:30");
     assert_eq!(book.value(0, at("A7")), Value::Number(12.5 / 24.0));
     assert_eq!(book.display(0, at("A7"), IT), "12:30");
-    // Not a date: a month past 12, a day past the month, a single part.
+    // Not a date: a month past 12, a day past the month; without today's date known, a day and
+    // a month with no year.
     for typed in ["13/13/2026", "31/02/2026", "27/10", "1-2"] {
         book.set_input(0, at("B1"), typed, IT).unwrap();
         assert_eq!(
@@ -100,6 +101,26 @@ fn typing_a_date_or_a_time_makes_its_serial_with_a_date_format() {
             "{typed}"
         );
     }
+}
+
+#[test]
+fn a_day_and_a_month_typed_without_the_year_are_a_date_of_this_year() {
+    let mut book = Workbook::new();
+    // 15 March 2026.
+    book.set_today(Some(46_096.0));
+    book.set_input(0, at("A1"), "1/2", IT).unwrap();
+    book.set_input(0, at("A2"), "27-10", IT).unwrap();
+    book.set_input(0, at("A3"), "10/27", Locale::English)
+        .unwrap();
+    book.set_input(0, at("A4"), "31/2", IT).unwrap();
+    book.set_input(0, at("A5"), "1/13", IT).unwrap();
+    // 1 February and 27 October 2026, shown as Excel shows them.
+    assert_eq!(book.value(0, at("A1")), Value::Number(46_054.0));
+    assert_eq!(book.display(0, at("A1"), IT), "01-feb");
+    assert_eq!(book.value(0, at("A2")), Value::Number(46_322.0));
+    assert_eq!(book.value(0, at("A3")), Value::Number(46_322.0));
+    assert_eq!(book.value(0, at("A4")), Value::Text("31/2".to_owned()));
+    assert_eq!(book.value(0, at("A5")), Value::Text("1/13".to_owned()));
 }
 
 #[test]
