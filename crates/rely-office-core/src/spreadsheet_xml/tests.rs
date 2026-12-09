@@ -639,6 +639,41 @@ fn keeps_to_its_limits() {
 }
 
 #[test]
+fn bounds_the_columns_many_spans_give() {
+    // Every `Column` spans the whole grid, hidden and styled: past the budget the rest is left out.
+    let columns = r#"<Column ss:Index="1" ss:Span="16383" ss:Hidden="1" ss:StyleID="s1"/>"#
+        .repeat(MAX_COLUMN_ENTRIES / 16_384 + 3);
+    let more_styles = r#"<Column ss:Index="2" ss:StyleID="s1"/>"#.repeat(MAX_COLUMN_STYLES + 10);
+    let read = parse(&workbook(
+        r#"<Style ss:ID="s1"><Font ss:Bold="1"/></Style>"#,
+        &sheet("A", &format!("{columns}{more_styles}")),
+    ));
+    let layout = &read.sheets[0].layout;
+    assert_eq!(layout.column_widths.len(), 16_384);
+    assert!(layout.column_widths.iter().all(|width| *width == Some(0)));
+    assert_eq!(layout.hidden_column_widths.len(), 16_384);
+    assert_eq!(layout.column_styles.len(), MAX_COLUMN_STYLES);
+    assert_eq!(
+        layout.column_styles[0],
+        (0, 16_383, layout.column_styles[0].2)
+    );
+}
+
+#[test]
+fn bounds_the_array_formulas_and_skips_single_cells() {
+    let single = r#"<Row><Cell ss:Formula="=1" ss:ArrayRange="RC"><Data ss:Type="Number">1</Data></Cell></Row>"#;
+    let read = parse(&workbook("", &sheet("A", single)));
+    assert!(read.sheets[0].layout.array_formulas.is_empty());
+    let wide = r#"<Row><Cell ss:Formula="=1" ss:ArrayRange="RC:RC[1]"><Data ss:Type="Number">1</Data></Cell></Row>"#
+        .repeat(MAX_ARRAY_FORMULAS + 5);
+    let read = parse(&workbook("", &sheet("A", &wide)));
+    assert_eq!(
+        read.sheets[0].layout.array_formulas.len(),
+        MAX_ARRAY_FORMULAS
+    );
+}
+
+#[test]
 fn counts_the_cell_limit_across_sheets() {
     let rows = r#"<Row><Cell><Data ss:Type="Number">1</Data></Cell><Cell ss:StyleID="s"/></Row>"#
         .repeat(3);
