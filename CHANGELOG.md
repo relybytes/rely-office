@@ -3,6 +3,22 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## Unreleased
+
+### Fixed
+
+- Sheets: a formula cell with no format of its own shows the format Excel infers from its
+  operands: `=F2+1` with a date in `F2` is a date instead of a serial number such as `46323`, the
+  difference of two dates a number, `TODAY()`, `DATE()` and `EDATE()` dates, `NOW()` a date and
+  time, a percent or a currency times a number a percent or a currency. A format set on the cell
+  wins, and xlsx and ods files are saved with the inferred format, so Excel and LibreOffice show
+  the same.
+- Sheets: a drag of the fill handle released before any pointer move was seen fills to the cell
+  where it is released instead of filling nothing.
+- Sheets: the fill handle takes the pointer over a margin around its 7 pixel square (15 pixels,
+  21 on a touch screen), so a drag that starts just off the square fills instead of selecting a
+  range.
+
 ## 0.19.1
 
 ### Fixed

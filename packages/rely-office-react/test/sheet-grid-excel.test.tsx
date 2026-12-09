@@ -455,6 +455,35 @@ describe('the fill handle driven by a pointer', () => {
     drawn.mockRestore();
   });
 
+  test('a fast drag with no move before the release fills down to the release cell', () => {
+    sheet.setInputs(0, [[0, 3, '1']]);
+    const { click } = mount();
+    click('D1');
+    const handle = document.querySelector('.rely-sheet-fill-handle')!;
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 250, clientY: 15 });
+    // Rows of 20 pixels put y 75 on row 4: the release alone aims the fill.
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 250, clientY: 75 });
+    fireEvent.mouseUp(window);
+    expect(inputs(0, 3, 4, 3)).toEqual(['1', '1', '1', '1', '']);
+    expect(document.querySelector('.rely-sheet-fill-target')).toBeNull();
+  });
+
+  test('a pointerdown on the margin around the square starts a fill, not a range selection', () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'styles.css'), 'utf8');
+    expect(css).toMatch(/\.rely-sheet-fill-handle::before\s*\{[^}]*inset:\s*-4px/);
+    expect(css).toMatch(/@media \(pointer: coarse\)\s*\{\s*\.rely-sheet-fill-handle::before\s*\{[^}]*inset:\s*-7px/);
+    sheet.setInputs(0, [[0, 3, '1']]);
+    const { click, ref } = mount();
+    click('D1');
+    const handle = document.querySelector('.rely-sheet-fill-handle')!;
+    // The margin is the handle's ::before, so the event reaches the handle itself, 3 pixels off.
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 253, clientY: 18 });
+    expect(document.querySelector('.rely-sheet-fill-target')).not.toBeNull();
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 250, clientY: 55 });
+    expect(inputs(0, 3, 3, 3)).toEqual(['1', '1', '1', '']);
+    expect(ref.current!.selection).toMatchObject({ top: 0, left: 3, bottom: 2, right: 3 });
+  });
+
   test('a cancelled pointer fills nothing', () => {
     sheet.setInputs(0, [[0, 3, '1']]);
     const { click } = mount();
@@ -479,6 +508,15 @@ describe('how cells look', () => {
     expect(cell('A6').style.overflow).toBe('visible');
     expect(parseFloat(value.style.width)).toBeGreaterThan(parseFloat(cell('A6').style.width));
     expect(cell('A6').style.borderRightColor).toBe('transparent');
+  });
+
+  test('a formula adding days to a date shows a date, as Excel infers its format', () => {
+    sheet.setInputs(0, [
+      [1, 5, '10/27/2026'],
+      [1, 6, '=F2+1'],
+    ]);
+    const { cell } = mount();
+    expect(cell('G2').textContent).toBe('10/28/2026');
   });
 
   test('a long text stops at a filled neighbour, and a wrapped text or a number never runs on', () => {

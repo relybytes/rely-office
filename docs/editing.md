@@ -501,6 +501,30 @@ section of a code hides the values it is for (`;;;` hides them all). A formula t
 cell (`=B1`, `=IFERROR(B1;1)`, `=INDEX(B1:B2;1)`, a range that spills) gives 0, as in Excel; an
 array a function builds keeps its blanks.
 
+A formula cell with no format of its own (General, no code in its style) shows the format Excel
+would give it from its operands; nothing is stored in the cell, it is worked out from the operands
+each time the cell is shown or saved (`inference.rs`), so it follows a change of their formats:
+
+- a cell reference passes on its date, date and time, percent or currency format (a code that
+  shows a date or a time, holds a currency symbol or `[$`, or a `%` outside quotes); a number of
+  decimals or another code stays with its cell; a range passes on the format of its first cell;
+- `+` and unary signs take the first operand's format (`=F2+1` with a date in `F2` is a date);
+  `-` too, except that the difference of two dates is a plain number; `*` keeps a percent or a
+  currency of either side (`=A1*2` with `12%` is `24%`), never a date; `/` keeps the left
+  operand's percent or currency only when the right one has none;
+- `TODAY`, `DATE`, `EDATE`, `EOMONTH`, `WORKDAY`, `WORKDAY.INTL` and `DATEVALUE` are dates and
+  `NOW` a date and time; `SUM`, `MIN`, `MAX`, `AVERAGE`, `MEDIAN`, `ROUND`, `ROUNDUP`,
+  `ROUNDDOWN`, `ABS`, `INT`, `TRUNC`, `IFERROR` and `IFNA` take their first argument's format with
+  one, `IF` that of its branches;
+- only a number is shown with it; a format set on the cell, or a code in its style, always wins.
+
+The cells a formula reads are worked out first with a stack of its own, as the recalculation
+does, so a chain of thousands of `=G2+1` stays a chain of dates; a loop infers nothing.
+`Workbook::shown_formats()` (`ShownFormats`) keeps what it worked out for showing many cells, as
+the grid's window, a csv and the filter choices do. `write_xlsx` and `write_ods` save the
+inferred format as the cell's number format (`numFmtId` 14 for a date, a `date-value` in an
+ods), so Excel and LibreOffice show the same and the file read back has it as the cell's own.
+
 The criteria of the conditional functions (`SUMIF`, `COUNTIF`, `SUMIFS`, the database functions)
 read a number in either notation: `">2.4"` and the Italian `">2,4"` are the same number.
 
@@ -1115,9 +1139,13 @@ workbook `SheetCollaboration` also calls its `onReload` (see
 - **Text running on.** A text too long for its cell, aligned left or not aligned, not wrapped and
   out of any merge, runs on over the empty cells to its right, their gridlines hidden under it; a
   filled neighbour stops it, and numbers never run on.
-- **The fill handle** is driven by pointer events captured by the handle: the target follows the
-  pointer at most once a frame, the release fills wherever it happens (over another pane or
-  outside the page), and a cancelled pointer, the window losing the focus or Escape drops the drag.
+- **The fill handle** is driven by pointer events captured by the handle: the window listeners
+  go on in the pointerdown handler itself, the target follows the pointer at most once a frame,
+  and the release fills to the cell under the point where it happens (over another pane or
+  outside the page), also when no move came before it; a cancelled pointer, the window losing
+  the focus or Escape drops the drag. The square drawn is 7 pixels, but an invisible margin
+  around it (`::before`, 15 pixels in all, 21 under `pointer: coarse`) takes the pointer, so a
+  drag that starts a few pixels off the square still fills instead of selecting a range.
   Row and column offsets come from running sums found by a binary search (`GridAxis`), so a
   workbook that gives every row a height of its own still draws quickly while dragging.
 - **Tab colours.** The entries of the tab colour submenu show their colour (`swatch` on a

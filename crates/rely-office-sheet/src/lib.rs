@@ -26,6 +26,7 @@ mod evaluate;
 mod fill;
 mod formula;
 mod history;
+mod inference;
 mod looks;
 mod model;
 mod ods;
@@ -50,6 +51,7 @@ pub use formula::{
     print_formula_in,
 };
 pub use history::{EditHistory, MAX_UNDO_CELLS, MAX_UNDO_STEPS};
+pub use inference::ShownFormats;
 pub use looks::{CellLook, DataBarLook, IconLook};
 pub use model::{
     Cell, Comment, CommentReply, DefinedName, EditError, MAX_CELLS, MAX_COMMENT_CHARS,

@@ -14,38 +14,56 @@ use rely_office_core::{
 };
 
 use super::escape;
+use crate::address::CellRef;
+use crate::inference::Inferred;
 use crate::model::{NumberFormat, Workbook};
 
 /// The cell styles of a workbook, by the look and number format they stand for.
 pub(super) struct OdsStyles {
-    names: HashMap<(u32, NumberFormat), String>,
+    names: HashMap<(u32, NumberFormat, Option<String>), String>,
+    /// The format each formula cell with none of its own is saved with, from its operands, per
+    /// sheet, so `LibreOffice` shows what the editor showed.
+    inferred: Vec<HashMap<CellRef, Inferred>>,
     /// The data styles and cell styles, for `office:automatic-styles`.
     pub(super) xml: String,
 }
 
 impl OdsStyles {
     pub(super) fn new(workbook: &Workbook) -> Self {
-        let mut used: Vec<(u32, NumberFormat)> = Vec::new();
-        for sheet in &workbook.sheets {
+        let mut used: Vec<(u32, NumberFormat, Option<String>)> = Vec::new();
+        let mut shown = workbook.shown_formats();
+        let mut inferred = vec![HashMap::new(); workbook.sheets.len()];
+        for (index, sheet) in workbook.sheets.iter().enumerate() {
             for (cell, content) in &sheet.cells {
-                used.push((sheet.styles.get(cell).copied().unwrap_or(0), content.format));
+                let style = sheet.styles.get(cell).copied().unwrap_or(0);
+                match shown.saved(index, *cell) {
+                    Some(format) => {
+                        let (format_of, code) = format.parts();
+                        used.push((style, format_of, code));
+                        inferred[index].insert(*cell, format);
+                    }
+                    None => used.push((style, content.format, None)),
+                }
             }
             for (cell, style) in &sheet.styles {
                 if !sheet.cells.contains_key(cell) {
-                    used.push((*style, NumberFormat::General));
+                    used.push((*style, NumberFormat::General, None));
                 }
             }
         }
         let mut seen = std::collections::HashSet::new();
-        used.retain(|pair| *pair != (0, NumberFormat::General) && seen.insert(*pair));
+        used.retain(|key| *key != (0, NumberFormat::General, None) && seen.insert(key.clone()));
         let mut names = HashMap::new();
         let mut xml = String::new();
-        for (index, (style_id, format)) in used.iter().enumerate() {
-            let style = workbook
+        for (index, (style_id, format, code)) in used.iter().enumerate() {
+            let mut style = workbook
                 .styles
                 .get(usize::try_from(*style_id).unwrap_or(0))
                 .cloned()
                 .unwrap_or_default();
+            if code.is_some() {
+                style.number_format.clone_from(code);
+            }
             let name = format!("ce{}", index + 1);
             let data = data_style(
                 &format!("N{}", index + 1),
@@ -64,14 +82,28 @@ impl OdsStyles {
                 "table-cell",
                 false,
             );
-            names.insert((*style_id, *format), name);
+            names.insert((*style_id, *format, code.clone()), name);
         }
-        Self { names, xml }
+        Self {
+            names,
+            inferred,
+            xml,
+        }
+    }
+
+    /// The format a formula cell with none of its own is written with, from its operands.
+    pub(super) fn inferred_of(&self, sheet: usize, cell: CellRef) -> Option<&Inferred> {
+        self.inferred.get(sheet).and_then(|cells| cells.get(&cell))
     }
 
     /// The cell style of a look shown with a number format; `None` for the default.
-    pub(super) fn name(&self, style: u32, format: NumberFormat) -> Option<&str> {
-        self.names.get(&(style, format)).map(String::as_str)
+    pub(super) fn name(
+        &self,
+        style: u32,
+        format: NumberFormat,
+        code: Option<String>,
+    ) -> Option<&str> {
+        self.names.get(&(style, format, code)).map(String::as_str)
     }
 }
 

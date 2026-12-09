@@ -29,6 +29,7 @@ use crate::formula::{
     Expr, PREFIXED_FUNCTIONS, WORKSHEET_PREFIXED_FUNCTIONS, calls_external, number_text,
     parse_formula, print_formula,
 };
+use crate::inference::Inferred;
 use crate::model::{
     Cell, Comment, DefinedName, MAX_CELLS, MAX_SHEETS, NumberFormat, Sheet, Workbook, is_valid_name,
 };
@@ -691,6 +692,7 @@ fn write_package(workbook: &Workbook) -> Result<Vec<u8>, OfficeError> {
     add("xl/styles.xml", styles.xml.as_bytes())?;
     for (index, sheet) in workbook.sheets.iter().enumerate() {
         let xml = sheet_part(
+            index,
             sheet,
             &workbook.values[index],
             &workbook.spills[index],
@@ -736,7 +738,10 @@ fn write_package(workbook: &Workbook) -> Result<Vec<u8>, OfficeError> {
 /// The cell format index of each style and number format a cell uses, and the styles part
 /// declaring them.
 struct Styles {
-    formats: HashMap<(u32, NumberFormat), usize>,
+    formats: HashMap<(u32, NumberFormat, Option<String>), usize>,
+    /// The format each formula cell with none of its own is saved with, from its operands, per
+    /// sheet: Excel stores the format it infers, so the file shows what the editor showed.
+    inferred: Vec<HashMap<CellRef, Inferred>>,
     xml: String,
 }
 
@@ -873,40 +878,64 @@ fn styles_part(lists: &StyleLists, cell_formats: &str, count: usize, dxfs: &str)
 
 impl Styles {
     fn new(workbook: &Workbook, differentials: &Differentials) -> Self {
-        let mut used: Vec<(u32, NumberFormat)> = vec![(0, NumberFormat::General)];
-        for sheet in &workbook.sheets {
+        let mut used: Vec<(u32, NumberFormat, Option<String>)> =
+            vec![(0, NumberFormat::General, None)];
+        let mut shown = workbook.shown_formats();
+        let mut inferred = vec![HashMap::new(); workbook.sheets.len()];
+        for (index, sheet) in workbook.sheets.iter().enumerate() {
             for (cell, content) in &sheet.cells {
-                used.push((sheet.styles.get(cell).copied().unwrap_or(0), content.format));
+                let style = sheet.styles.get(cell).copied().unwrap_or(0);
+                match shown.saved(index, *cell) {
+                    Some(format) => {
+                        let (format_of, code) = format.parts();
+                        used.push((style, format_of, code));
+                        inferred[index].insert(*cell, format);
+                    }
+                    None => used.push((style, content.format, None)),
+                }
             }
             for (cell, style) in &sheet.styles {
                 if !sheet.cells.contains_key(cell) {
-                    used.push((*style, NumberFormat::General));
+                    used.push((*style, NumberFormat::General, None));
                 }
             }
         }
         let mut seen = std::collections::HashSet::new();
-        used.retain(|pair| seen.insert(*pair));
+        used.retain(|key| seen.insert(key.clone()));
 
         let mut lists = StyleLists::default();
         let mut formats = HashMap::new();
         let mut cell_formats = String::new();
-        for (index, (style_id, format)) in used.iter().enumerate() {
-            let style = workbook
+        for (index, (style_id, format, code)) in used.iter().enumerate() {
+            let mut style = workbook
                 .styles
                 .get(usize::try_from(*style_id).unwrap_or(0))
                 .cloned()
                 .unwrap_or_default();
+            if code.is_some() {
+                style.number_format.clone_from(code);
+            }
             cell_formats.push_str(&lists.cell_format(&style, *format));
-            formats.insert((*style_id, *format), index);
+            formats.insert((*style_id, *format, code.clone()), index);
         }
         Self {
             formats,
+            inferred,
             xml: styles_part(&lists, &cell_formats, used.len(), &differentials.xml()),
         }
     }
 
-    fn index(&self, style: u32, format: NumberFormat) -> usize {
-        self.formats.get(&(style, format)).copied().unwrap_or(0)
+    /// The cell format a cell is written with: its style and number format, or the format its
+    /// formula infers.
+    fn index(&self, sheet: usize, cell: CellRef, style: u32, format: NumberFormat) -> usize {
+        let key = match self.inferred.get(sheet).and_then(|cells| cells.get(&cell)) {
+            Some(inferred) => {
+                let (format, code) = inferred.parts();
+                (style, format, code)
+            }
+            None => (style, format, None),
+        };
+        self.formats.get(&key).copied().unwrap_or(0)
     }
 }
 
@@ -1014,6 +1043,7 @@ fn alignment_xml(style: &CellStyle) -> String {
 }
 
 fn sheet_part(
+    sheet_index: usize,
     sheet: &Sheet,
     values: &HashMap<CellRef, Value>,
     spills: &BTreeMap<CellRef, CellRange>,
@@ -1055,7 +1085,7 @@ fn sheet_part(
                 .cells
                 .get(&cell)
                 .map_or(NumberFormat::General, |content| content.format);
-            let index = styles.index(style_id, format);
+            let index = styles.index(sheet_index, cell, style_id, format);
             let style = if index == 0 {
                 String::new()
             } else {

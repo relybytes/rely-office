@@ -29,6 +29,7 @@ use self::styles::OdsStyles;
 use crate::address::{CellRef, column_name};
 use crate::dates::date_from_serial;
 use crate::formula::number_text;
+use crate::inference::Inferred;
 use crate::model::{Comment, NumberFormat, Sheet, Workbook};
 use crate::value::{ErrorKind, Input, Locale, Value};
 
@@ -782,10 +783,13 @@ fn cell_xml(
         "table:table-cell"
     };
     let content = sheet.cells.get(&cell);
-    let format = content.map_or(NumberFormat::General, |content| content.format);
+    let own = content.map_or(NumberFormat::General, |content| content.format);
+    // A formula with no format of its own is saved with the one its operands give it.
+    let inferred = styles.inferred_of(index, cell);
+    let (format, code) = inferred.map_or((own, None), Inferred::parts);
     let style_id = sheet.styles.get(&cell).copied().unwrap_or(0);
     let mut xml = format!("<{element}");
-    if let Some(style) = styles.name(style_id, format) {
+    if let Some(style) = styles.name(style_id, format, code.clone()) {
         let _ = write!(xml, r#" table:style-name="{style}""#);
     }
     if let Some(name) = validation_name(index, sheet, cell) {
@@ -835,7 +839,12 @@ fn cell_xml(
             );
         }
     }
-    let shown = workbook.display(index, cell, Locale::default());
+    let shown = if inferred.is_some() {
+        crate::display::display(&value, format, code.as_deref(), Locale::default())
+    } else {
+        let (format, code) = workbook.shown_format(index, cell);
+        crate::display::display(&value, format, code, Locale::default())
+    };
     match &value {
         Value::Number(number) => match format {
             NumberFormat::Date | NumberFormat::DateTime => match iso_date(*number, format) {

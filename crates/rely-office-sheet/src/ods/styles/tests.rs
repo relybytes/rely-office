@@ -214,9 +214,9 @@ fn names_one_style_for_each_look_and_format_in_use() {
     )
     .unwrap();
     let styles = OdsStyles::new(&book);
-    assert_eq!(styles.name(0, NumberFormat::Percent), Some("ce1"));
+    assert_eq!(styles.name(0, NumberFormat::Percent, None), Some("ce1"));
     assert_eq!(
-        styles.name(0, NumberFormat::General),
+        styles.name(0, NumberFormat::General, None),
         None,
         "the default has no style"
     );

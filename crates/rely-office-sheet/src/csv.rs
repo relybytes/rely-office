@@ -51,11 +51,12 @@ pub fn write_csv(
     let Some(last_row) = last_row else {
         return Ok(text.into_bytes());
     };
+    let mut shown = workbook.shown_formats();
     for row in 0..=last_row {
         let mut line = Vec::with_capacity(last_column as usize + 1);
         for column in 0..=last_column {
             line.push(quoted(
-                &workbook.display(sheet, CellRef::new(row, column), locale),
+                &shown.display(sheet, CellRef::new(row, column), locale),
                 separator,
             ));
         }
