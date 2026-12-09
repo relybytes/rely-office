@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND LicenseRef-RelyBytes-Attribution
 
 import { Extension, Mark, Node, mergeAttributes, type AnyExtension } from '@tiptap/core';
-import Image from '@tiptap/extension-image';
+import Image, { type ImageOptions } from '@tiptap/extension-image';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
@@ -10,6 +10,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/p
 import type { EditorView } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import type { Alignment, AnchorBase, AnchorPosition, ImageAnchor, ImageWrap } from '../model.js';
+import { cleanImageRef, type ExternalImages } from './external-images.js';
 import type { DocumentFeatures } from './features.js';
 import { RelyFormatPainter } from './format-painter.js';
 import { RelyParagraphFormat } from './formatting.js';
@@ -126,8 +127,25 @@ export const RelyListIdentity = Extension.create({
   },
 });
 
-/** An image inside a line, as Word places them, naming its item of the document's media. */
-export const RelyImage = Image.extend({
+/** The options of the document's image. */
+export interface RelyImageOptions extends ImageOptions {
+  /** Where an image named by `ref` and not by `media` gets the address it is shown from. */
+  externalImages: ExternalImages | null;
+}
+
+/**
+ * An image inside a line, as Word places them, naming its item of the document's media, or, with
+ * `ref` and no `media`, an image the host keeps (`ExternalImages`), drawn from what the host's
+ * `resolve` gives. `ref` is written to HTML as `data-ref` and read back from it.
+ */
+export const RelyImage = Image.extend<RelyImageOptions>({
+  addOptions() {
+    return { ...(this.parent?.() as ImageOptions), externalImages: null };
+  },
+  parseHTML() {
+    // An image of the host's has no source to parse it by.
+    return [...(this.parent?.() ?? []), { tag: 'img[data-ref]:not([src])' }];
+  },
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -163,6 +181,14 @@ export const RelyImage = Image.extend({
         },
         renderHTML: (attributes) =>
           attributes.media === null ? {} : { 'data-media': String(attributes.media) },
+      },
+      ref: {
+        default: null,
+        parseHTML: (element) => cleanImageRef(element.getAttribute('data-ref')),
+        renderHTML: (attributes) => {
+          const ref = cleanImageRef(attributes.ref);
+          return ref === null ? {} : { 'data-ref': ref };
+        },
       },
     };
   },
@@ -735,6 +761,11 @@ export interface RelyDocumentExtensionOptions {
    * attribute, so pasted HTML cannot bring them in. `full` by default.
    */
   features?: DocumentFeatures;
+  /**
+   * Images the host keeps: an image with a `ref` and no `media` is drawn from what `resolve`
+   * gives, and a pasted image that names a `ref` is kept as it is (`pastedImages.keepRefs`).
+   */
+  externalImages?: ExternalImages;
 }
 
 /**
@@ -743,6 +774,9 @@ export interface RelyDocumentExtensionOptions {
  */
 export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptions = {}): AnyExtension[] {
   const markdown = options.features === 'markdown';
+  const externalImages = options.externalImages ?? null;
+  const image = (markdown ? RelyMarkdownImage : RelyImage).configure({ inline: true, allowBase64: true, externalImages });
+  const pastedImages = RelyPastedImages.configure({ keepRefs: externalImages !== null, ...options.pastedImages });
   const starterKit = StarterKit.configure({
     ...(options.history === false ? { undoRedo: false as const } : {}),
     link: {
@@ -766,8 +800,8 @@ export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptio
       starterKit,
       RelyTrailingParagraph,
       ...lists,
-      RelyMarkdownImage,
-      RelyPastedImages.configure(options.pastedImages ?? {}),
+      image,
+      pastedImages,
       RelyWordPaste,
       // Column widths and the looks of a table are not Markdown's: the table is not resized.
       TableKit.configure({ table: { resizable: false } }),
@@ -781,8 +815,8 @@ export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptio
     RelyTrailingParagraph,
     RelyAlignment,
     ...lists,
-    RelyImage,
-    RelyPastedImages.configure(options.pastedImages ?? {}),
+    image,
+    pastedImages,
     RelyWordPaste,
     TableKit.configure({ table: { resizable: true, cellMinWidth: 30, View: RelyTableView } }),
     RelyTableLooks,

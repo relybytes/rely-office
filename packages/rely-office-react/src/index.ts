@@ -33,6 +33,7 @@ export {
   type ContentReferences,
 } from './document/references.js';
 export {
+  RelyImage,
   RelyMarkdownImage,
   createRelyDocumentExtensions,
   cleanAnchor,
@@ -40,7 +41,16 @@ export {
   safeCssFontFamily,
   safeCssFontSize,
   type RelyDocumentExtensionOptions,
+  type RelyImageOptions,
 } from './document/extensions.js';
+export {
+  DEFAULT_EXTERNAL_IMAGE_LABELS,
+  MAX_IMAGE_REF_LENGTH,
+  cleanImageRef,
+  type ExternalImageLabels,
+  type ExternalImageResolveOptions,
+  type ExternalImages,
+} from './document/external-images.js';
 export { fitContentToSchema, type DocumentFeatures } from './document/features.js';
 export { FONT_FAMILIES, FONT_SIZES, LINE_SPACINGS, RelyParagraphFormat, cleanFormat } from './document/formatting.js';
 export {

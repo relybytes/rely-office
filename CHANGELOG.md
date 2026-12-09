@@ -36,6 +36,16 @@ below 1.0, a minor version may change the API.
   footnotes, tracked changes, floating images or merged cells, and there is no side panel or page
   view. `fitContentToSchema(content, schema)`, exported, loads content made for the full editor
   into the profile with its text kept.
+- Documents: images the host keeps. The image node has a `ref` attribute (`data-ref` in HTML),
+  and `DocumentEditor` takes `externalImages?: { resolve(ref, { refresh }), upload?(file),
+  labels?: { loading?, unavailable? } }` (`ExternalImages`, also an option of
+  `createRelyDocumentExtensions`). An image with a `ref` and no media is drawn from what
+  `resolve` gives, with loading and unavailable placeholders and one retry with
+  `refresh: true` when the address fails to load. With `upload`, an image file inserted, pasted
+  or dropped, and an image fetched from pasted HTML, is uploaded and inserted as `{ ref }` with
+  no bytes; a null upload inserts nothing. `editorToDocumentTree` writes such an image as its
+  alternative text (or nothing) instead of dropping it silently. `AdoptedImage` takes an
+  optional `ref` and `PastedImagesOptions` a `keepRefs` flag.
 - Markdown: a list item whose text starts with "☐ " or "☑ " is written as `- [ ]` or `- [x]`,
   so a task list read from Markdown and saved again stays a task list. A docx and an odt keep the
   glyph as text.

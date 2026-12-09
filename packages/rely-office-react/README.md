@@ -123,6 +123,13 @@ for the same item every time (cache an object URL rather than make one per call)
 is taken as one of the document's own only when its source equals it. A colour, font size or font family pasted
 with a value other than a plain one (`var()`, `calc()`, `url()`, `;`) is dropped.
 
+A host that stores images itself passes `externalImages: { resolve, upload?, labels? }`: an
+image node with a `ref` and no `media` is drawn from the address `resolve(ref, { refresh })`
+gives (asked again with `refresh: true` when it fails to load), with a loading and an unavailable
+placeholder, and with `upload` an inserted, pasted or dropped image is uploaded and inserted as
+`{ ref }` with no bytes. Saving to a file writes such an image as its alternative text
+([docs/editing.md](../../docs/editing.md#images-the-host-keeps)).
+
 What the editor does not show rides along and is written back untouched: the page, the sections
 and the embedded objects. `report` counts what the mapping had to leave out: marks a code run
 cannot carry and images whose bytes are missing.

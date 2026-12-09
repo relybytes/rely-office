@@ -32,6 +32,7 @@ import type { DocumentAside, EditorDocument } from './editor-document.js';
 import { editorToDocumentTree } from './editor-to-tree.js';
 import { TRAILING_PARAGRAPH, createRelyDocumentExtensions } from './extensions.js';
 import { fitContentToSchema, type DocumentFeatures } from './features.js';
+import type { ExternalImageResolveOptions, ExternalImages } from './external-images.js';
 import { ENGLISH_DOCUMENT_EDITOR_LABELS, type DocumentEditorLabels } from './labels.js';
 import { mediaDataUrl, sniffImageType } from './media.js';
 import { PASTED_IMAGE_TYPES, type AdoptedImage, type PastedImage } from './pasted-images.js';
@@ -173,6 +174,16 @@ export interface DocumentEditorProps {
    * one per call): a pasted image is taken as the document's own only when its source equals it.
    */
   imageSource?: (item: MediaItem) => string;
+  /**
+   * Images the host keeps outside the document. An image node with a `ref` and no `media` is
+   * drawn from `resolve(ref)`, with a placeholder while it runs and when it gives nothing; an
+   * address that fails to load is asked for once more with `refresh: true`. With `upload`, an
+   * image file chosen, pasted or dropped, and an image fetched from pasted HTML, is handed to it
+   * and inserted as `{ ref }` with no bytes (nothing is inserted when it gives null), instead of
+   * going through `onImageFile` into `document.media`. `editorToDocumentTree` (so `getTree` and
+   * `saveDocx`) writes such an image as its alternative text: the bytes are the host's.
+   */
+  externalImages?: ExternalImages;
   /** The host's extensions, added after the ones the tree needs. */
   extensions?: AnyExtension[];
   /** Who writes the comments and replies added here; `labels.you` by default. */
@@ -239,6 +250,7 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
     labels,
     onImageFile = readImageFile,
     imageSource = mediaDataUrl,
+    externalImages,
     extensions,
     author,
     sidePanel: sidePanelWanted = true,
@@ -266,6 +278,23 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   const writerName = useRef(writer.name);
   writerName.current = writer.name;
   const collaborationExtensions = collaboration?.extensions;
+  // The host's object may change on every render; the extensions read it through this ref.
+  const externalRef = useRef(externalImages);
+  externalRef.current = externalImages;
+  const hasExternal = externalImages !== undefined;
+  const externalProxy = useMemo<ExternalImages | undefined>(
+    () =>
+      hasExternal
+        ? {
+            resolve: (ref: string, options: ExternalImageResolveOptions) =>
+              externalRef.current ? externalRef.current.resolve(ref, options) : Promise.resolve(null),
+            get labels() {
+              return externalRef.current?.labels;
+            },
+          }
+        : undefined,
+    [hasExternal],
+  );
   const adoptPastedRef = useRef<(image: PastedImage) => Promise<AdoptedImage | null>>(() => Promise.resolve(null));
   const knownMediaRef = useRef<(index: number, src: string) => boolean>(() => false);
   const allExtensions = useMemo(
@@ -275,12 +304,13 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
         author: () => writerName.current,
         history: collaborationExtensions === undefined,
         features,
+        ...(externalProxy ? { externalImages: externalProxy } : {}),
         pastedImages: {
           adopt: (image) => adoptPastedRef.current(image),
           isKnownMedia: (index, src) => knownMediaRef.current(index, src),
         },
       }),
-    [extensions, collaborationExtensions, features],
+    [extensions, collaborationExtensions, features, externalProxy],
   );
   // Content made for the full editor (a docx, a host's JSON) loses what the profile has no type
   // for, instead of TipTap replacing content it cannot read with an empty document.
@@ -524,6 +554,17 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   const insertImage = useCallback(
     async (file: File, at?: number) => {
       if (!editor) return;
+      const upload = externalRef.current?.upload;
+      if (upload) {
+        // The host keeps the image: only its `ref` goes into the document.
+        const ref = await upload.call(externalRef.current, file);
+        if (typeof ref !== 'string' || ref.trim().length === 0 || editor.isDestroyed) return;
+        const image = { type: 'image', attrs: { src: null, alt: file.name, media: null, ref } };
+        const chain = editor.chain().focus();
+        if (at !== undefined) chain.insertContentAt(Math.min(at, editor.state.doc.content.size), image).run();
+        else chain.insertContent(image).run();
+        return;
+      }
       const bytes = await onImageFile(file);
       if (bytes === null || editor.isDestroyed) return;
       const next = media.current.reduce((highest, item) => Math.max(highest, item.index + 1), 0);
@@ -559,6 +600,11 @@ export const DocumentEditor = forwardRef(function DocumentEditor(
   adoptPastedRef.current = async (image: PastedImage): Promise<AdoptedImage | null> => {
     const name = image.alt.trim() || `image.${image.contentType.slice('image/'.length)}`;
     const file = new File([image.bytes as BlobPart], name, { type: image.contentType });
+    const upload = externalRef.current?.upload;
+    if (upload) {
+      const ref = await upload.call(externalRef.current, file);
+      return typeof ref === 'string' && ref.trim().length > 0 ? { src: '', media: null, ref } : null;
+    }
     const bytes = await onImageFile(file);
     if (bytes === null) return null;
     const contentType = sniffImageType(bytes);

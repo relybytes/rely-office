@@ -135,6 +135,47 @@ comments and notes. `features` is read when the editor is made: key the componen
 
 Tested in `src/document/markdown-profile.test.tsx`.
 
+### Images the host keeps
+
+By default an image of the editor names an item of `document.media` (`media`), whose bytes the
+document carries. A host that stores images itself (an upload service, Drive files) passes
+`externalImages` to `DocumentEditor` (or to `createRelyDocumentExtensions`):
+
+```ts
+interface ExternalImages {
+  resolve(ref: string, options: { refresh: boolean }): Promise<string | null>;
+  upload?(file: File): Promise<string | null>;
+  labels?: { loading?: string; unavailable?: string };
+}
+```
+
+- **The node.** The image node has an attribute `ref` (a string of at most 2048 characters,
+  `MAX_IMAGE_REF_LENGTH`, or null), written to HTML as `data-ref` and read back from it; an
+  `<img data-ref>` without a `src` is parsed too. Hosts that store the editor's JSON keep it.
+- **Drawing.** An image with a `ref` and no `media` is drawn by the image node view: it shows a
+  placeholder with `labels.loading` ("Loading image") while `resolve(ref, { refresh: false })`
+  runs, then the address it gives. When that address fails to load (an expired signed URL) it
+  asks once more with `refresh: true`; after a second failure, a null answer, a rejected promise,
+  or with no `externalImages` at all, it shows `labels.unavailable` ("Image unavailable"), with
+  the alternative text in its accessible name. An answer that comes after the image changed or
+  left the document is ignored.
+- **Inserting.** With `upload`, an image file chosen from the toolbar, pasted or dropped is
+  handed to `upload(file)` and inserted as `{ ref }`, with no bytes in `document.media`; when it
+  gives null nothing is inserted. An image pasted as HTML is fetched as below (`fetchPastedImage`)
+  and its bytes, as a `File` named after its alternative text, go through `upload` the same way
+  (`AdoptedImage.ref`). Without `upload` both go through `onImageFile` into `document.media`.
+- **Pasting a ref.** With `externalImages`, a pasted image that names a `ref` and no media item
+  is kept as it is (`pastedImages.keepRefs`, set by `createRelyDocumentExtensions`), so a copy
+  inside the document keeps its image. A `ref` can thus come from any HTML: `resolve` checks it
+  is one of the host's own and that the viewer may see it. Without `externalImages` such an image
+  is treated as any pasted image (fetched by its source, or left as its alternative text).
+- **The tree.** The document tree has no reference images: `editorToDocumentTree` (and so
+  `getTree`, `saveDocx` and `saveDocumentAs`) writes an image with a `ref` and no `media` as its
+  alternative text, or as nothing when it has none, instead of dropping it silently. A host that
+  needs the picture in a saved file puts its bytes into `media` first, or keeps the editor's JSON.
+
+Tested in `src/document/external-images.test.tsx`.
+
 ### Pasted images and styles
 
 An image pasted, dropped or inserted from HTML into the React `DocumentEditor` may point

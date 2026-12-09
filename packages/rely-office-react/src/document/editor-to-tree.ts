@@ -59,7 +59,10 @@ interface WalkContext {
 
 /**
  * The editor's content back as a document tree `writeDocx` writes: the blocks from the content,
- * the rest from `aside`, and only the images something still shows, numbered again from 0.
+ * the rest from `aside`, and only the images something still shows, numbered again from 0. An
+ * image the host keeps (a `ref` and no `media`, see `ExternalImages`) has no bytes in the tree:
+ * it becomes its alternative text, or nothing when it has none. A host that needs those images
+ * in a saved file puts their bytes in `media` first, or keeps the editor's JSON.
  */
 export function editorToDocumentTree(document: EditorDocument): DocumentTree {
   const context: WalkContext = {
@@ -344,7 +347,14 @@ function mapInlines(nodes: JSONContent[] | undefined): Inline[] {
         inlines.push({ type: 'hardBreak' });
         break;
       case 'image': {
-        if (typeof attrs.media !== 'number') break;
+        if (typeof attrs.media !== 'number') {
+          // An image the host keeps (`ref`, no bytes) has nothing the tree can hold: a file written
+          // from the tree gets its alternative text in its place, or nothing.
+          if (typeof attrs.ref === 'string' && typeof attrs.alt === 'string' && attrs.alt.trim().length > 0) {
+            inlines.push({ type: 'text', text: attrs.alt });
+          }
+          break;
+        }
         const size = (value: unknown): number | undefined => {
           const number = Number(value);
           return value !== null && Number.isFinite(number) && number > 0 ? Math.round(number) : undefined;
