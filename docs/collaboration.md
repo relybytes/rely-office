@@ -99,6 +99,16 @@ extensions, which also draw the others' carets. What is not text, the comments, 
 headers and footers, page and sections, lives beside it in `SharedDocumentAside`: comments, notes
 and media are maps by index, and the rest is replaced whole, the last writer winning.
 
+Undo and redo belong to the collaboration extension: the editor turns StarterKit's own history
+off (`history: false` of `createRelyDocumentExtensions`), and the Yjs undo manager of
+`@tiptap/y-tiptap` takes back this client's changes only, never another's and never the seed.
+The Undo and Redo buttons, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z go through it. The host must resolve a
+single copy of `yjs`, `@tiptap/y-tiptap` and `@tiptap/pm` (the extensions are optional peers for
+that reason): with two copies the undo manager does not see the editor's transactions as its
+own and undo stays empty. `test/document-collab-undo.test.tsx` types and undoes through linked
+documents, under React StrictMode, and through a `CollabRoom` with two `CollabSession`s and a
+save in between.
+
 A shared document never holds an image whose source is outside it, which a server may refuse:
 the editor's `RelyPastedImages` extension (part of `createRelyDocumentExtensions`, see
 `pastedImages` there) takes an image pasted, dropped or inserted from HTML out of the text at

@@ -76,6 +76,14 @@ below 1.0, a minor version may change the API.
 - Documents: accepting a tracked deletion of a table or of rows removes them instead of leaving
   an empty grid, and paragraphs that held only deleted text go too.
 - Documents: Ctrl+K opens the link field, as the context menu says.
+- Documents: a numbered list that a paragraph or another list interrupts goes on counting after
+  open and save instead of starting again from one: lists keep their `listId` from the editor.
+- Documents: the Text style select reads Title, not Heading 1, on a paragraph in Word's Title
+  style, also after the file is saved and opened again.
+- Documents: a document that ends in a list, a table or a heading no longer gains an empty
+  paragraph, nor reports a change, just by being opened.
+- Documents: a picture, an equation or a note reference deleted while changes are tracked is
+  removed instead of coming back at once, unmarked, with the delete doing nothing.
 - Documents: Ctrl+F or Ctrl+H with the find box open gives it the focus back.
 - Documents: opening the link field from the menu while Find is open clears the find highlights.
 - Documents: after the format painter's brush was used, Ctrl+Shift+V pastes as plain text again,
