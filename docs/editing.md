@@ -774,8 +774,9 @@ does not rename (`XOR`, `INT`) keeps its name.
   at with a warning and an xlsx stores as `#REF!`.
 - **Dates** are serial day counts from 30 December 1899, as in Excel's 1900 system, with its
   serials before March 1900: 1 January 1900 is 1, 60 the 29 February 1900 Excel counts, and 0 the
-  day before (`date_from_serial` and `serial_from_date` give them too). `TODAY` and
-  `NOW` read a date the host sets with `set_today`, since WebAssembly has no clock.
+  day before (`date_from_serial` and `serial_from_date` give them too). A workbook in the 1904
+  system counts from 1 January 1904 instead (see [The 1904 date system](#the-1904-date-system)).
+  `TODAY` and `NOW` read a date the host sets with `set_today`, since WebAssembly has no clock.
 - **Names**: a word that is no cell is a name. `LET(x, 2, y, x*3, x+y)` binds names for the
   formula it ends with, `LAMBDA(x, y, x*y)` makes a function called in place (`LAMBDA(x, x*2)(3)`)
   or by `MAP`, `REDUCE`, `SCAN`, `BYROW`, `BYCOL` and `MAKEARRAY`, `ISOMITTED` says a parameter
@@ -1148,6 +1149,51 @@ the file back as it came.
 An ods keeps the frozen panes in `settings.xml` and the filter as a `table:database-range` with its
 conditions, the rows it hides marked as filtered.
 
+### The 1904 date system
+
+A workbook made on an early Mac counts its date serials from 1 January 1904, not from
+30 December 1899: the same day is 1,462 less (27 October 2026 is 44860, not 46322). The file
+says so with `<workbookPr date1904="1"/>` in an xlsx's `xl/workbook.xml`, the `DATEMODE` (1904)
+record of an xls, or a `table:null-date` of `1904-01-01` in the `table:calculation-settings` of
+an ods's `content.xml` (the default null date, 30 December 1899, is the 1900 system; any other
+null date is read as the 1900 system too).
+
+- **The model**: `read_spreadsheet` reads the system into the `Workbook` (`date_system()`, a
+  `DateSystem` re-exported from `rely-office-core`, and `date1904()`); a new workbook and a csv
+  are in the 1900 system. The serials stay as the file holds them: nothing is rewritten. An
+  ods's ISO dates become serials of the workbook's system.
+- **Shown and computed**: date formats (the model's date and date-and-time formats and every date
+  code, through `format_number_dated` in `rely-office-core`), `TEXT`, `DATE`, `YEAR`, `MONTH`,
+  `DAY`, `WEEKDAY`, `WEEKNUM`, `ISOWEEKNUM`, `EDATE`, `EOMONTH`, `DATEDIF`, `DATEVALUE`,
+  `DAYS360`, `YEARFRAC`, `NETWORKDAYS`, `WORKDAY` (and their `.INTL` forms), the coupon
+  functions (`COUPNCD` and `COUPPCD` give serials of the workbook's system), the date periods of
+  conditional formats and the month series of `fill_range` count from 1 January 1904. Elapsed
+  times (`[h]:mm`) and plain numbers are not shifted. A date written as text and turned into a
+  number inside a formula (`VALUE("2026-10-27")`, `="2026-10-27"+0`, `YEAR("2026-10-27")`)
+  counts from 1 January 1904 too, as `DATEVALUE` does. A computed or typed date has no day
+  before 1 January 1904: `DATE(1903,12,31)` is `#NUM!`, `VALUE("1903-12-31")` is `#VALUE!` and
+  typing `01/01/1900` keeps the text, as in Excel.
+- **Days before 1904**: an ods whose null date is 1904 can store a date from 1 January 1900 to
+  31 December 1903. It is read as a negative serial, shown as its day and written back by
+  `write_ods` as the same ISO date; `format_number_dated` shows it too. A negative serial before
+  1 January 1900 shows `########`.
+- **Today**: `set_today` always takes days since 30 December 1899 (the host's clock); `TODAY` and
+  `NOW` give it as a serial of the workbook's system.
+- **Typing**: a typed date or a day and month (`27/10/2026`, `27/10`) becomes the serial of the
+  workbook's system; a time alone (`14:30`) stays a fraction of a day.
+- **Saving**: `write_xlsx` writes `date1904="1"` on `workbookPr` (an xls is saved as an xlsx and
+  keeps it there), and `write_ods` writes the null date `1904-01-01` and each date as its ISO
+  day, so the round trip keeps both the serials and the days they show.
+- **Reading only**: `read_workbook` in `rely-office-core` (behind `readSheets`) reads the same
+  flag into `Workbook::dates` and shows each date of an xlsx, an xls or an ods from it;
+  `read_ods_date_system(bytes, limits)` reads the null date of an ods alone.
+- **JavaScript**: `SheetDocument.date1904()` and the `date1904` field of `readSheets` say which
+  system the file uses; neither can change it.
+
+Not counted from 1904 yet: the axis labels of a chart drawn from dates, which still count from
+1900. The tests are in
+`rely-office-sheet/src/date_system_tests.rs` and in `rely-office-core`'s `sheet.rs`.
+
 Not kept: formulas with functions outside the list, which show `#NAME?` after an edit
 recalculates them.
 
@@ -1170,7 +1216,8 @@ each with its `input`, `display`, `kind` and `format`) and sends each action as 
 `addPivotTable`, `setPivotTable`, `refreshPivotTable`, `refreshPivotTables`, `removePivotTable`, `addChart`,
 `setChart`, `removeChart`, `setToday`, `save`, `saveOds`, `saveCsv`; `filterChoices`, `pictures`
 with `pictureBytes`, `definedNames`, `comments`, `pivotTables`, `pivotSourceFields`, `charts`,
-`chartForRange`, `macros`, `delimiter` and
+`chartForRange`, `macros`, `delimiter`, `date1904` (read-only, see
+[The 1904 date system](#the-1904-date-system)) and
 `functionNames` serve an editor's menus; `stylesJson` and
 `mergesJson` give the styles and merges to draw, `conditionalFormats`, `validations`,
 `conditionalLooks`, `validation` and `invalidCells` the rules and what they make of the cells. A

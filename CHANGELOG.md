@@ -56,6 +56,18 @@ below 1.0, a minor version may change the API.
 
 ### Fixed
 
+- Spreadsheets: a workbook in the 1904 date system (`date1904` in an xlsx, the 1904 record of an
+  xls, a null date of 1 January 1904 in an ods) showed every date 4 years and 1 day early, in
+  `SheetGrid`, `openSheet` and `readSheets`. The system is now read into the workbook and dates
+  are shown and computed from 1 January 1904: date formats, `TEXT`, `DATE`, `TODAY`, `NOW`,
+  `YEAR` and the other date functions, dates written as text inside a formula (`VALUE`,
+  `="2026-10-27"+0`), typed dates, date periods of conditional formats and month fills. An ods
+  date between 1900 and 1903 in a 1904 workbook stays a date (a negative serial) and is saved
+  back as the same day. The serials stay as the file holds them, and `save` and `saveOds` write the system back.
+  `SheetDocument.date1904()` and the `date1904` field of `readSheets` give it, read-only; in Rust,
+  `Workbook::date_system` and `Workbook::date1904` in `rely-office-sheet`, and `Workbook::dates`,
+  `DateSystem`, `format_number_dated` and `read_ods_date_system` in `rely-office-core`. A number
+  passed to `setToday` still counts days since 30 December 1899.
 - Documentation: the doc comments of `readDocumentTree` in the browser runtime, of the
   WebAssembly module's `document_tree` and of `DocumentEditor` say that a Markdown file or an HTML
   page is read too when its file name is given, as it already was.
