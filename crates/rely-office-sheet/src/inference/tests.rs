@@ -222,3 +222,61 @@ fn saving_writes_the_inferred_format_so_other_programs_show_the_same() {
         assert_eq!(again, expected, "{name}");
     }
 }
+
+#[test]
+fn a_general_formula_read_from_an_xlsx_stays_general_until_it_is_entered_again() {
+    // `=A1+1` next to a date, saved by a generator with the General format, as openpyxl or an
+    // ERP export writes it: Excel shows the serial number, not a date.
+    let mut writer = rust_xlsxwriter::Workbook::new();
+    let sheet = writer.add_worksheet();
+    let date = rust_xlsxwriter::Format::new().set_num_format("dd/mm/yyyy");
+    sheet
+        .write_number_with_format(0, 0, 46322.0, &date)
+        .unwrap();
+    sheet
+        .write_formula(
+            0,
+            1,
+            rust_xlsxwriter::Formula::new("=A1+1").set_result("46323"),
+        )
+        .unwrap();
+    let bytes = writer.save_to_buffer().unwrap();
+    let raw = member(&bytes, "xl/worksheets/sheet1.xml");
+    assert!(raw.contains(r#"<c r="B1"><f>"#), "{raw}");
+
+    let mut book = read_spreadsheet(
+        &bytes,
+        Some("export.xlsx"),
+        &Limits::default(),
+        Locale::Italian,
+    )
+    .unwrap();
+    assert_eq!(shown(&book, "A1"), "27/10/2026");
+    assert_eq!(shown(&book, "B1"), "46323");
+    // Saving writes B1 with the General format it was read with.
+    let saved = member(&write_xlsx(&book).unwrap(), "xl/worksheets/sheet1.xml");
+    assert!(saved.contains(r#"<c r="B1"><f>"#), "{saved}");
+
+    // A formula entered in the editor infers its format again, as Excel does on entry.
+    type_in(&mut book, "B1", "=A1+1");
+    assert_eq!(shown(&book, "B1"), "28/10/2026");
+    // An ods formula with no format infers one, as LibreOffice does.
+    let ods = write_ods(
+        &read_spreadsheet(
+            &bytes,
+            Some("export.xlsx"),
+            &Limits::default(),
+            Locale::Italian,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let read = read_spreadsheet(
+        &ods,
+        Some("export.ods"),
+        &Limits::default(),
+        Locale::Italian,
+    )
+    .unwrap();
+    assert_eq!(shown(&read, "B1"), "28/10/2026");
+}

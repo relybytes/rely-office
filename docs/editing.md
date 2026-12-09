@@ -516,7 +516,13 @@ each time the cell is shown or saved (`inference.rs`), so it follows a change of
   `NOW` a date and time; `SUM`, `MIN`, `MAX`, `AVERAGE`, `MEDIAN`, `ROUND`, `ROUNDUP`,
   `ROUNDDOWN`, `ABS`, `INT`, `TRUNC`, `IFERROR` and `IFNA` take their first argument's format with
   one, `IF` that of its branches;
-- only a number is shown with it; a format set on the cell, or a code in its style, always wins.
+- only a number is shown with it; a format set on the cell, or a code in its style, always wins;
+- a formula read from an xlsx with the General format infers nothing (`Cell::general_kept`):
+  Excel infers a format only when a formula is entered and saves it, so General in the file is
+  General on purpose (a user's choice, or a generator such as openpyxl writing `=A2+30`), and the
+  cell is saved with `numFmtId` 0 again. Entering a formula in the cell infers again; a fill, a
+  copy, a sort or a move carries the flag with the cell. An ods formula with no format infers
+  one, as LibreOffice does.
 
 The cells a formula reads are worked out first with a stack of its own, as the recalculation
 does, so a chain of thousands of `=G2+1` stays a chain of dates; a loop infers nothing.
@@ -1143,7 +1149,9 @@ workbook `SheetCollaboration` also calls its `onReload` (see
   go on in the pointerdown handler itself, the target follows the pointer at most once a frame,
   and the release fills to the cell under the point where it happens (over another pane or
   outside the page), also when no move came before it; a cancelled pointer, the window losing
-  the focus or Escape drops the drag. The square drawn is 7 pixels, but an invisible margin
+  the focus or Escape drops the drag. A press that moves no more than 3 pixels from where it went
+  down (`FILL_DRAG_THRESHOLD`) is a click and fills nothing: half of the square and its margin
+  lie over the next row and column, and a click there must not fill them, as in Excel. The square drawn is 7 pixels, but an invisible margin
   around it (`::before`, 15 pixels in all, 21 under `pointer: coarse`) takes the pointer, so a
   drag that starts a few pixels off the square still fills instead of selecting a range.
   Row and column offsets come from running sums found by a binary search (`GridAxis`), so a

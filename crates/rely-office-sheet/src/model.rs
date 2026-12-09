@@ -102,6 +102,21 @@ pub(crate) const fn first_sheet_name(locale: Locale) -> &'static str {
 pub struct Cell {
     pub input: Input,
     pub format: NumberFormat,
+    /// Whether the xlsx the cell was read from saved it with the General format: its formula
+    /// then infers none, as Excel shows a saved General cell as General and infers a format only
+    /// when a formula is entered.
+    pub(crate) general_kept: bool,
+}
+
+impl Cell {
+    /// A cell whose formula, if any, infers its format when it has none of its own.
+    pub(crate) fn new(input: Input, format: NumberFormat) -> Self {
+        Self {
+            input,
+            format,
+            general_kept: false,
+        }
+    }
 }
 
 /// A sheet of a workbook.
@@ -660,7 +675,7 @@ impl Workbook {
                 }
                 self.sheets[sheet]
                     .cells
-                    .insert(cell, Cell { input, format });
+                    .insert(cell, Cell::new(input, format));
             }
             None => {
                 if let Some(content) = target.cells.remove(&cell)
@@ -984,6 +999,7 @@ impl Workbook {
                     Cell {
                         input,
                         format: content.format,
+                        general_kept: content.general_kept,
                     },
                 ));
             }

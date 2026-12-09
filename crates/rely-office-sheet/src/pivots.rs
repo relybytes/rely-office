@@ -1564,13 +1564,9 @@ fn write_grid(sheet: &mut Sheet, anchor: CellRef, grid: &[Vec<Value>]) -> CellRa
                 Value::Bool(flag) => Input::Bool(*flag),
                 Value::Error(kind) => Input::Formula(Box::new(Expr::Error(*kind))),
             };
-            sheet.cells.insert(
-                cell,
-                Cell {
-                    input,
-                    format: NumberFormat::General,
-                },
-            );
+            sheet
+                .cells
+                .insert(cell, Cell::new(input, NumberFormat::General));
         }
     }
     area
