@@ -140,6 +140,61 @@ test('reads sheets', () => {
     ['Mario', 'Arona'],
   ]);
   assert.equal(workbook.sheets[0].totalRows, 2);
+  assert.equal(workbook.date1904, false);
+});
+
+test('reads and keeps the 1904 date system of a workbook', () => {
+  // An ods whose null date is 1 January 1904, as a workbook made on an early Mac counts.
+  const ods = storedZip([
+    ['mimetype', 'application/vnd.oasis.opendocument.spreadsheet'],
+    [
+      'META-INF/manifest.xml',
+      '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">' +
+        '<manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/>' +
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>',
+    ],
+    [
+      'content.xml',
+      '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ' +
+        'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2">' +
+        '<office:body><office:spreadsheet><table:calculation-settings><table:null-date table:date-value="1904-01-01"/></table:calculation-settings>' +
+        '<table:table table:name="Foglio1"><table:table-row><table:table-cell office:value-type="date" office:date-value="2026-10-27">' +
+        '<text:p>27/10/2026</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>',
+    ],
+  ]);
+  assert.equal(office.readSheets(ods, 'mac.ods').date1904, true);
+  const sheet = office.openSheet(ods, 'mac.ods', { locale: 'en' });
+  try {
+    assert.equal(sheet.date1904(), true);
+    // The serial counts from 1 January 1904: 27 October 2026 is 44860, not 46322.
+    assert.equal(sheet.input(0, 0, 0), '44860');
+    assert.equal(sheet.cells(0, { top: 0, left: 0, bottom: 0, right: 0 })[0].display, '10/27/2026');
+    sheet.setInput(0, 0, 1, '=YEAR(A1)');
+    sheet.setToday(new Date(2026, 9, 27));
+    sheet.setInput(0, 0, 2, '=TODAY()-A1');
+    assert.deepEqual(
+      sheet.cells(0, { top: 0, left: 1, bottom: 0, right: 2 }).map((cell) => cell.display),
+      ['2026', '0'],
+    );
+    const saved = sheet.save();
+    assert.equal(office.readSheets(saved, 'mac.xlsx').date1904, true);
+    const reopened = office.openSheet(saved, 'mac.xlsx');
+    try {
+      assert.equal(reopened.date1904(), true);
+      assert.equal(reopened.input(0, 0, 0), '44860');
+    } finally {
+      reopened.free();
+    }
+    assert.equal(office.readSheets(sheet.saveOds(), 'mac.ods').date1904, true);
+  } finally {
+    sheet.free();
+  }
+  const plain = office.createSheet();
+  try {
+    assert.equal(plain.date1904(), false);
+  } finally {
+    plain.free();
+  }
 });
 
 test('reads a document tree with its images', () => {

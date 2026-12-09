@@ -99,6 +99,12 @@ export interface Sheet {
 export interface Workbook {
   format: DocumentFormat;
   sheets: Sheet[];
+  /**
+   * Whether the file counts its dates from 1 January 1904 (an xlsx with `date1904`, an xls with
+   * its 1904 record, an ods whose null date is 1 January 1904); the displayed values already
+   * show each date from that day.
+   */
+  date1904: boolean;
 }
 
 export type Mark =
@@ -1431,7 +1437,10 @@ export interface SheetDocument {
   pictureBytes(sheet: number, index: number): Uint8Array;
   /** The functions a formula can call, as the document's locale names them, sorted. */
   functionNames(): string[];
-  /** Today's date for TODAY() and NOW(), which WebAssembly cannot read; null unsets it. */
+  /**
+   * Today's date for TODAY() and NOW(), which WebAssembly cannot read; null unsets it. A number
+   * counts days since 30 December 1899, also in a workbook in the 1904 system.
+   */
   setToday(today: Date | number | null): void;
   /** How a typed text would be read, without typing it. */
   previewInput(text: string): 'number' | 'text' | 'bool' | 'formula' | 'empty' | 'invalid';
@@ -1447,6 +1456,13 @@ export interface SheetDocument {
   saveCsv(sheet: number, separator?: string): Uint8Array;
   /** The separator of the csv or tsv the document was read from; null for any other file. */
   delimiter(): string | null;
+  /**
+   * Whether the workbook counts its dates in the 1904 system, from 1 January 1904, as the file
+   * read says (`date1904` in an xlsx, the 1904 record of an xls, the null date of an ods). The
+   * serial numbers stay as the file holds them; dates are shown and computed from that day, and
+   * `save` and `saveOds` keep it. Read-only.
+   */
+  date1904(): boolean;
   /**
    * The macros of the file read, never run: `kept` for an xlsm, whose `save` writes them back
    * as an xlsm, `dropped` for an xls, `none` otherwise.
