@@ -18,9 +18,9 @@ use rely_office_core::CellRange;
 
 use crate::address::{CellRef, MAX_COLUMNS, MAX_ROWS};
 use crate::dates::{date_from_serial, serial_from_date};
-use crate::formula::{BinaryOperator, CellAddress, Expr, RangeAddress, UnaryOperator};
+use crate::formula::{BinaryOperator, Expr, RangeAddress, UnaryOperator};
 use crate::model::Workbook;
-use crate::value::{ErrorKind, Input, Value};
+use crate::value::{ErrorKind, Input, Value, significant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -321,7 +321,7 @@ impl<'a> Evaluator<'a> {
     fn dependencies(&self, sheet: usize, expression: &Expr, found: &mut Vec<(usize, CellRef)>) {
         match expression {
             Expr::Cell(address) => {
-                if let Some(target) = self.sheet_of(sheet, address.sheet.as_deref()) {
+                for target in self.sheets_named(sheet, address.sheet.as_deref()) {
                     if self.formula_cells[target].contains(&address.cell) {
                         found.push((target, address.cell));
                     }
@@ -333,7 +333,7 @@ impl<'a> Evaluator<'a> {
                 }
             }
             Expr::Range(range) => {
-                if let Some(target) = self.sheet_of(sheet, range.sheet.as_deref()) {
+                for target in self.sheets_named(sheet, range.sheet.as_deref()) {
                     let (start, end) = range.bounds();
                     for (anchor, spill) in &self.prior_spills[target] {
                         let overlaps = spill.first_row <= end.row
@@ -389,7 +389,12 @@ impl<'a> Evaluator<'a> {
                     self.calls.set(self.calls.get() - 1);
                 }
             }
-            Expr::Number(_) | Expr::Text(_) | Expr::Bool(_) | Expr::Error(_) | Expr::Array(_) => {}
+            Expr::Number(_)
+            | Expr::Text(_)
+            | Expr::Bool(_)
+            | Expr::Error(_)
+            | Expr::Array(_)
+            | Expr::Missing => {}
         }
     }
 
@@ -398,6 +403,41 @@ impl<'a> Evaluator<'a> {
             None => Some(current),
             Some(name) => self.workbook.sheet_index(name),
         }
+    }
+
+    /// The sheets a reference names: its own, or every sheet from the first to the last of a
+    /// reference across sheets, `Foglio1:Foglio3!A1`; none for a sheet that does not exist.
+    fn sheets_named(&self, current: usize, name: Option<&str>) -> Vec<usize> {
+        if let Some(sheet) = self.sheet_of(current, name) {
+            return vec![sheet];
+        }
+        self.sheet_span(name)
+            .map_or_else(Vec::new, |(first, last)| (first..=last).collect())
+    }
+
+    /// The first and last sheet of a reference across sheets, `Foglio1:Foglio3`.
+    fn sheet_span(&self, name: Option<&str>) -> Option<(usize, usize)> {
+        let (first, last) = name?.split_once(':')?;
+        let first = self.workbook.sheet_index(first)?;
+        let last = self.workbook.sheet_index(last)?;
+        Some((first.min(last), first.max(last)))
+    }
+
+    /// The same cells on several sheets, `Foglio1:Foglio3!A1:B2`, as the rows of each sheet one
+    /// after the other: the functions that accept them, SUM and the like, read every value.
+    fn across_sheets(&self, span: (usize, usize), start: CellRef, end: CellRef) -> Operand {
+        let mut rows = Vec::new();
+        for target in span.0..=span.1 {
+            match self.operand_grid(Operand::Range {
+                sheet: target,
+                start,
+                end,
+            }) {
+                Ok(grid) => rows.extend(grid),
+                Err(kind) => return Operand::Value(Value::Error(kind)),
+            }
+        }
+        Operand::Array(rows)
     }
 
     /// The value of a cell as a formula reads it: a computed value for a formula cell.
@@ -424,7 +464,14 @@ impl<'a> Evaluator<'a> {
             Expr::Text(text) => Operand::Value(Value::Text(text.clone())),
             Expr::Bool(value) => Operand::Value(Value::Bool(*value)),
             Expr::Error(kind) => Operand::Value(Value::Error(*kind)),
-            Expr::Cell(address) => Operand::Value(self.address_value(sheet, address)),
+            Expr::Missing => Operand::Value(Value::Empty),
+            Expr::Cell(address) => match self.sheet_of(sheet, address.sheet.as_deref()) {
+                Some(target) => Operand::Value(self.cell_value(target, address.cell)),
+                None => match self.sheet_span(address.sheet.as_deref()) {
+                    Some(span) => self.across_sheets(span, address.cell, address.cell),
+                    None => Operand::Value(Value::Error(ErrorKind::Ref)),
+                },
+            },
             Expr::Range(range) => self.range(sheet, range),
             Expr::Group(inner) => self.evaluate(sheet, inner),
             Expr::Array(rows) => Operand::Array(
@@ -452,6 +499,13 @@ impl<'a> Evaluator<'a> {
                     Err(kind) => Value::Error(kind),
                 })
             }
+            Expr::Binary(
+                operator @ (BinaryOperator::Range
+                | BinaryOperator::Intersect
+                | BinaryOperator::Union),
+                left,
+                right,
+            ) => self.reference_operation(sheet, *operator, left, right),
             Expr::Binary(operator, left, right) => {
                 let left = self.evaluate(sheet, left);
                 let right = self.evaluate(sheet, right);
@@ -471,6 +525,9 @@ impl<'a> Evaluator<'a> {
             }
             Expr::Call(name, arguments) => {
                 if let Some(operand) = self.lambda_call(sheet, name, arguments) {
+                    return operand;
+                }
+                if let Some(operand) = self.lifted_call(sheet, name, arguments) {
                     return operand;
                 }
                 if let Some(operand) = self.reference_call(sheet, name, arguments) {
@@ -494,25 +551,78 @@ impl<'a> Evaluator<'a> {
         }
     }
 
-    fn address_value(&self, sheet: usize, address: &CellAddress) -> Value {
-        match self.sheet_of(sheet, address.sheet.as_deref()) {
-            Some(target) => self.cell_value(target, address.cell),
-            None => Value::Error(ErrorKind::Ref),
+    fn range(&self, sheet: usize, range: &RangeAddress) -> Operand {
+        let (start, end) = range.bounds();
+        match self.sheet_of(sheet, range.sheet.as_deref()) {
+            Some(target) => Operand::Range {
+                sheet: target,
+                start,
+                end,
+            },
+            None => match self.sheet_span(range.sheet.as_deref()) {
+                Some(span) => self.across_sheets(span, start, end),
+                None => Operand::Value(Value::Error(ErrorKind::Ref)),
+            },
         }
     }
 
-    fn range(&self, sheet: usize, range: &RangeAddress) -> Operand {
-        match self.sheet_of(sheet, range.sheet.as_deref()) {
-            Some(target) => {
-                let (start, end) = range.bounds();
-                Operand::Range {
-                    sheet: target,
-                    start,
-                    end,
+    /// `:` between references a function computes, a space, or `,` in parentheses: the range
+    /// holding both, the cells both share (`#NULL!` for none), or the values of both.
+    fn reference_operation(
+        &self,
+        sheet: usize,
+        operator: BinaryOperator,
+        left: &Expr,
+        right: &Expr,
+    ) -> Operand {
+        if operator == BinaryOperator::Union {
+            let mut values = Vec::new();
+            for side in [left, right] {
+                match self.operand_grid(self.evaluate(sheet, side)) {
+                    Ok(grid) => values.extend(grid.into_iter().flatten()),
+                    Err(kind) => return Operand::Value(Value::Error(kind)),
                 }
             }
-            None => Operand::Value(Value::Error(ErrorKind::Ref)),
+            return Operand::Array(vec![values]);
         }
+        let areas = self
+            .reference_of(sheet, Some(left))
+            .and_then(|first| Ok((first, self.reference_of(sheet, Some(right))?)));
+        let ((first_sheet, first_start, first_end), (second_sheet, second_start, second_end)) =
+            match areas {
+                Ok(areas) => areas,
+                Err(kind) => return Operand::Value(Value::Error(kind)),
+            };
+        if first_sheet != second_sheet {
+            return Operand::Value(Value::Error(ErrorKind::Value));
+        }
+        let (start, end) = if operator == BinaryOperator::Range {
+            (
+                CellRef::new(
+                    first_start.row.min(second_start.row),
+                    first_start.column.min(second_start.column),
+                ),
+                CellRef::new(
+                    first_end.row.max(second_end.row),
+                    first_end.column.max(second_end.column),
+                ),
+            )
+        } else {
+            (
+                CellRef::new(
+                    first_start.row.max(second_start.row),
+                    first_start.column.max(second_start.column),
+                ),
+                CellRef::new(
+                    first_end.row.min(second_end.row),
+                    first_end.column.min(second_end.column),
+                ),
+            )
+        };
+        if start.row > end.row || start.column > end.column {
+            return Operand::Value(Value::Error(ErrorKind::Null));
+        }
+        self.dynamic_range(first_sheet, start, end)
     }
 
     /// An expression where one value is expected: a range there is `#VALUE!`, and so is an
@@ -575,7 +685,9 @@ impl<'a> Evaluator<'a> {
     /// a range (where text and booleans are skipped by the numeric aggregates).
     fn values_of(&self, sheet: usize, expression: &Expr, mut visit: impl FnMut(Value, bool)) {
         match self.evaluate(sheet, expression) {
-            Operand::Value(value) => visit(value, false),
+            // A cell named as an argument is a reference: the aggregates skip its text and
+            // booleans as they skip a range's.
+            Operand::Value(value) => visit(value, matches!(expression, Expr::Cell(_))),
             Operand::Lambda(_) => visit(Value::Error(ErrorKind::Calc), false),
             Operand::Array(grid) => {
                 for value in grid.into_iter().flatten() {
@@ -647,6 +759,38 @@ impl<'a> Evaluator<'a> {
         }
     }
 
+    /// The cells SUMIF and AVERAGEIF add for a range: from the first cell of their argument,
+    /// as many rows and columns as the range has, as Excel reads a smaller or larger one.
+    fn shaped_like(
+        &self,
+        sheet: usize,
+        argument: Option<&Expr>,
+        range: &[Vec<Value>],
+    ) -> Result<Vec<Vec<Value>>, ErrorKind> {
+        let start = match argument {
+            Some(Expr::Cell(address)) => self
+                .sheet_of(sheet, address.sheet.as_deref())
+                .map(|target| (target, address.cell)),
+            Some(Expr::Range(range)) => self
+                .sheet_of(sheet, range.sheet.as_deref())
+                .map(|target| (target, range.bounds().0)),
+            _ => None,
+        };
+        let Some((target, start)) = start else {
+            return self.grid(sheet, argument);
+        };
+        let rows = u32::try_from(range.len()).map_err(|_| ErrorKind::Value)?;
+        let columns =
+            u32::try_from(range.first().map_or(0, Vec::len)).map_err(|_| ErrorKind::Value)?;
+        Ok((start.row..start.row.saturating_add(rows).min(MAX_ROWS))
+            .map(|row| {
+                (start.column..start.column.saturating_add(columns).min(MAX_COLUMNS))
+                    .map(|column| self.cell_value(target, CellRef::new(row, column)))
+                    .collect()
+            })
+            .collect())
+    }
+
     /// The cells of a range argument as a grid of rows.
     fn grid(&self, sheet: usize, argument: Option<&Expr>) -> Result<Vec<Vec<Value>>, ErrorKind> {
         let Some(argument) = argument else {
@@ -685,7 +829,15 @@ impl<'a> Evaluator<'a> {
             let argument = |index: usize| arguments.get(index);
             Ok(match name {
                 "SUM" => Value::Number(self.numbers(sheet, arguments)?.iter().sum()),
-                "PRODUCT" => Value::Number(self.numbers(sheet, arguments)?.iter().product()),
+                // No number at all is 0, as in Excel, not the empty product 1.
+                "PRODUCT" => {
+                    let numbers = self.numbers(sheet, arguments)?;
+                    Value::Number(if numbers.is_empty() {
+                        0.0
+                    } else {
+                        numbers.iter().product()
+                    })
+                }
                 "AVERAGE" => {
                     let numbers = self.numbers(sheet, arguments)?;
                     if numbers.is_empty() {
@@ -709,8 +861,14 @@ impl<'a> Evaluator<'a> {
                 "COUNT" | "COUNTA" | "COUNTBLANK" => {
                     let mut total = 0_u32;
                     for expression in arguments {
-                        self.values_of(sheet, expression, |value, _| {
+                        self.values_of(sheet, expression, |value, from_range| {
                             let counted = match name {
+                                // Booleans and numbers as text typed as arguments count too.
+                                "COUNT" if !from_range => match &value {
+                                    Value::Number(_) | Value::Bool(_) => true,
+                                    Value::Text(_) => value.as_number().is_ok(),
+                                    _ => false,
+                                },
                                 "COUNT" => matches!(value, Value::Number(_)),
                                 "COUNTA" => !matches!(value, Value::Empty),
                                 _ => {
@@ -780,7 +938,9 @@ impl<'a> Evaluator<'a> {
                 "TRUE" => Value::Bool(true),
                 "FALSE" => Value::Bool(false),
                 "ROUND" | "ROUNDUP" | "ROUNDDOWN" => {
-                    let number = self.number(sheet, argument(0))?;
+                    // Rounded first to the 15 digits a spreadsheet keeps, so 0.3-0.1 rounds
+                    // down to 0.2 and not to 0.1 as its binary value 0.19999999999999998 would.
+                    let number = significant(self.number(sheet, argument(0))?);
                     #[allow(clippy::cast_possible_truncation)]
                     let digits = self.number(sheet, argument(1)).unwrap_or(0.0).trunc() as i32;
                     let digits = digits.clamp(-15, 15);
@@ -795,8 +955,8 @@ impl<'a> Evaluator<'a> {
                     let nudged = scaled + scaled.signum() * scaled.abs() * f64::EPSILON * 4.0;
                     let rounded = match name {
                         "ROUND" => nudged.round(),
-                        "ROUNDUP" => scaled.signum() * (scaled.abs() - 1e-9).ceil(),
-                        _ => scaled.trunc(),
+                        "ROUNDUP" => scaled.signum() * significant(scaled.abs()).ceil(),
+                        _ => significant(scaled).trunc(),
                     };
                     Value::Number(if digits >= 0 {
                         rounded / scale
@@ -818,10 +978,10 @@ impl<'a> Evaluator<'a> {
                     }
                     Value::Number(number - divisor * (number / divisor).floor())
                 }
-                "POWER" => Value::Number(
-                    self.number(sheet, argument(0))?
-                        .powf(self.number(sheet, argument(1))?),
-                ),
+                "POWER" => Value::Number(power(
+                    self.number(sheet, argument(0))?,
+                    self.number(sheet, argument(1))?,
+                )?),
                 "SQRT" => {
                     let number = self.number(sheet, argument(0))?;
                     if number < 0.0 {
@@ -909,7 +1069,7 @@ impl<'a> Evaluator<'a> {
                     let criterion =
                         Criterion::parse(&self.scalar(sheet, argument(1).ok_or(ErrorKind::Value)?));
                     let sum_range = if count > 2 && name != "COUNTIF" {
-                        self.grid(sheet, argument(2))?
+                        self.shaped_like(sheet, argument(2), &range)?
                     } else {
                         range.clone()
                     };
@@ -947,6 +1107,12 @@ impl<'a> Evaluator<'a> {
                     if pairs.is_empty() || pairs.len() % 2 != 0 {
                         return Err(ErrorKind::Value);
                     }
+                    let first = if name == "SUMIFS" {
+                        &arguments[0]
+                    } else {
+                        &pairs[0]
+                    };
+                    same_shapes(first, pairs.iter().step_by(2))?;
                     let mut conditions = Vec::new();
                     for pair in pairs.chunks(2) {
                         conditions.push((
@@ -984,6 +1150,9 @@ impl<'a> Evaluator<'a> {
                 }
                 "VLOOKUP" | "HLOOKUP" => {
                     let lookup = self.scalar(sheet, argument(0).ok_or(ErrorKind::Value)?);
+                    if let Value::Error(kind) = lookup {
+                        return Err(kind);
+                    }
                     let mut table = self.grid(sheet, argument(1))?;
                     if name == "HLOOKUP" {
                         table = transpose(&table);
@@ -1005,6 +1174,9 @@ impl<'a> Evaluator<'a> {
                 }
                 "MATCH" => {
                     let lookup = self.scalar(sheet, argument(0).ok_or(ErrorKind::Value)?);
+                    if let Value::Error(kind) = lookup {
+                        return Err(kind);
+                    }
                     let grid = self.grid(sheet, argument(1))?;
                     let kind = if count > 2 {
                         self.number(sheet, argument(2))?
@@ -1018,35 +1190,17 @@ impl<'a> Evaluator<'a> {
                             .map(|row| row.first().cloned().unwrap_or(Value::Empty))
                             .collect()
                     };
-                    #[allow(clippy::cast_possible_truncation)]
-                    let found =
-                        find(&keys, &lookup, kind.signum() as i8).ok_or(ErrorKind::NotAvailable)?;
+                    // 0 is an exact match: f64::signum would make it 1, the sorted one.
+                    let kind = if kind.trunc() == 0.0 {
+                        0
+                    } else if kind > 0.0 {
+                        1
+                    } else {
+                        -1
+                    };
+                    let found = find(&keys, &lookup, kind).ok_or(ErrorKind::NotAvailable)?;
                     #[allow(clippy::cast_precision_loss)]
                     Value::Number((found + 1) as f64)
-                }
-                "INDEX" => {
-                    let grid = self.grid(sheet, argument(0))?;
-                    let row = self.number(sheet, argument(1))?;
-                    let column = if count > 2 {
-                        self.number(sheet, argument(2))?
-                    } else {
-                        1.0
-                    };
-                    if row < 0.0 || column < 0.0 {
-                        return Err(ErrorKind::Value);
-                    }
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    let (row, column) = (row.trunc() as usize, column.trunc() as usize);
-                    // A single row indexes its columns with one number.
-                    let (row, column) = if grid.len() == 1 && count == 2 {
-                        (1, row)
-                    } else {
-                        (row, column)
-                    };
-                    grid.get(row.max(1) - 1)
-                        .and_then(|cells| cells.get(column.max(1) - 1))
-                        .cloned()
-                        .ok_or(ErrorKind::Ref)?
                 }
                 "DATE" => {
                     #[allow(clippy::cast_possible_truncation)]
@@ -1082,6 +1236,65 @@ impl<'a> Evaluator<'a> {
         })();
         result.unwrap_or_else(Value::Error)
     }
+}
+
+/// Whether two numbers are equal to the 15 significant digits a spreadsheet compares.
+#[expect(
+    clippy::float_cmp,
+    reason = "numbers rounded to 15 digits are equal exactly when they show the same"
+)]
+fn nearly_equal(first: f64, second: f64) -> bool {
+    if first == second {
+        return true;
+    }
+    // Only numbers already this close can be equal to 15 digits; the rest are told apart
+    // without formatting them.
+    if (first - second).abs() > first.abs().max(second.abs()) * 1e-14 {
+        return false;
+    }
+    significant(first) == significant(second)
+}
+
+/// A number to a power as `^` and POWER compute it: 0 to the power 0 is `#NUM!` and 0 to a
+/// negative power `#DIV/0!`, as in Excel.
+pub(crate) fn power(base: f64, exponent: f64) -> Result<f64, ErrorKind> {
+    if base == 0.0 && exponent == 0.0 {
+        return Err(ErrorKind::Num);
+    }
+    if base == 0.0 && exponent < 0.0 {
+        return Err(ErrorKind::Div0);
+    }
+    Ok(base.powf(exponent))
+}
+
+/// The size a range or a cell argument is written with, rows and columns; `None` for an
+/// argument a function computes.
+fn written_shape(argument: &Expr) -> Option<(u32, u32)> {
+    match argument {
+        Expr::Cell(_) => Some((1, 1)),
+        Expr::Range(range) => {
+            let (start, end) = range.bounds();
+            Some((end.row - start.row + 1, end.column - start.column + 1))
+        }
+        _ => None,
+    }
+}
+
+/// `#VALUE!` unless every range of the conditions of SUMIFS and the like has the size of the
+/// first, as Excel asks.
+pub(crate) fn same_shapes<'e>(
+    first: &Expr,
+    others: impl Iterator<Item = &'e Expr>,
+) -> Result<(), ErrorKind> {
+    let Some(shape) = written_shape(first) else {
+        return Ok(());
+    };
+    for other in others {
+        if written_shape(other).is_some_and(|other| other != shape) {
+            return Err(ErrorKind::Value);
+        }
+    }
+    Ok(())
 }
 
 /// An empty branch of IF shows 0, as in Excel.
@@ -1146,10 +1359,22 @@ fn transpose(grid: &[Vec<Value>]) -> Vec<Vec<Value>> {
         .collect()
 }
 
-/// The index of `lookup` in `keys`: `kind` 0 the first equal one, 1 the last one not greater
-/// in an ascending list, -1 the last one not smaller in a descending list.
+/// The index of `lookup` in `keys`: `kind` 0 the first equal one, where a text may hold the
+/// wildcards `*` and `?`, 1 the last one not greater in an ascending list, -1 the last one not
+/// smaller in a descending list.
 fn find(keys: &[Value], lookup: &Value, kind: i8) -> Option<usize> {
     if kind == 0 {
+        if let Value::Text(text) = lookup
+            && text.contains(['*', '?'])
+        {
+            let pattern: Vec<char> = text.to_lowercase().chars().collect();
+            return keys.iter().position(|key| match key {
+                Value::Text(key) => {
+                    wildcard(&pattern, &key.to_lowercase().chars().collect::<Vec<_>>())
+                }
+                _ => false,
+            });
+        }
         return keys.iter().position(|key| {
             compare(key, lookup) == Ordering::Equal && !matches!(key, Value::Empty)
         });
@@ -1192,6 +1417,7 @@ fn compare(left: &Value, right: &Value) -> Ordering {
         }
         (Value::Empty, Value::Bool(false)) | (Value::Bool(false), Value::Empty) => Ordering::Equal,
         _ => match (left.as_number(), right.as_number(), rank(left), rank(right)) {
+            (Ok(a), Ok(b), 0, 0) if nearly_equal(a, b) => Ordering::Equal,
             (Ok(a), Ok(b), 0, 0) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
             (_, _, 1, 1) => {
                 let a = left.as_text().unwrap_or_default().to_lowercase();
@@ -1231,13 +1457,7 @@ fn binary(operator: BinaryOperator, left: &Value, right: &Value) -> Value {
                 Ok(a / b)
             }
         }),
-        BinaryOperator::Power => arithmetic(|a, b| {
-            if a == 0.0 && b < 0.0 {
-                Err(ErrorKind::Div0)
-            } else {
-                Ok(a.powf(b))
-            }
-        }),
+        BinaryOperator::Power => arithmetic(power),
         BinaryOperator::Concatenate => match (left.as_text(), right.as_text()) {
             (Ok(a), Ok(b)) => Value::Text(a + &b),
             (Err(kind), _) | (_, Err(kind)) => Value::Error(kind),
@@ -1248,6 +1468,10 @@ fn binary(operator: BinaryOperator, left: &Value, right: &Value) -> Value {
         BinaryOperator::LessOrEqual => Value::Bool(compare(left, right) != Ordering::Greater),
         BinaryOperator::Greater => Value::Bool(compare(left, right) == Ordering::Greater),
         BinaryOperator::GreaterOrEqual => Value::Bool(compare(left, right) != Ordering::Less),
+        // Operators between references, which `reference_operation` computes.
+        BinaryOperator::Range | BinaryOperator::Intersect | BinaryOperator::Union => {
+            Value::Error(ErrorKind::Value)
+        }
     }
 }
 
@@ -1300,18 +1524,29 @@ impl Criterion {
 
     fn matches(&self, value: &Value) -> bool {
         if let Some(pattern) = &self.pattern {
-            let text: Vec<char> = value
-                .as_text()
-                .unwrap_or_default()
-                .to_lowercase()
-                .chars()
-                .collect();
-            let matched = wildcard(pattern, &text);
+            // Wildcards match texts only, never a blank cell or a number.
+            let matched = match value {
+                Value::Text(text) => {
+                    wildcard(pattern, &text.to_lowercase().chars().collect::<Vec<_>>())
+                }
+                _ => false,
+            };
             return if self.operator == BinaryOperator::NotEqual {
                 !matched
             } else {
                 matched
             };
+        }
+        // A number criterion such as "7" is also met by the text 7, as Excel counts; only
+        // equality reads a text as a number.
+        if let (Value::Number(wanted), Value::Text(text)) = (&self.operand, value)
+            && matches!(
+                self.operator,
+                BinaryOperator::Equal | BinaryOperator::NotEqual
+            )
+            && let Ok(number) = text.trim().parse::<f64>()
+        {
+            return nearly_equal(number, *wanted) == (self.operator == BinaryOperator::Equal);
         }
         // A number criterion only matches numbers, a text one only texts, as Excel counts.
         let comparable = matches!(
@@ -1380,6 +1615,7 @@ mod currency;
 mod database;
 mod functions;
 mod lambda;
+mod lifting;
 mod matrices;
 mod more;
 mod pivots;

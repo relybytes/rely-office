@@ -224,7 +224,7 @@ impl Evaluator<'_> {
         let Some(argument) = argument else {
             return Ok(Vec::new());
         };
-        if matches!(argument, Expr::Text(text) if text.is_empty()) {
+        if argument.is_omitted() {
             return Ok(Vec::new());
         }
         let values: Vec<Value> = match self.evaluate(sheet, argument) {
@@ -257,7 +257,7 @@ impl Evaluator<'_> {
     ) -> Result<Vec<bool>, ErrorKind> {
         match argument {
             None => Ok(vec![true; rows]),
-            Some(Expr::Text(text)) if text.is_empty() => Ok(vec![true; rows]),
+            Some(omitted) if omitted.is_omitted() => Ok(vec![true; rows]),
             Some(argument) => {
                 let grid = self.grid(sheet, Some(argument))?;
                 if grid.len() != rows {

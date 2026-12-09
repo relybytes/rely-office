@@ -549,7 +549,7 @@ impl Evaluator<'_> {
                 let imaginary = self.number(sheet, argument(1))?;
                 let suffix = match argument(2) {
                     None => 'i',
-                    Some(Expr::Text(text)) if text.is_empty() => 'i',
+                    Some(omitted) if omitted.is_omitted() => 'i',
                     Some(expression) => match self.scalar(sheet, expression).as_text()?.as_str() {
                         "i" | "" => 'i',
                         "j" => 'j',

@@ -261,7 +261,8 @@ fn computes_dates_with_the_host_clock() {
     assert!((number(&[], "=YEAR(46322)") - 2_026.0).abs() < 1e-12);
     assert!((number(&[], "=MONTH(46322)") - 10.0).abs() < 1e-12);
     assert!((number(&[], "=DAY(46322)") - 27.0).abs() < 1e-12);
-    assert_eq!(value(&[], "=DAY(1)"), Value::Error(ErrorKind::Num));
+    assert_eq!(value(&[], "=DAY(1)"), Value::Number(1.0));
+    assert_eq!(value(&[], "=DAY(-1)"), Value::Error(ErrorKind::Num));
     assert_eq!(
         value(&[], "=TODAY()"),
         Value::Error(ErrorKind::NotAvailable)

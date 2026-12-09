@@ -154,7 +154,7 @@ mod tests {
         );
         assert_eq!(
             display(&Value::Number(3.0), NumberFormat::Date, None, italian),
-            "3"
+            "03/01/1900"
         );
         assert_eq!(
             display(

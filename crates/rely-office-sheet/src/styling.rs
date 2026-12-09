@@ -472,6 +472,7 @@ impl Workbook {
                 target.row_heights.remove(&row);
             }
         }
+        self.recalculate_for_hidden_rows();
         Ok(())
     }
 
@@ -493,6 +494,7 @@ impl Workbook {
             .map(|height| height.clamp(0.0, MAX_ROW_HEIGHT));
         let sizes = &mut self.band_sizes(sheet, at, count, MAX_ROWS)?.row_heights;
         set_sizes(sizes, at, count, height);
+        self.recalculate_for_hidden_rows();
         Ok(())
     }
 
@@ -534,6 +536,7 @@ impl Workbook {
     ) -> Result<(), EditError> {
         let sizes = &mut self.band_sizes(sheet, at, count, MAX_ROWS)?.row_heights;
         set_hidden(sizes, at, count, hidden);
+        self.recalculate_for_hidden_rows();
         Ok(())
     }
 

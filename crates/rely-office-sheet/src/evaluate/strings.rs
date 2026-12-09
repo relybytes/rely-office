@@ -89,7 +89,7 @@ impl Evaluator<'_> {
     fn case_insensitive(&self, sheet: usize, argument: Option<&Expr>) -> Result<bool, ErrorKind> {
         match argument {
             None => Ok(false),
-            Some(Expr::Text(text)) if text.is_empty() => Ok(false),
+            Some(omitted) if omitted.is_omitted() => Ok(false),
             Some(expression) => match self.scalar(sheet, expression).as_number()?.trunc() {
                 0.0 => Ok(false),
                 1.0 => Ok(true),
@@ -109,7 +109,7 @@ impl Evaluator<'_> {
         let expression = self.text(sheet, arguments.get(1))?;
         let mode = match arguments.get(2) {
             None => 0.0,
-            Some(Expr::Text(text)) if text.is_empty() => 0.0,
+            Some(omitted) if omitted.is_omitted() => 0.0,
             Some(expression) => self.scalar(sheet, expression).as_number()?.trunc(),
         };
         let regex = pattern(&expression, self.case_insensitive(sheet, arguments.get(3))?)?;
@@ -155,7 +155,7 @@ impl Evaluator<'_> {
         let strict = |index: usize| -> Result<bool, ErrorKind> {
             match argument(index) {
                 None => Ok(false),
-                Some(Expr::Text(text)) if text.is_empty() => Ok(false),
+                Some(omitted) if omitted.is_omitted() => Ok(false),
                 Some(expression) => match self.scalar(sheet, expression).as_number()?.trunc() {
                     0.0 => Ok(false),
                     1.0 => Ok(true),
@@ -184,7 +184,7 @@ impl Evaluator<'_> {
                 let (subject, expression, replacement) = (text(0)?, text(1)?, text(2)?);
                 let occurrence = match argument(3) {
                     None => 0.0,
-                    Some(Expr::Text(text)) if text.is_empty() => 0.0,
+                    Some(omitted) if omitted.is_omitted() => 0.0,
                     Some(expression) => self.scalar(sheet, expression).as_number()?.trunc(),
                 };
                 let regex = pattern(&expression, self.case_insensitive(sheet, argument(4))?)?;
