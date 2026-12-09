@@ -787,13 +787,16 @@ export function createRelyDocumentExtensions(options: RelyDocumentExtensionOptio
     },
     trailingNode: false,
   });
+  // A host that already brings its own `taskList` or `taskItem` keeps it: registering both would
+  // give TipTap two extensions of one name, the winner depending on their order.
+  const hostNames = new Set((options.extensions ?? []).map((extension) => extension.name));
   const lists = [
     RelyListIdentity,
     // A checklist: `taskList` of `taskItem`s with a boolean `checked`, nested allowed. "[ ] " or
     // "[x] " at the start of a paragraph makes one. The tree has no task item: it is a list item
     // whose text starts with "☐ " or "☑ ", as the Markdown reader writes `- [ ]` and `- [x]`.
-    TaskList,
-    TaskItem.configure({ nested: true }),
+    ...(hostNames.has('taskList') ? [] : [TaskList]),
+    ...(hostNames.has('taskItem') ? [] : [TaskItem.configure({ nested: true })]),
   ];
   if (markdown) {
     return [

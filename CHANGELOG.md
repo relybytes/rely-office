@@ -23,7 +23,10 @@ below 1.0, a minor version may change the API.
   "[ ] " and "[x] " typed at the start of a paragraph, and Mark as done or not done in the context
   menu. In the document tree a task is a bulleted list item whose text starts with "☐ " or "☑ ",
   as a Markdown `- [ ]` and `- [x]` are read, so a task list opened from Markdown shows as a
-  checklist. `@tiptap/extension-list` is a new optional peer dependency (StarterKit already
+  checklist. A host that already passes its own `TaskList` or `TaskItem` through `extensions`
+  keeps it: the built-in one of that name is then left out, so there is no duplicate. Such a
+  host may also remove its own and take the package's (nested allowed).
+  `@tiptap/extension-list` is a new optional peer dependency (StarterKit already
   installs it, but a strict package manager such as pnpm does not let the package import it
   unless the application lists it).
 - Documents: `DocumentEditor` takes `features?: 'full' | 'markdown'` (`DocumentFeatures`,

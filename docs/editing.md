@@ -315,7 +315,9 @@ Tested in `src/document/editor-fixes.test.tsx` and `test/document-editor-regress
   has no id and gets a new one, so it counts from one.
 - **Checklists**: the editor has task lists (`taskList` of `taskItem`, TipTap's `TaskList` and
   `TaskItem` from `@tiptap/extension-list`, nested allowed), whose items carry a boolean
-  `checked`; hosts that store the editor's JSON keep these names. The toolbar's Checklist button
+  `checked`; hosts that store the editor's JSON keep these names. A host that already passes its
+  own `TaskList` or `TaskItem` in `extensions` keeps its own: `createRelyDocumentExtensions` then
+  leaves out the built-in one of that name. The toolbar's Checklist button
   toggles one, "[ ] " or "[x] " typed at the start of a paragraph makes one (Ctrl+Shift+9 too),
   Increase and Decrease indent nest a task as they nest a list item, and the context menu ticks
   and unticks the task at the caret (Mark as done, Mark as not done). The tree has no task item:
