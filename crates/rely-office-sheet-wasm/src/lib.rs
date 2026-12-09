@@ -1136,7 +1136,8 @@ impl SheetDocument {
         Self::create(locale).map_err(|failure| throw(&failure))
     }
 
-    /// Open a spreadsheet file (xlsx, xls, ods, csv, tsv).
+    /// Open a spreadsheet file (xlsx, xls, Excel 2003 XML, ods, csv, tsv); Excel 2003 XML is
+    /// read only and saved as xlsx.
     ///
     /// # Errors
     ///

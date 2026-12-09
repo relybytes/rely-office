@@ -14,10 +14,11 @@ use calamine::{Data, Reader, Sheets, open_workbook_auto_from_rs};
 use rely_office_core::{
     Border, BorderStyle, CarriedPart, CarriedPivot, CellBorders, CellFont, CellRange, CellStyle,
     DateSystem, DocumentFormat, HorizontalAlignment, Limits, OfficeError, SheetLayout,
-    VerticalAlignment, WorkbookName, delimited_separator, detect_format, excel_formula_from_odf,
-    holds_macros, insert_macro_project, read_macro_project, read_ods_date_system,
-    read_ods_sheet_layouts, read_workbook, read_workbook_names, read_xlsx_code_names,
-    read_xlsx_drawing_parts, read_xlsx_layouts, read_xlsx_pivot_parts, read_xlsx_theme_part,
+    SpreadsheetXmlSheet, SpreadsheetXmlValue, VerticalAlignment, WorkbookName, delimited_separator,
+    detect_format, excel_formula_from_odf, holds_macros, insert_macro_project, read_macro_project,
+    read_ods_date_system, read_ods_sheet_layouts, read_spreadsheet_xml, read_workbook,
+    read_workbook_names, read_xlsx_code_names, read_xlsx_drawing_parts, read_xlsx_layouts,
+    read_xlsx_pivot_parts, read_xlsx_theme_part,
 };
 use zip::write::SimpleFileOptions;
 
@@ -40,8 +41,9 @@ mod rules;
 
 use rules::{Differentials, conditional_formatting_xml, data_validations_xml};
 
-/// Read a spreadsheet (xlsx, xls, ods, csv, tsv) as an editable workbook. The text of a CSV is
-/// read in `locale`, so `1.234,5` is a number in an Italian one.
+/// Read a spreadsheet (xlsx, xls, Excel 2003 XML, ods, csv, tsv) as an editable workbook. The
+/// text of a CSV is read in `locale`, so `1.234,5` is a number in an Italian one. Excel 2003 XML
+/// is read only: such a workbook is saved as an xlsx or an ods.
 ///
 /// # Errors
 ///
@@ -63,6 +65,7 @@ pub fn read_spreadsheet(
     let format = detect_format(bytes, file_name);
     let mut styles = StyleTable::default();
     let mut dates = DateSystem::Excel1900;
+    let mut names = Vec::new();
     let sheets = match format {
         DocumentFormat::Xlsx | DocumentFormat::Xls | DocumentFormat::Ods => {
             let (mut sheets, system) = read_binary(bytes, format == DocumentFormat::Ods, limits)?;
@@ -106,17 +109,11 @@ pub fn read_spreadsheet(
             }
             sheets
         }
+        DocumentFormat::SpreadsheetXml => {
+            xml_sheets(bytes, limits, &mut styles, &mut dates, &mut names)?
+        }
         DocumentFormat::Csv | DocumentFormat::Tsv => {
-            let limits = Limits {
-                max_rows: usize::try_from(MAX_ROWS).unwrap_or(usize::MAX),
-                max_columns: usize::try_from(MAX_COLUMNS).unwrap_or(usize::MAX),
-                ..*limits
-            };
-            read_workbook(bytes, file_name, &limits)?
-                .sheets
-                .into_iter()
-                .map(|table| delimited_sheet(&table.rows, locale, &mut styles))
-                .collect::<Result<Vec<_>, _>>()?
+            delimited_sheets(bytes, file_name, limits, locale, &mut styles)?
         }
         other => return Err(OfficeError::UnsupportedFormat(other)),
     };
@@ -130,7 +127,13 @@ pub fn read_spreadsheet(
     workbook.set_date_system(dates);
     workbook.delimiter = delimited_separator(bytes, format);
     if matches!(format, DocumentFormat::Xlsx | DocumentFormat::Ods) {
-        workbook.names = defined_names(read_workbook_names(bytes, limits), count);
+        names = read_workbook_names(bytes, limits);
+    }
+    if matches!(
+        format,
+        DocumentFormat::Xlsx | DocumentFormat::Ods | DocumentFormat::SpreadsheetXml
+    ) {
+        workbook.names = defined_names(names, count);
         workbook.recalculate();
     }
     if format == DocumentFormat::Xlsx {
@@ -155,6 +158,26 @@ pub fn read_spreadsheet(
         _ => false,
     };
     Ok(workbook)
+}
+
+/// The sheets of a CSV or TSV, every row and column of the grid read.
+fn delimited_sheets(
+    bytes: &[u8],
+    file_name: Option<&str>,
+    limits: &Limits,
+    locale: Locale,
+    styles: &mut StyleTable,
+) -> Result<Vec<Sheet>, OfficeError> {
+    let limits = Limits {
+        max_rows: usize::try_from(MAX_ROWS).unwrap_or(usize::MAX),
+        max_columns: usize::try_from(MAX_COLUMNS).unwrap_or(usize::MAX),
+        ..*limits
+    };
+    read_workbook(bytes, file_name, &limits)?
+        .sheets
+        .into_iter()
+        .map(|table| delimited_sheet(&table.rows, locale, styles))
+        .collect()
 }
 
 /// The names a file defines that this model can compute: one Excel would refuse, one for a sheet
@@ -419,6 +442,91 @@ fn read_binary(
         });
     }
     Ok((sheets, dates))
+}
+
+/// The sheets of an Excel 2003 XML workbook, with its date system and names.
+fn xml_sheets(
+    bytes: &[u8],
+    limits: &Limits,
+    styles: &mut StyleTable,
+    dates: &mut DateSystem,
+    names: &mut Vec<WorkbookName>,
+) -> Result<Vec<Sheet>, OfficeError> {
+    let workbook = read_spreadsheet_xml(bytes, limits)?;
+    *dates = workbook.dates;
+    *names = workbook.names;
+    let sheets = workbook.sheets.into_iter();
+    Ok(sheets.map(|sheet| xml_sheet(sheet, styles)).collect())
+}
+
+/// A sheet of an Excel 2003 XML workbook: its values typed, a date with a date format, each
+/// formula in A1 notation over the value the file cached (kept when the formula does not
+/// parse), then its looks and its view.
+fn xml_sheet(sheet: SpreadsheetXmlSheet, styles: &mut StyleTable) -> Sheet {
+    let mut cells: BTreeMap<CellRef, Cell> = BTreeMap::new();
+    let mut stored: BTreeMap<CellRef, (Expr, Value)> = BTreeMap::new();
+    for read in sheet.cells {
+        if read.row >= MAX_ROWS || read.column >= MAX_COLUMNS {
+            continue;
+        }
+        let position = CellRef::new(read.row, read.column);
+        let general = |input| Cell::new(input, NumberFormat::General);
+        let cached = match read.value {
+            SpreadsheetXmlValue::Empty => None,
+            SpreadsheetXmlValue::Number(number) => Some(general(Input::Number(number))),
+            SpreadsheetXmlValue::Text(text) => Some(general(Input::Text(text))),
+            SpreadsheetXmlValue::Bool(value) => Some(general(Input::Bool(value))),
+            SpreadsheetXmlValue::Date(serial) => Some(Cell::new(
+                Input::Number(serial),
+                if serial.fract() == 0.0 {
+                    NumberFormat::Date
+                } else {
+                    NumberFormat::DateTime
+                },
+            )),
+            SpreadsheetXmlValue::Error(code) => {
+                let kind = ErrorKind::ALL
+                    .into_iter()
+                    .find(|kind| kind.code() == code)
+                    .unwrap_or(ErrorKind::Value);
+                Some(general(Input::Formula(Box::new(Expr::Error(kind)))))
+            }
+        };
+        let parsed = read
+            .formula
+            .as_deref()
+            .and_then(|formula| parse_formula(formula).ok());
+        let cell = match (parsed, cached) {
+            (Some(expression), cached) => {
+                if calls_external(&expression) {
+                    let value = cached.as_ref().map_or(Value::Empty, stored_cell_value);
+                    stored.insert(position, (expression.clone(), value));
+                }
+                // As in an xlsx, a General cell keeps General: the format was set when the
+                // formula was entered.
+                Cell {
+                    format: cached
+                        .as_ref()
+                        .map_or(NumberFormat::General, |cell| cell.format),
+                    input: Input::Formula(Box::new(expression)),
+                    general_kept: true,
+                }
+            }
+            (None, Some(cached)) => cached,
+            (None, None) => continue,
+        };
+        cells.insert(position, cell);
+    }
+    let mut built = Sheet {
+        name: sheet.name,
+        hidden: sheet.hidden,
+        cells,
+        stored,
+        ..Sheet::default()
+    };
+    apply_layout(&mut built, &sheet.layout, styles);
+    apply_view(&mut built, &sheet.layout);
+    built
 }
 
 /// The value a file stored in a cell, as it was read before its formula replaced it.
