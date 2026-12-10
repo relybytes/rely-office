@@ -329,10 +329,21 @@ function emptyBody(text = ''): TextBody {
   };
 }
 
-/** A new table of rows and columns at a frame, its first row a heading. */
+/** A length split into whole parts that add up to it exactly, the rounding spread across them. */
+function splitEvenly(length: number, parts: number): number[] {
+  return Array.from(
+    { length: parts },
+    (_, index) => Math.round((length * (index + 1)) / parts) - Math.round((length * index) / parts),
+  );
+}
+
+/**
+ * A new table of rows and columns at a frame, its first row a heading. Its column widths and
+ * row heights add up to the frame exactly, so the frame matches the grid.
+ */
 export function newTableShape(frame: Frame, rows: number, columns: number): SlideShape {
-  const width = Math.round(frame.width / columns);
-  const height = Math.round(frame.height / rows);
+  const widths = splitEvenly(frame.width, columns);
+  const heights = splitEvenly(frame.height, rows);
   return {
     frame,
     rotation: 0,
@@ -341,9 +352,9 @@ export function newTableShape(frame: Frame, rows: number, columns: number): Slid
     line: null,
     content: {
       type: 'table',
-      columnWidthsEmu: Array.from({ length: columns }, () => width),
+      columnWidthsEmu: widths,
       rows: Array.from({ length: rows }, (_, row) => ({
-        heightEmu: height,
+        heightEmu: heights[row],
         cells: Array.from({ length: columns }, () => ({
           body: emptyBody(),
           fill: row === 0 ? '4472C4' : row % 2 === 0 ? 'E9EBF5' : 'CFD5EA',
