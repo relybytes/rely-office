@@ -174,6 +174,23 @@ export function toTabSeparated(rows: string[][]): string {
   return rows.map((row) => row.map(quote).join('\t')).join('\n');
 }
 
+/**
+ * Whether the quote at `start` opens a field quoted as a whole: its closing quote ends the
+ * field. A quote that does not wrap the whole field, or is never closed, is plain text.
+ */
+function opensQuotedField(text: string, start: number): boolean {
+  for (let index = start + 1; index < text.length; index += 1) {
+    if (text[index] !== '"') continue;
+    if (text[index + 1] === '"') {
+      index += 1;
+      continue;
+    }
+    const next = text[index + 1];
+    return next === undefined || next === '\t' || next === '\n';
+  }
+  return false;
+}
+
 /** Tab separated text from the clipboard as rows of cells, quoted fields included. */
 export function parseTabSeparated(text: string): string[][] {
   const rows: string[][] = [];
@@ -192,7 +209,7 @@ export function parseTabSeparated(text: string): string[][] {
       } else {
         field += character;
       }
-    } else if (character === '"' && field.length === 0) {
+    } else if (character === '"' && field.length === 0 && opensQuotedField(normalised, index)) {
       quoted = true;
     } else if (character === '\t') {
       row.push(field);

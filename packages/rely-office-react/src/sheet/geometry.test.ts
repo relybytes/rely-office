@@ -102,6 +102,12 @@ describe('the clipboard', () => {
       ['3', '4'],
     ]);
   });
+
+  test('a quote that does not wrap the whole field stays text', () => {
+    expect(parseTabSeparated('"quoted" text\tafter')).toEqual([['"quoted" text', 'after']]);
+    expect(parseTabSeparated('"a" b\t"c')).toEqual([['"a" b', '"c']]);
+    expect(parseTabSeparated('"abc\nx\ty')).toEqual([['"abc'], ['x', 'y']]);
+  });
 });
 
 describe('fillTarget', () => {
