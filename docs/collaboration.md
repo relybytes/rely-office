@@ -168,7 +168,9 @@ shared types of the document (`BOARD_SHARED_TYPES`):
   editing different fields of a note keep both; text typed in one note by two people is merged by
   character. A delete wins over an edit, and the deleter's undo brings the object back.
 - Undo and redo take back this client's changes to `board`, `boardOrder`, `boardObjects` and
-  `boardMedia` only; votes and the timer are nobody's undo.
+  `boardMedia` only; votes and the timer are nobody's undo. `stopCapturing()` ends an undo step;
+  changes 300 ms apart are separate steps, except after `holdCapturing()`, which keeps one step
+  open until the next `stopCapturing()` however long it lasts (the editor holds it for a drag).
 - `seed(board, media)` puts a whole board in, outside any undo: the server seeds a room from the
   current version, so a reader alone sees the board. `read()` gives the board's `board.json`, an
   unchanged object keeping its identity, and `mediaFiles()` its images, for `writeBoard`.

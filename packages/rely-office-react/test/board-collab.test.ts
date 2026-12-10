@@ -125,6 +125,32 @@ describe('SharedBoard', () => {
     expect(a.redo()).toBe(true);
   });
 
+  it('keeps a held step open however long it lasts, and closes it on stopCapturing', async () => {
+    // Yjs reads the clock through its own reference to Date.now: a real pause past the 300 ms
+    // capture time is the only way to cross it.
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 350));
+    const [a] = pair();
+    a.seed({ formatVersion: '1.0', objects: [note('n', 0)] });
+    a.holdCapturing();
+    a.updateObject('n', { x: 10 });
+    await pause();
+    a.updateObject('n', { x: 20 });
+    a.stopCapturing();
+    a.updateObject('n', { x: 30 });
+    a.undo();
+    expect((a.object('n') as BoardNote).x).toBe(20);
+    // The held changes are one step, even a pause apart.
+    a.undo();
+    expect((a.object('n') as BoardNote).x).toBe(0);
+    expect(a.canUndo()).toBe(false);
+    // Released, loose changes a pause apart are steps of their own again.
+    a.updateObject('n', { x: 40 });
+    await pause();
+    a.updateObject('n', { x: 50 });
+    a.undo();
+    expect((a.object('n') as BoardNote).x).toBe(40);
+  });
+
   it('brings to the front and sends to the back', () => {
     const [a] = pair();
     a.seed({ formatVersion: '1.0', objects: [note('a', 0), note('b', 1), note('c', 2)] });
