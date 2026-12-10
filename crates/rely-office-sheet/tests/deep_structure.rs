@@ -349,7 +349,7 @@ fn row_edits_move_merges() {
     workbook.insert_columns(0, 1, 1).unwrap();
     assert_eq!(workbook.merges(0), &[cr("A3:C4")]);
     workbook.delete_columns(0, 0, 3).unwrap();
-    assert!(workbook.merges(0).is_empty());
+    assert_eq!(workbook.merges(0), []);
 }
 
 #[test]
@@ -390,8 +390,8 @@ fn row_edits_move_validations_and_conditional_format_ranges() {
     );
     assert_eq!(rule_formula(&workbook, 0), "$D4>5");
     workbook.delete_rows(0, 0, 20).unwrap();
-    assert!(workbook.sheets()[0].validations().is_empty());
-    assert!(workbook.sheets()[0].conditional_formats().is_empty());
+    assert_eq!(workbook.sheets()[0].validations(), []);
+    assert_eq!(workbook.sheets()[0].conditional_formats(), []);
 }
 
 #[test]
@@ -1453,7 +1453,7 @@ fn merge_replaces_overlapping_merges_and_unmerge_splits() {
     workbook.unmerge_cells(0, r("C3")).unwrap();
     assert_eq!(workbook.merges(0), &[cr("D1:E1")]);
     workbook.unmerge_cells(0, r("A1:Z100")).unwrap();
-    assert!(workbook.merges(0).is_empty());
+    assert_eq!(workbook.merges(0), []);
 }
 
 #[test]
