@@ -663,7 +663,7 @@ fn bounds_the_columns_many_spans_give() {
 fn bounds_the_array_formulas_and_skips_single_cells() {
     let single = r#"<Row><Cell ss:Formula="=1" ss:ArrayRange="RC"><Data ss:Type="Number">1</Data></Cell></Row>"#;
     let read = parse(&workbook("", &sheet("A", single)));
-    assert!(read.sheets[0].layout.array_formulas.is_empty());
+    assert_eq!(read.sheets[0].layout.array_formulas, []);
     let wide = r#"<Row><Cell ss:Formula="=1" ss:ArrayRange="RC:RC[1]"><Data ss:Type="Number">1</Data></Cell></Row>"#
         .repeat(MAX_ARRAY_FORMULAS + 5);
     let read = parse(&workbook("", &sheet("A", &wide)));
