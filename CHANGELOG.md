@@ -3,6 +3,20 @@
 All notable changes to rely-office. The project follows [Semantic Versioning](https://semver.org);
 below 1.0, a minor version may change the API.
 
+## Unreleased
+
+### Fixed
+
+- Sheets: a pasted cell that starts with a quote but is not a quoted field, such as
+  `"quoted" text`, is pasted as it is, quotes included, instead of losing them. A quote that is
+  never closed no longer joins the rows after it into one cell. `parseTabSeparated` takes a field
+  as quoted only when its closing quote ends the field.
+- Slides: the column widths and row heights of a new table add up to its frame exactly, the
+  rounding spread across them (`newTableShape`), so the frame matches the grid whatever its size.
+- Whiteboard: a move, resize, group resize or rotation is one undo step however long the pointer
+  rests during the drag; a pause of more than 300 ms split it in two. `SharedBoard.holdCapturing()`
+  keeps an undo step open until the next `stopCapturing()`.
+
 ## 0.21.0
 
 ### Added
