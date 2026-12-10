@@ -23,6 +23,9 @@ export const BOARD_SHARED_TYPES = {
 /** The object types whose `text` is a shared text, merged character by character. */
 const SHARED_TEXT_TYPES = new Set(['note', 'shape', 'text']);
 
+/** The pause after which loose changes (typing, nudges) start a new undo step. */
+const CAPTURE_MS = 300;
+
 /** A vote that runs: who voted what is in the ballots until it ends, never in the file. */
 export interface RunningVote {
   id: string;
@@ -117,7 +120,7 @@ export class SharedBoard {
     this.ballots = doc.getMap<string[]>(BOARD_SHARED_TYPES.ballots);
     this.undoManager = new Y.UndoManager([this.root, this.order, this.objects, this.media], {
       trackedOrigins: new Set([this.origin]),
-      captureTimeout: 300,
+      captureTimeout: CAPTURE_MS,
     });
     this.objects.observeDeep((events) => {
       for (const event of events) {
@@ -303,7 +306,17 @@ export class SharedBoard {
 
   /** End the current undo step, so the next change is a step of its own. */
   stopCapturing(): void {
+    this.undoManager.captureTimeout = CAPTURE_MS;
     this.undoManager.stopCapturing();
+  }
+
+  /**
+   * Start an undo step that takes every change until the next `stopCapturing`, however long it
+   * lasts: a drag is one step even when the pointer rests longer than the capture time.
+   */
+  holdCapturing(): void {
+    this.undoManager.stopCapturing();
+    this.undoManager.captureTimeout = Number.POSITIVE_INFINITY;
   }
 
   /**

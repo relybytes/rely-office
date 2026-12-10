@@ -679,6 +679,11 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     dragRef.current = next;
     setDragState(next);
   }, []);
+  // A move, resize or rotation holds its undo step open until it ends; however the drag ends
+  // (a pointer up, Escape, a long press, a refused copy), the step is closed here.
+  useEffect(() => {
+    if (drag === null) shared.stopCapturing();
+  }, [drag, shared]);
   const [notice, setNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState<'contents' | 'vote' | 'timer' | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
@@ -1398,16 +1403,18 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     if (groupHandle && selected.length > 1) {
       const box = selectionExtent(selection);
       if (box) {
-        shared.stopCapturing();
+        shared.holdCapturing();
         setDrag({ kind: 'groupResize', handle: groupHandle, originals: moveSet(selection), box, start: point });
       }
       return;
     }
     if (handle === 'rotate' && selected.length === 1) {
+      shared.holdCapturing();
       setDrag({ kind: 'rotate', id: selected[0]!.id, original: selected[0]! });
       return;
     }
     if (handle && selected.length === 1) {
+      shared.holdCapturing();
       setDrag({ kind: 'resize', id: selected[0]!.id, handle: handle as Handle, original: selected[0]! });
       return;
     }
@@ -1453,7 +1460,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
       ids = [hit.id];
     }
     setSelection(ids);
-    shared.stopCapturing();
+    shared.holdCapturing();
     // Alt and a drag: the copies move, the originals stay.
     setDrag({ kind: 'move', start: point, originals: moveSet(ids), moved: false, duplicate: event.altKey && ids.length > 0 });
   };
@@ -1597,7 +1604,7 @@ export const WhiteboardEditor = forwardRef<WhiteboardEditorHandle, WhiteboardEdi
     }
     const copies = copiesOf(originals, [0, 0]);
     const ids = new Map(originals.map((object, index) => [object.id, copies[index]!.id]));
-    shared.stopCapturing();
+    shared.holdCapturing();
     // No step ends here: the moves that follow belong to the same step as the copies.
     shared.transact(() => shared.addObjects(copies));
     setSelection(selection.map((id) => ids.get(id)).filter((id): id is string => id !== undefined));

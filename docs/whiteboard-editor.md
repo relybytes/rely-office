@@ -20,7 +20,11 @@ geometry are in the format document.
 | `labels.ts` | the Italian and English words; every new string has both |
 
 Every change goes through `SharedBoard` (`updateObjects`, `addObjects`, `transact`), so a peer sees
-each gesture's result whole, and `stopCapturing` ends each step of the undo.
+each gesture's result whole, and `stopCapturing` ends each step of the undo. Loose changes (typing,
+nudges) a pause of 300 ms apart are steps of their own. A move, resize, group resize or rotation
+calls `holdCapturing` when it starts: every change it writes, however long the pointer rests on
+the way, is one undo step, closed by `stopCapturing` when the drag ends (and whenever the drag is
+dropped, by Escape, a long press or a refused copy).
 
 ## Connectors
 
@@ -60,7 +64,7 @@ accent outline and its four side anchors, the chosen one filled. The hint under 
 
 **Moving.** A connector dragged or nudged without the objects it is bound to lets go of those ends
 where the line now ends, so it never shows away from an object it still claims. Ends whose
-objects move with it stay bound. The drag is one undo step.
+objects move with it stay bound. The drag is one undo step, however long it lasts.
 
 **Label editor.** Editing a label (double click, Enter) opens the box centred on `routeMiddle`,
 where the renderer draws the label, for every route. Enter finishes the label (and a frame's
