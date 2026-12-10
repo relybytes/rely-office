@@ -14,6 +14,7 @@
 | [context-menus.md](context-menus.md) | the context menu every editor shares: its entries (shortcuts written as each platform writes them, Ctrl on Windows and ⌘ on a Mac, hints, toggles, destructive, one level of submenus), keys, focus and position, opening it from a right click, a long press, Shift+F10 and the Menu key (`useContextMenu`), the browser's menu kept for spelling in text, Cut, Copy and Paste from a menu and the clipboard, the shared labels, and the menus of each editor (document, spreadsheet, presentation, text, whiteboard) |
 | [collaboration.md](collaboration.md) | several people editing one file at once: the TipTap and `@tiptap/y-tiptap` versions it needs, the channel, the room a server runs, the session a page opens and when it stops reconnecting, the document, presentation, text and spreadsheet bindings, the spreadsheet's mutators and their undo (the sheet tab operations included) |
 | [roadmap.md](roadmap.md) | the steps and their status, known risks |
+| [testing.md](testing.md) | where the tests are, the deep suites of the sheet engine and the editors, the optional tools (LibreOffice, python-docx, openpyxl) and what happens without them |
 | [ci.md](ci.md) | the workflows, and the safeguards of a public repository: fork pull requests skipped, approval for outside collaborators, read-only token, rulesets |
 
 Each npm package has its own README: the backend package
